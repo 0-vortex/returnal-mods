@@ -1,0 +1,124 @@
+-- SpeedrunKit rules set template. Copy this file to a new name in this folder, uncomment what you
+-- want, then pick the set in settings.lua or with srk_use NAME in the console. As it is, it changes
+-- nothing.
+--
+-- How a weapon rolls (read in the game's code, RE-064 to RE-068):
+--   * one alt-fire, and one trait per tier its weapon level reaches: tier 1 always, tier 2 from
+--     weapon level 5, tier 3 from 15, tier 4 from 25;
+--   * each tier draws from its own short list (below), weighted by each entry's chance, all 1 in the
+--     shipped game. A chance of 0 means the entry never rolls.
+--
+-- For each weapon, a pool (altfire, tier1 ... tier4) can be:
+--   left out                       the game's own chances
+--   "Name"                         only that one
+--   { "A", "B" }                   only those, equally likely
+--   { ["A"] = 1, ["B"] = 0.5 }     only those, with these chances (B half as likely as A)
+-- and never = { "Name", ... } removes entries from whichever of the weapon's pools has them.
+--
+-- Names are the in-game names (or the game's internal ones), without regard to case or spaces. A
+-- trait's name is the one it has on that weapon: the same trait can be called differently on another.
+-- A name that is not in the pool is ignored with a warning (srk_status lists warnings); if none of a
+-- pool's names match, that pool keeps the game's chances. Unknown keys are reported the same way.
+--
+-- A trait your profile has not unlocked can only come as the weapon's one locked trait, so a tier
+-- whose only allowed trait is not unlocked may give nothing; disable_locked_traits = true avoids that.
+-- Alt-fires: seven join the pool only after your first visit to their biome, so keep at least one of
+-- Blast Shell, Shockstream, Trackerswarm, Horizontal Barrage allowed, or early weapons get none.
+-- Before the alt-fire tutorial (the flag AltFireIntroduced), the game gives every weapon Trackerswarm
+-- by itself, whatever the rules say.
+
+return {
+    -- The game's own switches, for every weapon these rules apply to (all false / -1 in the game):
+    -- disable_locked_traits = true,  -- no trait comes locked, whatever your profile has unlocked
+    -- trait_level = 1,               -- every trait and alt-fire at this level (1 to 3); -1 = the game's rules
+    -- one_kill_level_up = true,      -- a locked trait unlocks after one kill (may do nothing: untested)
+
+    -- Alt-fires that never roll, on any weapon. The pool: Blast Shell, Shockstream, Trackerswarm,
+    -- Horizontal Barrage; and, once their biome has been entered, Shieldbreaker and Voidbeam (Crimson
+    -- Wastes), Killsight and Vertical Barrage (Derelict Citadel), Tendrilpod (Echoing Ruins),
+    -- Doombringer (Abyssal Scar), Proximity Mine (Fractured Wastes).
+    -- disabled_altfires = { "Proximity Mine" },
+
+    weapons = {
+        ["Modified Sidearm SD-M8"] = {
+            -- tier1 = "Homing Missile",            -- options: Homing Missile, Snubnose Barrel, Ricochet
+            -- tier2 = "Burst Fire",                -- options: Burst Fire, Piercing
+            -- tier3 = "Charging Shot",             -- options: Charging Shot, Shrapnel
+            -- tier4 = "Serrated Projectiles",      -- options: Serrated Projectiles, Hit Reload
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Homing Missile" },
+        },
+        ["Spitmaw Blaster"] = {
+            -- tier1 = "Narrow Maw",                -- options: Narrow Maw, Slug Shot, Wide Maw
+            -- tier2 = "Rapid Spitter",             -- options: Rapid Spitter, Explosive Spit
+            -- tier3 = "Backsplash",                -- options: Backsplash, Critical Stagger
+            -- tier4 = "Acid Clouds",               -- options: Acid Clouds, Piercing Spit
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Narrow Maw" },
+        },
+        ["Rotgland Lobber"] = {
+            -- tier1 = "Bouncing Rot",              -- options: Bouncing Rot, Trailing Rot, Durable Rot
+            -- tier2 = "Explosive Rot",             -- options: Explosive Rot, Enlarged Chamber
+            -- tier3 = "Caustic Rot",               -- options: Caustic Rot, Protective Rot
+            -- tier4 = "Portal Rot",                -- options: Portal Rot, Tendril Rot
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Bouncing Rot" },
+        },
+        ["Tachyomatic Carbine"] = {
+            -- tier1 = "Hardened",                  -- options: Hardened, Critical Hit, Armor Piercing
+            -- tier2 = "High Caliber",              -- options: High Caliber, Rising Pitch
+            -- tier3 = "Leech Rounds",              -- options: Leech Rounds, Payload Rounds
+            -- tier4 = "Hyper-accurate",            -- options: Hyper-accurate, Accelerated
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Hardened" },
+        },
+        ["Hollowseeker"] = {
+            -- tier1 = "Phasing Rounds",            -- options: Phasing Rounds, Retarget, Waves
+            -- tier2 = "Serrated Projectiles",      -- options: Serrated Projectiles, Shrapnel
+            -- tier3 = "Portal Beam",               -- options: Portal Beam, Split Stream
+            -- tier4 = "Oscillator",                -- options: Oscillator, Portal Turret
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Phasing Rounds" },
+        },
+        ["Pyroshell Caster"] = {
+            -- tier1 = "Streamlined Chamber",       -- options: Streamlined Chamber, Secondary Explosion, Bouncy Projectiles
+            -- tier2 = "Seeking Flares",            -- options: Seeking Flares, Sticky Bonus
+            -- tier3 = "Enlarged Chamber",          -- options: Enlarged Chamber, Anti-gravity Projectiles
+            -- tier4 = "Auxiliary Projectiles",     -- options: Auxiliary Projectiles, Simmering Explosion
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Streamlined Chamber" },
+        },
+        ["Electropylon Driver"] = {
+            -- tier1 = "Silphium Extractor",        -- options: Silphium Extractor, Obolite Extractor, Pylon Web
+            -- tier2 = "Finisher",                  -- options: Finisher, Streamlined Chamber
+            -- tier3 = "Enlarged Chamber",          -- options: Enlarged Chamber, Blade Harmonizer
+            -- tier4 = "Blade Pulse",               -- options: Blade Pulse, Protective Pylons
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Silphium Extractor" },
+        },
+        ["Thermogenic Launcher"] = {
+            -- tier1 = "Obolite Magnet",            -- options: Obolite Magnet, Easy to Use, Critical Rockets
+            -- tier2 = "Enlarged Chamber",          -- options: Enlarged Chamber, Replicating Hits
+            -- tier3 = "Mega Rocket",               -- options: Mega Rocket, Full Auto
+            -- tier4 = "Thermite Rockets",          -- options: Thermite Rockets, Tail Fire
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Obolite Magnet" },
+        },
+        ["Coilspine Shredder"] = {
+            -- tier1 = "Adrenaline Discs",          -- options: Adrenaline Discs, Shattering Discs, Alt-Fire Cooling
+            -- tier2 = "Twin Discs",                -- options: Twin Discs, Enlarged Chamber
+            -- tier3 = "Splitting Discs",           -- options: Splitting Discs, Retarget
+            -- tier4 = "Negating Discs",            -- options: Negating Discs, Enhanced Charge
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Adrenaline Discs" },
+        },
+        ["Dreadbound"] = {
+            -- tier1 = "Fourth Shard",              -- options: Fourth Shard, Obolite Magnet, Staggering
+            -- tier2 = "Protection Steal",          -- options: Protection Steal, Expanding Shards
+            -- tier3 = "Returning Damage",          -- options: Returning Damage, Explosive Shards
+            -- tier4 = "Damage Steal",              -- options: Damage Steal, Obolite Generator
+            -- altfire = { "Blast Shell", "Voidbeam" },     -- one alt-fire, or a pool
+            -- never = { "Fourth Shard" },
+        },
+    },
+}

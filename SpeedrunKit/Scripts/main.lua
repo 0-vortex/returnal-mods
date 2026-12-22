@@ -10,9 +10,11 @@
 -- and put back the same way. Nothing is changed in the daily challenge or the Tower. The mod writes
 -- no files, saves or flags.
 --
---   srk_status     rules, switches, what each weapon's roll will use, and what the last rolls did
---   srk_apply      read rules.lua again
---   srk_off        the game's own rolls until srk_apply or a restart (rules.lua is kept)
+--   srk_status     rules set, switches, what each weapon's roll will use, and what the last rolls did
+--   srk_use NAME   use the rules set rules/NAME.lua until the game is restarted (settings.lua picks
+--                  the set at start-up: "default", "glitched", "glitchless", or one of your own)
+--   srk_apply      read the rules set's file again
+--   srk_off        the game's own rolls until srk_apply, srk_use or a restart
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
 --   srk_selftest   the tests of the rules logic
 --
@@ -113,17 +115,47 @@ end
 local Core = Load("srk_core")
 
 local RulesPath = nil
+local SetName = nil
+
+-- A Lua file of the SpeedrunKit folder that returns a table.
+local function LoadTable(Relative)
+    local Folder, Sep = ModFolder()
+    if not Folder then return nil, "could not find the SpeedrunKit folder", nil end
+    local Path = Folder .. Sep .. Relative:gsub("/", Sep)
+    local Chunk, Err = loadfile(Path)
+    if not Chunk then return nil, "could not read " .. Path .. ": " .. tostring(Err), Path end
+    local Ok, Result = pcall(Chunk)
+    if not Ok then return nil, "error in " .. Path .. ": " .. tostring(Result), Path end
+    if type(Result) ~= "table" then return nil, Path .. " must return a table", Path end
+    return Result, nil, Path
+end
+
+-- A set name is a file name in the rules folder, without ".lua".
+local function ValidSetName(Name)
+    return type(Name) == "string" and Name:match("^[%w_%-]+$") ~= nil
+end
+
+-- The set named in settings.lua, or "default".
+local function StartSet()
+    local Settings, Err = LoadTable("settings.lua")
+    if not Settings then
+        Out(nil, tostring(Err) .. "; using the rules set \"default\"")
+        return "default"
+    end
+    if Settings.rules == nil then return "default" end
+    if not ValidSetName(Settings.rules) then
+        Out(nil, "settings.lua: rules must be the name of a file in the rules folder, not " .. tostring(Settings.rules)
+            .. "; using the rules set \"default\"")
+        return "default"
+    end
+    return Settings.rules
+end
 
 local function LoadRules()
-    local Folder, Sep = ModFolder()
-    if not Folder then return nil, "could not find the SpeedrunKit folder" end
-    RulesPath = Folder .. Sep .. "rules.lua"
-    local Chunk, Err = loadfile(RulesPath)
-    if not Chunk then return nil, "could not read " .. RulesPath .. ": " .. tostring(Err) end
-    local Ok, Rules = pcall(Chunk)
-    if not Ok then return nil, "error in " .. RulesPath .. ": " .. tostring(Rules) end
-    if type(Rules) ~= "table" then return nil, RulesPath .. " must return a table" end
-    return Rules
+    SetName = SetName or StartSet()
+    local Rules, Err, Path = LoadTable("rules/" .. SetName .. ".lua")
+    if Rules then RulesPath = Path end
+    return Rules, Err
 end
 
 -- The table -----------------------------------------------------------------------------------
@@ -660,7 +692,8 @@ end
 
 local function Status(Ar)
     Out(Ar, "SpeedrunKit " .. Core.VERSION .. ", rules: "
-        .. (State.off and "off (srk_off: the game's own rolls; srk_apply turns rules.lua back on)" or tostring(RulesPath))
+        .. (State.off and "off (srk_off: the game's own rolls; srk_apply or srk_use turns them back on)"
+            or ("\"" .. tostring(SetName) .. "\" (" .. tostring(RulesPath) .. ")"))
         .. (State.rulesError and (" (" .. State.rulesError .. ")") or ""))
     Out(Ar, "roll hook: " .. (HookDone and "registered" or "not registered yet (it registers when you spawn)")
         .. "; challenge-start hook: " .. (ChallengeHookDone and "registered" or "not registered"))
@@ -745,6 +778,31 @@ end
 Command("srk_status", function(Ar) Status(Ar) end)
 Command("srk_apply", function(Ar) Prepare("srk_apply", Ar, nil) end)
 Command("srk_off", function(Ar) Prepare("srk_off", Ar, {}) end)
+
+-- srk_use NAME: the rules set rules/NAME.lua, until the game is restarted. Nothing is written.
+RegisterConsoleCommandHandler("srk_use", function(FullCommand, Parameters, Ar)
+    local Ok, Err = pcall(function()
+        local Name = type(Parameters) == "table" and Parameters[1] or nil
+        if Name == nil and type(FullCommand) == "string" then Name = FullCommand:match("^%S+%s+(%S+)") end
+        if Name == nil then
+            Out(Ar, "the rules set is \"" .. tostring(SetName) .. "\"; srk_use NAME uses rules/NAME.lua (shipped: default, glitched, glitchless)")
+            return
+        end
+        Name = tostring(Name)
+        if not ValidSetName(Name) then
+            Out(Ar, "a rules set name is a file name in the rules folder, like glitched; not " .. Name)
+            return
+        end
+        local Previous = SetName
+        SetName = Name
+        if not Prepare("srk_use " .. Name, Ar, nil) and State.rulesError then
+            SetName = Previous
+            Out(Ar, "kept the rules set \"" .. tostring(Previous) .. "\"")
+        end
+    end)
+    if not Ok then Out(Ar, "srk_use failed: " .. tostring(Err)) end
+    return true
+end)
 Command("srk_weapons", function(Ar) Weapons(Ar) end)
 Command("srk_selftest", function(Ar) SelfTest(Ar) end)
 
@@ -756,7 +814,8 @@ local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerControll
 end)
 if not OkRestart then Out(nil, "hook ClientRestart failed: " .. tostring(ErrRestart)) end
 
-Out(nil, "SpeedrunKit " .. Core.VERSION .. " loaded")
+SetName = StartSet()
+Out(nil, "SpeedrunKit " .. Core.VERSION .. " loaded, rules set \"" .. SetName .. "\"")
 ExecuteInGameThread(function()
     RegisterRollHook()
     local Ok, Err = pcall(Prepare, "start-up", nil, nil)

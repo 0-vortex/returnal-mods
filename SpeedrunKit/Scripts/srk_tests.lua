@@ -1,12 +1,12 @@
 -- Tests for srk_core.lua. They use no UE4SS call.
 --   In game:   srk_selftest (in the console)
 --   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
---     lua -e 'package.path="Scripts/?.lua;"..package.path; local p,f=require("srk_tests")(require("srk_core"), print, dofile("rules.lua")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+--     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 --
--- Returns function(Core, Print, Baseline) -> passed, failed. Baseline, when given, is the table the shipped
--- rules.lua returns; the test of the baseline runs only then.
+-- Returns function(Core, Print, Sets) -> passed, failed. Sets, when given, holds the tables the shipped
+-- rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
 
-return function(Core, Print, Baseline)
+return function(Core, Print, Sets)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -247,19 +247,52 @@ return function(Core, Print, Baseline)
         Check("possible traits", Total == 6 and PerTier[1] == 1 and PerTier[2] == 1 and PerTier[3] == 2, Total)
     end
 
-    -- The shipped baseline: no warnings, exactly one trait left in each tier of each weapon.
-    if Baseline then
-        local Plan, Warnings = Resolve(Baseline)
-        Check("baseline: no warnings", #Warnings == 0, Warnings[1])
-        local _, SW = Core.Switches(Baseline)
-        Check("baseline switches: no warnings", #SW == 0, SW[1])
-        for _, Weapon in ipairs(Core.WEAPONS) do
-            for _, Pool in ipairs({ "Tier1", "Tier2", "Tier3", "Tier4" }) do
-                local Left = 0
-                for _, C in ipairs(Plan[Weapon.row][Pool]) do
-                    if C > 0 then Left = Left + 1 end
+    -- The shipped rules sets, when given (from the command line; in game your files may differ).
+    if Sets then
+        -- Blast Shell, Shockstream, Shieldbreaker, Proximity Mine, Killsight, Tendrilpod, Voidbeam,
+        -- Doombringer, Trackerswarm, Horizontal Barrage, Vertical Barrage: five of them off.
+        local ALT = "1,0,0,1,0,1,1,1,0,0,1"
+        for _, Name in ipairs({ "default", "template" }) do
+            local Set = Sets[Name]
+            if Set then
+                local Plan, Warnings = Resolve(Set)
+                Check(Name .. ": no warnings", #Warnings == 0, Warnings[1])
+                local Changed = 0
+                for _, W in ipairs(Core.WEAPONS) do
+                    for _, Pool in ipairs(Core.POOLS) do
+                        for _, C in ipairs(Plan[W.row][Pool]) do
+                            if C ~= 1 then Changed = Changed + 1 end
+                        end
+                    end
                 end
-                Check("baseline: one trait in " .. Weapon.short .. " " .. Pool, Left == 1, Left)
+                Check(Name .. ": nothing changed", Changed == 0, Changed)
+                local S, SW = Core.Switches(Set)
+                Check(Name .. ": the game's switches", S.disable_locked_traits == false and S.force_trait_level == -1
+                    and S.one_kill_level_up == false and #SW == 0)
+            end
+        end
+        for _, Case in ipairs({ { "glitched", "1,0" }, { "glitchless", "0,1" } }) do
+            local Name, Tier2 = Case[1], Case[2]
+            local Set = Sets[Name]
+            if Set then
+                local Plan, Warnings = Resolve(Set)
+                Check(Name .. ": no warnings", #Warnings == 0, Warnings[1])
+                Check(Name .. ": Spitmaw Blaster tier 2", Fmt(Plan[SHOTGUN].Tier2) == Tier2, Fmt(Plan[SHOTGUN].Tier2))
+                local Others = 0
+                for _, W in ipairs(Core.WEAPONS) do
+                    Check(Name .. ": alt-fires of " .. W.short, Fmt(Plan[W.row].AltFire) == ALT, Fmt(Plan[W.row].AltFire))
+                    for _, Pool in ipairs({ "Tier1", "Tier2", "Tier3", "Tier4" }) do
+                        if not (W.row == SHOTGUN and Pool == "Tier2") then
+                            for _, C in ipairs(Plan[W.row][Pool]) do
+                                if C ~= 1 then Others = Others + 1 end
+                            end
+                        end
+                    end
+                end
+                Check(Name .. ": every other tier unchanged", Others == 0, Others)
+                local S = Core.Switches(Set)
+                Check(Name .. ": the game's switches", S.disable_locked_traits == false and S.force_trait_level == -1
+                    and S.one_kill_level_up == false)
             end
         end
     end

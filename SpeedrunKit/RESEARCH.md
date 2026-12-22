@@ -19,9 +19,10 @@ Every claim has a status:
 | R4 | Should a bad trait never appear, or appear less often? | Never, or a per-trait choice in the runner's rules (never or a rate), whichever the routes allow |
 | R5 | Which traits are bad, for each weapon? | asked, waiting. The user knows them by in-game name and effect, not by internal name; in-game names asked of the reverse-engineering session. |
 | R6 | Which weapon-and-trait combinations should be forceable? | asked, waiting (as R5) |
-| R7 | The baseline rules (23 Dec) | Every weapon has at most 4 possible traits (one per tier), so nothing rolls unpredictably. The default picks come later. |
-| R8 | Locks and trait levels in the baseline (23 Dec) | Fixed (no locked traits, one level), but configurable; the level is configurable. |
+| R7 | The baseline rules (23 Dec) | Every weapon has at most 4 possible traits (one per tier), so nothing rolls unpredictably. *Replaced by R10.* |
+| R8 | Locks and trait levels in the baseline (23 Dec) | Fixed (no locked traits, one level), but configurable; the level is configurable. *Replaced by R10; still a setting.* |
 | R9 | Alt-fires (23 Dec) | Configurable: one per weapon or a pool, with some alt-fires disabled everywhere. |
+| R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled. |
 
 What follows from the answers:
 - **R1:** a UE4SS mod is acceptable for every runner.
@@ -114,10 +115,17 @@ Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [
 
 ## First prototype: SpeedrunKit 0.1.0 (built 23 Dec 2026, not tested in game)
 
-[README.md](README.md) has its install steps, rules format, commands and tests (T0 to T3). It is route 3a, with R7 to R9 as the shipped baseline:
-- **Baseline traits:** one trait per tier for every weapon, a placeholder (the first in the game's list) until the default picks (R5, R6) come. Written in in-game names.
-- **Locks and levels:** `disable_locked_traits = true` and `trait_level = 1`, both settings.
-- **Alt-fires:** the game's pool, with one per weapon, a pool, or `disabled_altfires` available.
+[README.md](README.md) has its install steps, rules format, commands and tests (T0 to T3). It is route 3a.
+
+It ships R10's rules sets as files in `rules/`:
+- `default`, `glitched` and `glitchless`;
+- `template`, which lists every weapon's options by in-game name, for runners' own sets.
+
+`settings.lua` picks the set used from start-up, and `srk_use NAME` switches in game (R2: each runner picks).
+
+Two consequences for `glitched` and `glitchless`, from the code (`read in code`):
+- **Unlearned traits:** a Spitmaw Blaster tier-2 trait that the profile hasn't unlocked can only come as the weapon's one locked trait. So on a fresh profile that tier often gives nothing, unless the set turns on `disable_locked_traits` (RE-064, RE-074).
+- **Alt-fires:** with five alt-fires off, Blast Shell is the only one before the first visit to another biome. Before the flag `AltFireIntroduced`, the game gives Trackerswarm itself, outside the table (RE-064 step 4).
 
 How it works:
 - **Edits only during a roll.** The daily challenge builds its loadout from the same table at moments of its own (RE-076): when the game connects to its servers, on a refresh, and when a challenge period begins. So the table is never left edited.
