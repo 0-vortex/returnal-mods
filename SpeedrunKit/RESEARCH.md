@@ -4,10 +4,10 @@ SpeedrunKit is meant to be one mod with everything Returnal speedrunners need. T
 
 Every claim has a status:
 - `hypothesis`: not checked.
-- `read in code`: read in the game's code, assets or the save files it wrote, but not tried in play.
+- `read in code`: read in the game's code, its assets, the save files it wrote, or UE4SS's documentation, but not tried in play.
 - `confirmed in game`: the user saw it in game.
 
-`RE-…` ids point to [`research/reverse-engineering/README.md`](https://github.com/0-vortex/returnal-save-editor/blob/main/research/reverse-engineering/README.md) in returnal-save-editor.
+`RE-…` ids point to [`research/reverse-engineering/README.md`](https://github.com/0-vortex/returnal-save-editor/blob/main/research/reverse-engineering/README.md) in returnal-save-editor. Trait names, type numbers and pools are in [`weapon-traits.md`](https://github.com/0-vortex/returnal-save-editor/blob/main/research/reverse-engineering/weapon-traits.md) there.
 
 ## Requirements (the user, 22 Dec 2026)
 
@@ -21,77 +21,88 @@ Every claim has a status:
 | R6 | Which weapon-and-trait combinations should be forceable? | asked, waiting |
 
 What follows from the answers:
-- **R1:** a UE4SS mod is acceptable for every runner. No PS5 route is needed.
-- **R2:** the rules are per runner. "Reproducible" here means one runner's rules file gives the same result in every session and on every machine. Runners can share a file, but they don't have to.
-- **R3:** a profile edit can only help from a prepared save, because a fresh profile has no trait progress at all (below). The fresh-save case needs a route that works while the game runs.
-
-## What the saves hold
-
-Read with the editor's parser from the user's saves (`returnal-save-editor/saves/`):
-
-- **Trait progress** (`read in code`, from the saves). The profile (`SaveProfile.sav`) has `WeaponTraitsProgress`: for each weapon, a list of trait names, each with `UnlockedLevel` (0–3) and `NextLevelProgress` (0–1).
-  - The fresh baseline has none.
-  - The story-complete save has 10 weapons with 6 to 10 traits each.
-  - Four of its entries are named `None`; what they are is open.
-- **The carried weapon** (`read in code`, from the saves). A suspended cycle (`SaveProfile.susres.sav`) stores the weapon's class, `WeaponLevel`, `StatBlocks`, and its traits as `{Type, Slot, Level, UnlockGoal, UnlockProgress}`.
-  - `Type` is a number, not a name.
-  - `Slot` is 0 for always unlocked, 1 for a trait that kills unlock ("Grindable"), and 2 for the alt-fire (`read in code`, RE-063).
-- **A locked trait is unlocked by kills** (`hypothesis`, from two saves). On a fresh profile, the pistol carried slot-1 trait `Type 2` with `UnlockGoal 15, UnlockProgress 6`, while the profile showed `Ricochet` at level 0 and 40% (6/15). After the unlock, the goal was 0 and `Ricochet` was at level 1.
+- **R1:** a UE4SS mod is acceptable for every runner.
+- **R2:** the rules are per runner. "Reproducible" here means one runner's rules file gives the same result in every session and on every machine. Nobody needs identical drops.
+- **R3:** the route must work from a fresh profile, which has no trait progress at all.
 
 ## How the game picks a weapon's traits
 
-**Known:**
-- **The roll is Blueprint code**, not native (`read in code`, RE-063). It lives in `BP_PlayerWeaponWithTraits`, `BPL_PlayerWeaponUtils` and `BPC_PlayerWeaponProgressManager`, and it reads the per-weapon pools and weights from `GunTraitSpawnDataTable` and `AltFireDataTable`.
-- **There are three trait switches** (`read in code`, RE-060). They are "tweakables", the game's own settings, and none is set in the shipped game:
-  - `tourist__weapons__traits__disable_locked_traits` (default false)
-  - `…__force_trait_level` (default -1)
-  - `…__one_kill_level_up` (default false)
+All `read in code` (RE-064 to RE-068). The tier count, unlock goals and stat-block sums also match saves the game wrote. No roll has been watched in game.
 
-  What each does to a roll is a `hypothesis` from its name, because the Blueprints that read them are not unpacked yet.
-- **A tweakable can be set two ways** (`read in code`, RE-061):
-  - a call to the static `HMQTweakableBlueprintLibrary.SetTweakableValueBool/Int`, which a UE4SS Lua mod can make;
-  - an entry in `RawData/Tweakables.xml`, which needs a patch pak.
-- **No cheat or console variable sets traits or their odds** (`read in code`, RE-060).
-- **The developers' weapon spawner** (`read in code`, RE-062) queues a weapon's traits on a game-state component, `BPC_DebugWeaponSpawner`: `Clear()`, then `AddTrait(Type, Level, Slot)` for the alt-fire and up to four traits. It then equips the weapon class (`TouristGameplayStatics.PlayerCollectActorOfClass`) or spawns its pickup.
-  - Lua can call all of these.
-  - Not read: whether only the next weapon takes the queued traits, or every weapon after it.
+- **When:** every weapon rolls for itself when it is set up (`FindTraits` in `BP_PlayerWeaponWithTraits`), so chests, drops, shops and rewards all roll the same way.
+  - The source only changes the weapon level: `Improved` pickups add 1 or 2, `Shop` adds 3.
+  - Nothing rolls before the profile has the flag `AltFireUnlocked`.
+  - A weapon restored from a suspended cycle is rebuilt from the save, not rolled.
+- **What a weapon gets:** one alt-fire, plus one trait per tier its weapon level reaches.
+  - Tier 1 always, tier 2 from level 5, tier 3 from 15, tier 4 from 25.
+  - The weapon level is the player's proficiency, plus the source's bonus.
+- **The pools:** `GunTraitSpawnDataTable` has one row per weapon.
+  - The 11 alt-fires: seven of them join only after their biome is entered.
+  - Three tier-1 traits, and two traits for each of tiers 2 to 4.
+  - Every entry has `Chance` 1, so each draw is uniform. An entry with `Chance` 0 cannot be drawn at all.
+- **What the profile limits:** only traits the profile has unlocked can be drawn. The exception is one draw per weapon that may also produce a locked trait.
+  - A locked trait comes at most one level above the profile's level, and does nothing until 15, 45 or 100 kills unlock it.
+  - Levels are capped by the profile and by the weapon level (1 below 10, 2 below 20, 3 from 20). Within the cap, levels 1, 2 and 3 are drawn with weights 0.2, 0.3 and 0.5.
+- **Where the profile keeps it:** the profile's inventory `WeaponTraits`, as `<weapon class>.<trait>` and `AltFire.<name>`.
+  - `WeaponTraitsProgress` is only a display copy.
+  - Its `None` entries are alt-fire progress.
+- **Randomness:** every draw uses the C runtime's `rand()`, the same generator as the layout draw, seeded once per launch (RE-067).
+  - A forced layout seed does not fix traits.
+  - `-FixedSeed` is unlikely to, because real-time play changes how many draws come first (`hypothesis`).
+  - So the same traits on every machine can only come from setting them, not from a seed.
+- **The game's own switches** (RE-068). Each applies to every weapon:
+  - `disable_locked_traits`: every pool entry becomes drawable whatever the profile says, and nothing comes out locked.
+  - `force_trait_level`: every trait and alt-fire gets that level.
+  - `one_kill_level_up`: a locked trait unlocks after one kill.
+  - `override_stat_blocks`: fixed stat-block levels.
 
-**Blocked:** all of this waits on unpacking `Gameplay/PlayerWeapons/`, which the reverse-engineering session has asked the user to approve.
-- the roll's steps;
-- the trait names behind `Type`;
-- the pools and weights;
-- how the profile limits a roll;
-- where a mod could hook in;
-- the random source (whether a fixed seed would make drops repeat).
+  A Lua mod can set them through `HMQTweakableBlueprintLibrary` (RE-061).
+- **The developers' override** (RE-068): a weapon spawner component that, once added to the game state, gives the next weapon that sets itself up exactly the queued alt-fire and traits, with no roll.
+
+**From UE4SS's own documentation** (`read in code`):
+- v4.0.0 added a Lua data-table API (`FindRow`, `ForEachRow`) whose rows are references: "modifications directly affect the DataTable". It does not say whether edits to entries nested in a row's arrays work.
+- A `RegisterHook` callback on a Blueprint function runs after the function. Only native (`/Script/…`) functions get a callback before. So a mod cannot step in just before `FindTraits`. It needs a native function, or no hook at all.
+
+Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [RegisterHook](https://docs.ue4ss.com/lua-api/global-functions/registerhook.html), [v4.0.0 release notes](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0), [v3.0.0 release notes](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v3.0.0).
+
+**Refuted by the code:** my earlier idea that unlearning a bad trait plus `disable_locked_traits` would make it never appear. The switch makes unlearned traits drawable.
 
 ## Routes, least change first
 
-| Route | Never or less often (R4) | Force a weapon's traits (R6) | Fresh save | Prepared save | Reproducible | Status |
-|---|---|---|---|---|---|---|
-| **1. Save edit:** unlearn bad traits in `WeaponTraitsProgress` | Only if an unlearned trait can't roll unlocked. It may still roll locked. | No: the profile has no per-drop data. A suspended cycle's carried weapon can be edited, but that is one weapon, at resume. | No (nothing to unlearn) | Yes | Yes: the save is a file | `hypothesis` (the profile's effect on the roll is blocked) |
-| **2. The game's switches**, set by a few Lua lines | Not on their own. With route 1 and `disable_locked_traits`, unlearned bad traits might never roll. | No. `force_trait_level` might fix trait levels. | Partly (`disable_locked_traits`) | Partly | Yes: fixed values | `read in code` (they exist); their effect is a `hypothesis` |
-| **3. A small Lua mod** that hooks the roll and rerolls or rewrites traits by the runner's rules | Yes: never or a rate, per trait | Yes, for every drop of a chosen weapon. The developer spawner gives one on demand. | Yes | Yes | The rules, yes. The same drops only if the random source can be fixed (blocked). | `hypothesis` (the hook points are blocked) |
-| **4. A pak edit** of `GunTraitSpawnDataTable` weights | Yes: weight 0, or lower | No | Yes | Yes | Yes, but it redistributes game data, needs a pak per runner's rules, and a rebuild after each game update | `hypothesis` |
+| Route | Never or less often (R4) | Force a weapon's traits (R6) | Fresh save | Same on every machine | Status |
+|---|---|---|---|---|---|
+| **1. Save edit:** unlearn bad traits in the profile | Less often, and only as a locked trait that does nothing until unlocked. Not never. | Only the weapon carried in a suspended cycle (rebuilt, not rolled) | No | Yes: a file | `read in code` (RE-066); untested |
+| **2. The game's switches** | No | Only the level (`force_trait_level`) | Yes | Yes | `read in code` (RE-068); untested |
+| **3a. A Lua mod that edits the trait table in memory** at start-up: `Chance` 0 means never, a lower `Chance` means rarer | Yes, per trait, within its tier | Yes: every other entry of each tier and the alt-fire at 0, plus `disable_locked_traits` and `force_trait_level` for unlearned traits and a fixed level. Both apply to every weapon. | Yes | The rules, yes. Drops stay random. | `hypothesis`: the Lua API exists (docs). Editing a row's nested entries, and the roll reading the edit, are untested. |
+| **3b. A Lua mod that fills the developers' override** before the chosen weapon sets up | Possible only by doing the whole roll in Lua | Exact: the listed alt-fire and traits, no roll | Yes | Yes, fully | `hypothesis`: needs a native function to hook just before set-up. Asked. |
+| **4. A pak** with the same `Chance` values | Yes | Like 3a | Yes | Yes | `hypothesis`. It redistributes game data, needs one pak per ruleset, and needs rebuilding after each game update. A fallback only. |
 
-**Recommendation** (`hypothesis` until the unpack is read):
-- Route 3 is the only one that covers R3, R4 and R6 together.
-- Routes 1 and 2 are worth testing first, because they need no hook. If an unlearned trait cannot roll while locked traits are switched off, a prepared save gets "never" with no mod logic beyond one switch.
-- Route 4 is not needed for anything route 3 can do.
+**Recommendation:**
+- **Route 3a.** It is the smallest change that covers R3, R4 and R6: one mod, no hook, no file written, and the game's roll kept as it is.
+- **Route 3b** comes later, if runners want exact traits without 3a's two global switches.
+- **Route 1** is for anyone who will not mod. It cannot deliver "never".
 
 ## Proposed first prototype (not built)
 
-**SpeedrunKit 0.1.0: the game's own trait switches.**
-- **What it is:** one UE4SS Lua mod.
-- **What it does:** it sets the three trait switches from a short rules file once the game is ready. Two console commands: `srk_apply` sets them again, and `srk_status` prints their values through the game's own getters.
-- **What it leaves alone:** saves, flags and game files. It writes nothing.
-- **How it is tested:** one change at a time, from a backed-up save, with Steam offline:
+**SpeedrunKit 0.1.0: trait odds from the runner's rules file.**
+- **The rules file:** a short Lua table per weapon:
+  - `never = {…}`: traits with `Chance` 0;
+  - `weight = {trait = n}`: a lower or higher `Chance`;
+  - optionally `force = {altfire = …, traits = {…}}`: every other entry at 0.
+
+  It can also turn on the game's own switches (`disable_locked_traits`, `force_trait_level`, `one_kill_level_up`), which are off by default.
+- **What it does:** it applies the rules to `GunTraitSpawnDataTable` in memory once the table is loaded. It writes nothing: no save, no flag, no file. The edit lasts until the game closes.
+- **Read-out:**
+  - `srk_status` prints the rules in effect and the table's current `Chance` values.
+  - `srk_weapon` prints the held weapon's alt-fire and traits, with level and lock.
+- **Tests,** one change each, from a backed-up save, with Steam offline:
 
   | Test | Change | Prediction (`hypothesis`) |
   |---|---|---|
-  | T1 | `disable_locked_traits = true`, fresh save | the first weapon drops carry no locked trait |
-  | T2 | `force_trait_level = 3`, full-unlock save | every trait on a drop is level III |
-  | T3 | `one_kill_level_up = true`, fresh save | one kill unlocks a locked trait |
-  | T4 | T1's switch, plus one bad trait unlearned in a prepared profile | that trait never appears on that weapon |
+  | T1 | none (read-out only) | `srk_status` shows every `Chance` at 1; `srk_weapon` matches the game's weapon screen |
+  | T2 | one trait of a two-trait tier set to never | no drop of that weapon carries it; that tier's slot always shows the other trait, if it is unlocked |
+  | T3 | `force` for one weapon, with `disable_locked_traits` and `force_trait_level` | every drop of that weapon carries the chosen alt-fire, and the chosen trait for each tier it reaches, at that level |
 
-- **The risk:** if the game reads a switch only once, at start-up, a value set later does nothing (`hypothesis`). T1 would show it, and the patch-pak entry (RE-061) would be the fallback.
-- **Why first:** it is the smallest change. It needs no further reverse engineering. Its results decide whether routes 1 and 2 can deliver R4 for prepared saves, and each switch that works can become a kit option. The roll hook (route 3) comes next, designed from the unpacked Blueprints and the trait lists R5 and R6.
+- **Still needed before building:**
+  - from the reverse-engineering session: the row's exact field names, which are needed to edit it; when the table loads; and whether every roll reads it;
+  - from you: the default rules (R5, R6).
