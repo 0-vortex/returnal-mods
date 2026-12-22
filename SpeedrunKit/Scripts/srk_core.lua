@@ -474,6 +474,16 @@ local function Wanted(Spec, Entries, Row, Where, Warn)
         Warn("%s must be a name or a list of names, not %s; the game's chances are kept", Where, type(Spec))
         return nil
     end
+    if #Items == 0 and type(Spec) == "table" and next(Spec) ~= nil then
+        local Valued = false
+        for K, V in pairs(Spec) do
+            if type(K) == "string" or (type(K) == "number" and K >= 1 and K <= #Spec) then Valued = true end
+        end
+        if not Valued then
+            Warn("%s has no names (write it as { \"Name\", ... }); the game's chances are kept", Where)
+            return nil
+        end
+    end
     local Result, Matched = {}, false
     for _, Item in ipairs(Items) do
         local i = IndexOf(Entries, Item.name, Row)

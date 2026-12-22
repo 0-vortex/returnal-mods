@@ -195,13 +195,13 @@ return function(Core, Print, Baseline)
     do
         local Plan, Warnings = Resolve({ weapon = { Pistol = { tier1 = "Ricochet" } } })
         Check("unknown setting keeps the game's chances", Fmt(Plan[PISTOL].Tier1) == "1,1,1", Fmt(Plan[PISTOL].Tier1))
-        Check("unknown setting warns", AnyWarning(Warnings, "weapon"), Warnings[1])
+        Check("unknown setting warns", AnyWarning(Warnings, '"weapon"'), Warnings[1])
     end
     do
         local _, Warnings = Resolve({ weapons = { Pistol = { nevr = { "Shrapnel" } } } })
         Check("unknown weapon key warns", AnyWarning(Warnings, "nevr"), Warnings[1])
         _, Warnings = Resolve({ disable_locked_trait = true })
-        Check("misspelt switch warns", AnyWarning(Warnings, "disable_locked_trait"), Warnings[1])
+        Check("misspelt switch warns", AnyWarning(Warnings, '"disable_locked_trait"'), Warnings[1])
         local S = Core.Switches({ Trait_Level = 2 })
         Check("switch key case", S.force_trait_level == 2, S.force_trait_level)
     end
@@ -209,6 +209,9 @@ return function(Core, Print, Baseline)
         local Plan, Warnings = Resolve({ weapons = { Pistol = { tier1 = {} } } })
         Check("empty pool keeps the game's chances", Fmt(Plan[PISTOL].Tier1) == "1,1,1", Fmt(Plan[PISTOL].Tier1))
         Check("empty pool warns", AnyWarning(Warnings, "empty"), Warnings[1])
+        Plan, Warnings = Resolve({ weapons = { Pistol = { tier1 = { [2] = "Ricochet" } } } })
+        Check("pool without names keeps the game's chances", Fmt(Plan[PISTOL].Tier1) == "1,1,1", Fmt(Plan[PISTOL].Tier1))
+        Check("pool without names warns", AnyWarning(Warnings, "no names"), Warnings[1])
     end
     do
         local Plan, Warnings = Resolve({ disabled_altfires = { Sniper = true } })
