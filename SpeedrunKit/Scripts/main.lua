@@ -475,7 +475,8 @@ local function EnsurePlan(Table, Ar)
     for _, W in ipairs(SwitchWarnings) do Warnings[#Warnings + 1] = W end
     State.tableAddress, State.fields, State.originals = Address, Fields, Pools
     State.plan, State.switches, State.warnings = Plan, Switches, Warnings
-    Out(Ar, string.format("rules %s for the next rolls: %d warnings%s", State.off and "off" or "ready", #Warnings,
+    Out(Ar, string.format("rules %s for the next rolls: %d warnings%s",
+        State.off and "off" or ("set \"" .. tostring(SetName) .. "\" ready"), #Warnings,
         #Warnings > 0 and " (srk_status lists them)" or ""))
     for i = 1, math.min(#Warnings, 5) do Out(Ar, "  " .. Warnings[i]) end
     return true
@@ -633,7 +634,7 @@ local function AfterRoll(Weapon)
     if not Pending then return end
     Restore("after the roll")
     local Ok, Line = pcall(DescribeWeapon, Weapon)
-    Out(nil, "rolled " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
+    Out(nil, "rolled with set \"" .. tostring(SetName) .. "\": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
 end
 
 local HookDone = false

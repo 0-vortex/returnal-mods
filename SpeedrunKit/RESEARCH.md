@@ -22,6 +22,7 @@ Every claim has a status:
 | R7 | The baseline rules (23 Dec) | Every weapon has at most 4 possible traits (one per tier), so nothing rolls unpredictably. *Replaced by R10.* |
 | R8 | Locks and trait levels in the baseline (23 Dec) | Fixed (no locked traits, one level), but configurable; the level is configurable. *Replaced by R10; still a setting.* |
 | R9 | Alt-fires (23 Dec) | Configurable: one per weapon or a pool, with some alt-fires disabled everywhere. |
+| R11 | Tier 1 in glitched and glitchless (23 Dec) | Every weapon's tier 1 is limited to its best trait. The picks are this session's proposal of 23 Dec, which the user has not corrected. |
 | R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled, and no locked traits (`disable_locked_traits = true`), so the Spitmaw pick appears on a fresh save too. |
 
 What follows from the answers:
@@ -158,3 +159,20 @@ Review: one by reading, on 23 Dec 2026. Its three important findings are fixed:
 **Open:**
 - **The daily challenge:** the checks above are read in code (RE-076), not tested. Whether a challenge can even be listed with Steam offline is not read, so being offline is not the guard. Until the checks are seen working, the README says to type `srk_off` before a daily challenge.
 - **In game:** whether the member names, the calls and the read-back behave as read. T1 and T2 will show, and until then everything above is `read in code` at best.
+
+## Tested in game (the user's run, 23 Dec 2026, about 23:49 to 23:55)
+
+The run used the main save (backed up in `returnal-save-editor/saves/before-speedrunkit-2026-12-23/`), with Steam offline and the mod as at b07763d. The evidence is the user's report and `UE4SS.log`.
+
+| What | Result | Status |
+|---|---|---|
+| T0, `srk_selftest` | 65 passed, 0 failed | `confirmed in game` |
+| The roll hook on `PlayerWeapon:MulticastSetupWeaponForPlayer`, and the `StartChallenge` hook | both registered at start-up | `confirmed in game` |
+| Reading the trait table with RE-073's member names | all ten rows read, every chance 1, no warnings | `confirmed in game` |
+| Listing the row struct's members (`GetRowStruct`) | it found nothing; the RE-073 names were used as they are | `confirmed in game` |
+| The switch calls (`Get/SetTweakableValue*`, FName, default, out state) | reported false, -1 and false, with `OutState=0` (Success) | `confirmed in game` |
+| The callbacks before and after a roll | each roll was logged after it finished, with its traits read from `TraitsRuntime` | `confirmed in game` |
+| Melee weapons | pass through the same hook, and are left alone as "not in the trait table" | `confirmed in game` |
+| The table between rolls | holds the game's own chances | `confirmed in game` |
+| A rules set changing a roll | not seen yet. A Spitmaw Blaster at weapon level 0 rolled Wide Maw and Doombringer, which either set allows, and the log does not say which set was in effect. The log now names it. | open |
+

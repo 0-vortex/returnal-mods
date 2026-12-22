@@ -271,6 +271,19 @@ return function(Core, Print, Sets)
                     and S.one_kill_level_up == false and #SW == 0)
             end
         end
+        -- Each weapon's tier-1 pick in glitched and glitchless, as positions in its tier-1 pool.
+        local T1 = {
+            BP_Player_Pistol_WithTraits_C = "1,0,0",          -- Homing Missile
+            BP_Player_BionicShotgun_WithTraits_C = "0,1,0",   -- Slug Shot
+            BP_Player_GooGun_WithTraits_C = "0,1,0",          -- Trailing Rot
+            BP_Player_KineticRifle_WithTraits_C = "0,1,0",    -- Critical Hit
+            BP_Player_PinPointer_WithTraits_C = "0,0,1",      -- Waves
+            BP_Player_ShellCaster_WithTraits_C = "0,1,0",     -- Secondary Explosion
+            BP_Player_PylonLauncher_WithTraits_C = "0,0,1",   -- Pylon Web
+            BP_Player_RocketLauncher_WithTraits_C = "0,0,1",  -- Critical Rockets
+            BP_Player_DiscLauncher_WithTraits_C = "0,1,0",    -- Shattering Discs
+            BP_Player_CrystalGun_WithTraits_C = "1,0,0",      -- Fourth Shard
+        }
         for _, Case in ipairs({ { "glitched", "1,0" }, { "glitchless", "0,1" } }) do
             local Name, Tier2 = Case[1], Case[2]
             local Set = Sets[Name]
@@ -281,7 +294,8 @@ return function(Core, Print, Sets)
                 local Others = 0
                 for _, W in ipairs(Core.WEAPONS) do
                     Check(Name .. ": alt-fires of " .. W.short, Fmt(Plan[W.row].AltFire) == ALT, Fmt(Plan[W.row].AltFire))
-                    for _, Pool in ipairs({ "Tier1", "Tier2", "Tier3", "Tier4" }) do
+                    Check(Name .. ": tier 1 of " .. W.short, Fmt(Plan[W.row].Tier1) == T1[W.row], Fmt(Plan[W.row].Tier1))
+                    for _, Pool in ipairs({ "Tier2", "Tier3", "Tier4" }) do
                         if not (W.row == SHOTGUN and Pool == "Tier2") then
                             for _, C in ipairs(Plan[W.row][Pool]) do
                                 if C ~= 1 then Others = Others + 1 end

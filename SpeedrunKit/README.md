@@ -2,7 +2,11 @@
 
 Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.1.0 does one thing: a rules set decides which weapon traits and alt-fires can roll. It ships with sets for the glitched and glitchless categories, and you can write your own.
 
-**Status: built 23 Dec 2026, not tested in game yet.** It has been reviewed by reading and its tests traced by hand, but nothing has run. What it relies on is read in the game's code (see [RESEARCH.md](RESEARCH.md)). Nothing here is called working until it has been seen in game.
+**Status: built 23 Dec 2026, partly tested in game on 23 Dec.**
+- **Seen working:** the self-test, the roll hook, reading the trait table, the switches, and the read-outs.
+- **Not seen yet:** a rules set changing a roll.
+
+See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been seen in game.
 
 ## What it does
 
@@ -24,8 +28,8 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible. This is the set used from start-up. |
-| `glitched` | The Spitmaw Blaster's tier 2 is always Rapid Spitter. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll. No trait comes locked. |
-| `glitchless` | The Spitmaw Blaster's tier 2 is always Explosive Spit. The same five alt-fires never roll. No trait comes locked. |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll. No trait comes locked. |
+| `glitchless` | The same tier-1 picks. The Spitmaw Blaster's tier 2 is always Explosive Spit. The same five alt-fires never roll. No trait comes locked. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
 In `glitched` and `glitchless`, everything else rolls as in the shipped game, with one exception: "no locked traits" (`disable_locked_traits = true`). It applies to every weapon:
@@ -101,8 +105,8 @@ One change at a time, from a backed-up save, with Steam offline. Before you star
 |---|---|---|
 | T0 | `srk_selftest` | `self-test: N passed, 0 failed` |
 | T1 | In a cycle, with the `default` set: `srk_status` and `srk_weapons` | `srk_status` shows these lines:<br>- "roll hook: registered"<br>- "challenge mode false, challenge active false"<br>- "field names from RE-073, confirmed by the game"<br>- the switches reported as false, -1 and false<br>- "between rolls the table holds the game's own chances"<br><br>`srk_weapons` shows your weapon as the game's weapon screen does. |
-| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled …` line for each new pickup. No alt-fire is one of the five turned off, except Trackerswarm before the alt-fire tutorial (see Limits). No trait is locked. A new Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
-| T3 | `srk_use glitchless`, then wait for a new Spitmaw Blaster | Its tier 2 is Explosive Spit. |
+| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled with set "glitched": …` line for each new pickup. Each pickup:<br>- has its weapon's tier-1 pick from `rules/glitched.lua`, at any weapon level;<br>- has no locked trait;<br>- has no alt-fire from the five turned off, except Trackerswarm before the alt-fire tutorial (see Limits).<br><br>A Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
+| T3 | `srk_use glitchless`, then wait for a new Spitmaw Blaster of weapon level 5 or more | Slug Shot in tier 1 and Explosive Spit in tier 2. |
 
 Report what the commands print, including any warning.
 
