@@ -290,9 +290,9 @@ return function(Core, Print, Sets)
                     end
                 end
                 Check(Name .. ": every other tier unchanged", Others == 0, Others)
-                local S = Core.Switches(Set)
-                Check(Name .. ": the game's switches", S.disable_locked_traits == false and S.force_trait_level == -1
-                    and S.one_kill_level_up == false)
+                local S, SW = Core.Switches(Set)
+                Check(Name .. ": no locked traits, the game's levels", S.disable_locked_traits == true
+                    and S.force_trait_level == -1 and S.one_kill_level_up == false and #SW == 0)
             end
         end
     end

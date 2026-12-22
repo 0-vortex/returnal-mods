@@ -24,11 +24,14 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible. This is the set used from start-up. |
-| `glitched` | The Spitmaw Blaster's tier 2 is always Rapid Spitter. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll. |
-| `glitchless` | The Spitmaw Blaster's tier 2 is always Explosive Spit. The same five alt-fires never roll. |
+| `glitched` | The Spitmaw Blaster's tier 2 is always Rapid Spitter. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll. No trait comes locked. |
+| `glitchless` | The Spitmaw Blaster's tier 2 is always Explosive Spit. The same five alt-fires never roll. No trait comes locked. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
-In `glitched` and `glitchless`, everything not named rolls as in the shipped game, including every other weapon and the game's own trait switches.
+In `glitched` and `glitchless`, everything else rolls as in the shipped game, with one exception: "no locked traits" (`disable_locked_traits = true`). It applies to every weapon:
+- any trait of a tier can roll, whatever your profile has unlocked, and none comes locked;
+- a trait comes at your profile's level for it, or level 1 if it was never unlocked;
+- so the Spitmaw Blaster's tier-2 pick appears on a fresh save too.
 
 ## What you need
 
@@ -98,7 +101,7 @@ One change at a time, from a backed-up save, with Steam offline. Before you star
 |---|---|---|
 | T0 | `srk_selftest` | `self-test: N passed, 0 failed` |
 | T1 | In a cycle, with the `default` set: `srk_status` and `srk_weapons` | `srk_status` shows these lines:<br>- "roll hook: registered"<br>- "challenge mode false, challenge active false"<br>- "field names from RE-073, confirmed by the game"<br>- the switches reported as false, -1 and false<br>- "between rolls the table holds the game's own chances"<br><br>`srk_weapons` shows your weapon as the game's weapon screen does. |
-| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled …` line for each new pickup. No alt-fire is one of the five turned off, except Trackerswarm before the alt-fire tutorial (see Limits). A new Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2, if your profile has it unlocked. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
+| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled …` line for each new pickup. No alt-fire is one of the five turned off, except Trackerswarm before the alt-fire tutorial (see Limits). No trait is locked. A new Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
 | T3 | `srk_use glitchless`, then wait for a new Spitmaw Blaster | Its tier 2 is Explosive Spit. |
 
 Report what the commands print, including any warning.
@@ -113,8 +116,9 @@ Report what the commands print, including any warning.
 
   T1 and T2 check most of them. The daily-challenge check is not tested: until it is, type `srk_off` before a daily challenge, to be sure.
 - **Before the alt-fire tutorial,** while the profile lacks the flag `AltFireIntroduced`, the game gives every weapon Trackerswarm by itself, whatever the rules say. That doesn't go through the trait table.
-- **Traits your profile hasn't unlocked** can only come as the weapon's one locked trait. So on a fresh profile, a tier whose only allowed trait isn't unlocked often gives nothing. The Spitmaw Blaster's tier 2 in `glitched` and `glitchless` is such a tier. `disable_locked_traits = true` would change that, for every weapon.
+- **Traits your profile hasn't unlocked,** under the game's own rules (`default`, or a set without `disable_locked_traits`), can only come as the weapon's one locked trait. So on a fresh profile, a tier whose only allowed trait isn't unlocked often gives nothing. `glitched` and `glitchless` turn on "no locked traits" for that reason.
 - **Alt-fires:** seven join the pool only after your first visit to their biome. With the five that `glitched` and `glitchless` turn off, Blast Shell is the only one before then.
+  - Not known yet: whether "no locked traits" also lets those seven roll before their biome. Asked; T2 would show it.
 - **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known.
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
 - **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Untested.

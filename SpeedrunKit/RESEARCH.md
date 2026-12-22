@@ -22,7 +22,7 @@ Every claim has a status:
 | R7 | The baseline rules (23 Dec) | Every weapon has at most 4 possible traits (one per tier), so nothing rolls unpredictably. *Replaced by R10.* |
 | R8 | Locks and trait levels in the baseline (23 Dec) | Fixed (no locked traits, one level), but configurable; the level is configurable. *Replaced by R10; still a setting.* |
 | R9 | Alt-fires (23 Dec) | Configurable: one per weapon or a pool, with some alt-fires disabled everywhere. |
-| R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled. |
+| R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled, and no locked traits (`disable_locked_traits = true`), so the Spitmaw pick appears on a fresh save too. |
 
 What follows from the answers:
 - **R1:** a UE4SS mod is acceptable for every runner.
@@ -124,7 +124,9 @@ It ships R10's rules sets as files in `rules/`:
 `settings.lua` picks the set used from start-up, and `srk_use NAME` switches in game (R2: each runner picks).
 
 Two consequences for `glitched` and `glitchless`, from the code (`read in code`):
-- **Unlearned traits:** a Spitmaw Blaster tier-2 trait that the profile hasn't unlocked can only come as the weapon's one locked trait. So on a fresh profile that tier often gives nothing, unless the set turns on `disable_locked_traits` (RE-064, RE-074).
+- **Unlearned traits:** a Spitmaw Blaster tier-2 trait that the profile hasn't unlocked could only come as the weapon's one locked trait, so on a fresh profile that tier would often give nothing (RE-064, RE-074). Both sets therefore turn on `disable_locked_traits`, at the user's choice on 23 Dec.
+  - It applies to every weapon: every pool entry can roll, and none comes locked.
+  - Levels still follow the profile, at least 1 (RE-068).
 - **Alt-fires:** with five alt-fires off, Blast Shell is the only one before the first visit to another biome. Before the flag `AltFireIntroduced`, the game gives Trackerswarm itself, outside the table (RE-064 step 4).
 
 How it works:
