@@ -30,6 +30,7 @@ What follows from the answers:
 All `read in code` (RE-064 to RE-068). The tier count, unlock goals and stat-block sums also match saves the game wrote. No roll has been watched in game.
 
 - **When:** every weapon rolls for itself when it is set up (`FindTraits` in `BP_PlayerWeaponWithTraits`), so chests, drops, shops and rewards all roll the same way.
+  - The roll happens as soon as the pickup begins play, not when you collect it. Collecting it does not roll again. The path is `AWeaponCollectible::BeginPlay` → `ServerRelay.ServerTrySpawnWeaponObject` → `SpawnWeaponObjectForPlayer` → `SetupWeaponForPlayer`.
   - The source only changes the weapon level: `Improved` pickups add 1 or 2, `Shop` adds 3.
   - Nothing rolls before the profile has the flag `AltFireUnlocked`.
   - A weapon restored from a suspended cycle is rebuilt from the save, not rolled.
@@ -74,7 +75,7 @@ Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [
 | **1. Save edit:** unlearn bad traits in the profile | Less often, and only as a locked trait that does nothing until unlocked. Not never. | Only the weapon carried in a suspended cycle (rebuilt, not rolled) | No | Yes: a file | `read in code` (RE-066); untested |
 | **2. The game's switches** | No | Only the level (`force_trait_level`) | Yes | Yes | `read in code` (RE-068); untested |
 | **3a. A Lua mod that edits the trait table in memory** at start-up: `Chance` 0 means never, a lower `Chance` means rarer | Yes, per trait, within its tier | Yes: every other entry of each tier and the alt-fire at 0, plus `disable_locked_traits` and `force_trait_level` for unlearned traits and a fixed level. Both apply to every weapon. | Yes | The rules, yes. Drops stay random. | `hypothesis`: the Lua API exists (docs). Editing a row's nested entries, and the roll reading the edit, are untested. |
-| **3b. A Lua mod that fills the developers' override** before the chosen weapon sets up | Possible only by doing the whole roll in Lua | Exact: the listed alt-fire and traits, no roll | Yes | Yes, fully | `hypothesis`: needs a native function to hook just before set-up. Asked. |
+| **3b. A Lua mod that fills the developers' override** before the chosen weapon sets up | Possible only by doing the whole roll in Lua | Exact: the listed alt-fire and traits, no roll | Yes | Yes, fully | `hypothesis`: the override must be filled before the pickup begins play. Candidate hook points: the native server call `ServerRelay.ServerTrySpawnWeaponObject(pickup, player)`, where by the docs a callback runs before it; or UE4SS's `RegisterBeginPlayPreHook`. Untested. |
 | **4. A pak** with the same `Chance` values | Yes | Like 3a | Yes | Yes | `hypothesis`. It redistributes game data, needs one pak per ruleset, and needs rebuilding after each game update. A fallback only. |
 
 **Recommendation:**
@@ -92,6 +93,7 @@ Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [
 
   It can also turn on the game's own switches (`disable_locked_traits`, `force_trait_level`, `one_kill_level_up`), which are off by default.
 - **What it does:** it applies the rules to `GunTraitSpawnDataTable` in memory once the table is loaded. It writes nothing: no save, no flag, no file. The edit lasts until the game closes.
+  - Pickups roll as soon as they appear, so the edit must land before the first pickup of a cycle begins play. The mod loads the table itself at start-up rather than waiting for the game to.
 - **Read-out:**
   - `srk_status` prints the rules in effect and the table's current `Chance` values.
   - `srk_weapon` prints the held weapon's alt-fire and traits, with level and lock.
