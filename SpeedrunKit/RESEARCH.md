@@ -63,7 +63,7 @@ All `read in code` (RE-064 to RE-068). The tier count, unlock goals and stat-blo
   A Lua mod can set them through `HMQTweakableBlueprintLibrary` (RE-061).
 - **The developers' override** (RE-068): a weapon spawner component that, once added to the game state, gives the next weapon that sets itself up exactly the queued alt-fire and traits, with no roll.
 
-**The pools** (`read in code`, from `GunTraitSpawnDataTable`; the game's internal names):
+**The pools** (`read in code`, from `GunTraitSpawnDataTable`; the game's internal names). The in-game names differ, and differ per weapon: the same value 21 is "Acid Clouds", "Payload Rounds", "Thermite Rockets" or "Shattering Discs" (RE-072). SpeedrunKit carries the in-game names and accepts them in the rules.
 
 | Weapon | Tier 1 | Tier 2 | Tier 3 | Tier 4 |
 |---|---|---|---|---|
@@ -104,7 +104,7 @@ Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [
 | **1. Save edit:** unlearn bad traits in the profile | Less often, and only as a locked trait that does nothing until unlocked. Not never. | Only the weapon carried in a suspended cycle (rebuilt, not rolled) | No | Yes: a file | `read in code` (RE-066); untested |
 | **2. The game's switches** | No | Only the level (`force_trait_level`) | Yes | Yes | `read in code` (RE-068); untested |
 | **3a. A Lua mod that edits the trait table in memory** at start-up: `Chance` 0 means never, a lower `Chance` means rarer | Yes, per trait, within its tier | Yes: every other entry of each tier and the alt-fire at 0, plus `disable_locked_traits` and `force_trait_level` for unlearned traits and a fixed level. Both apply to every weapon. | Yes | The rules, yes. Drops stay random. | `hypothesis`: the Lua API exists (docs). Editing a row's nested entries, and the roll reading the edit, are untested. |
-| **3b. A Lua mod that fills the developers' override** before the chosen weapon sets up | Possible only by doing the whole roll in Lua | Exact: the listed alt-fire and traits, no roll | Yes | Yes, fully | `hypothesis`: the override must be filled before the pickup begins play. Candidate hook points: the native server call `ServerRelay.ServerTrySpawnWeaponObject(pickup, player)`, where by the docs a callback runs before it; or UE4SS's `RegisterBeginPlayPreHook`. Untested. |
+| **3b. A Lua mod that fills the developers' override** before the chosen weapon sets up | Possible only by doing the whole roll in Lua | Exact: the listed alt-fire and traits, no roll | Yes | Yes, fully | `hypothesis`. The hook: the native `/Script/Returnal.PlayerWeapon:MulticastSetupWeaponForPlayer`, which every set-up goes through, with `self` the weapon (`read in code`, RE-074); by the docs a callback runs before native functions. The spawner needs one `ClearTraits()` after it is added, or the first list is read one place off (RE-074). Untested. |
 | **4. A pak** with the same `Chance` values | Yes | Like 3a | Yes | Yes | `hypothesis`. It redistributes game data, needs one pak per ruleset, and needs rebuilding after each game update. A fallback only. |
 
 **Recommendation:**
@@ -115,17 +115,27 @@ Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [
 ## First prototype: SpeedrunKit 0.1.0 (built 23 Dec 2026, not tested in game)
 
 [README.md](README.md) has its install steps, rules format, commands and tests (T0 to T3). It is route 3a, with R7 to R9 as the shipped baseline:
-- **Baseline traits:** one trait per tier for every weapon, a placeholder (the first in the game's list) until the default picks (R5, R6) come.
+- **Baseline traits:** one trait per tier for every weapon, a placeholder (the first in the game's list) until the default picks (R5, R6) come. Written in in-game names.
 - **Locks and levels:** `disable_locked_traits = true` and `trait_level = 1`, both settings.
 - **Alt-fires:** the game's pool, with one per weapon, a pool, or `disabled_altfires` available.
 
 How it works:
-- At start-up it rewrites `GunTraitSpawnDataTable` in memory, and does it again if the table is ever loaded anew. It finds the field names at run time, because Blueprint struct members may carry suffixes, and reads every value back.
-- It sets the three switches through `HMQTweakableBlueprintLibrary`.
-- It writes no files, saves or flags.
-- `srk_off` restores the game's own chances and switches, for the test and for comparing.
+- **The table:** at start-up it rewrites `GunTraitSpawnDataTable` in memory, and does it again whenever the table is loaded anew.
+  - It uses the member names RE-073 read, and checks them against what the game reports.
+  - It reads the whole table back after writing.
+  - The game reads the row again at every roll, so the edit applies from the next roll (`read in code`, RE-074).
+- **The switches:** it sets the three through `/Script/Returnal.Default__HMQTweakableBlueprintLibrary`, with an FName and an out state (RE-073), and reads each one back.
+- **Mistakes in the rules:** keys are matched like names, and unknown keys, unknown names and empty pools are reported, not silently dropped.
+- **What it writes:** nothing. No files, saves or flags.
+- **`srk_off`** restores the game's own chances and switches, for the tests and for comparing.
 
-Everything it relies on in game is `hypothesis` until T1 and T2 are run:
-- the field names;
-- the tweakable calls (the class path and the parameter types were asked as F6);
-- whether every roll reads the edited table (asked as F2).
+Review: one by reading, on 23 Dec 2026. Its three important findings are fixed:
+- the getters were called without their default value;
+- a typo in a key was silently ignored;
+- a table reloaded at the same address could be skipped.
+
+`srk_selftest` has 64 checks; from the command line, with the baseline, there are 106. The reviewer hand-traced the first 42 and I traced the rest. Nothing has run: there is no Lua runtime here.
+
+**Open:**
+- **The daily challenge** builds its weapon from the same table (RE-074), and the project rule is to leave challenge submissions alone. Until the mod can tell a challenge is starting (asked as F7), the README says to use `srk_off` before one.
+- **In game:** whether the member names, the calls and the read-back behave as read. T1 and T2 will show, and until then everything above is `read in code` at best.

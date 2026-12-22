@@ -2,10 +2,10 @@
 --
 -- Every weapon rolls its alt-fire and traits once, when its pickup appears (RE-064). Each draw picks
 -- from a short pool in the game's table GunTraitSpawnDataTable, weighted by each entry's Chance; a
--- Chance of 0 never rolls (RE-064, RE-069). This mod rewrites those chances in memory from rules.lua
--- (next to this Scripts folder), and sets the game's own trait switches (RE-068) through
--- HMQTweakableBlueprintLibrary (RE-061). It writes no files, saves or flags; the edit lasts until
--- the game closes.
+-- Chance of 0 never rolls, and the table is read again at every roll (RE-064, RE-069, RE-074). This
+-- mod rewrites those chances in memory from rules.lua (next to this Scripts folder), and sets the
+-- game's own trait switches (RE-068) through HMQTweakableBlueprintLibrary (RE-061, RE-073). It writes
+-- no files, saves or flags; the edit lasts until the game closes.
 --
 --   srk_status     what is in effect: rules file, switches, every weapon's pools as the game has them now
 --   srk_apply      read rules.lua again and apply it
@@ -13,25 +13,48 @@
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
 --   srk_selftest   the tests of the rules logic
 --
--- Status: built 23 Dec 2026, not tested in game. The table's field names, the tweakable calls and
--- whether every roll reads the edited table are read in code or taken from UE4SS's docs, not seen.
+-- Status: built 23 Dec 2026, not tested in game. The names and calls below are read in the game's
+-- code (RE-073) and UE4SS's docs, not seen working. The daily challenge builds its weapon from the
+-- same table (RE-074): do not play it with these rules in effect.
 -- Research: returnal-mods/SpeedrunKit/RESEARCH.md; returnal-save-editor research/reverse-engineering.
 
 local TAG = "[SpeedrunKit]"
 local TABLE_NAME = "GunTraitSpawnDataTable"
 local TABLE_PATH = "/Game/Gameplay/PlayerWeapons/TraitData/GunTraitSpawnDataTable.GunTraitSpawnDataTable"
 local WEAPON_CLASS = "BP_PlayerWeaponWithTraits_C"
-local TWEAK_CLASS = "HMQTweakableBlueprintLibrary"
+local TWEAK_CDO = "/Script/Returnal.Default__HMQTweakableBlueprintLibrary"
 local SHARED = "SpeedrunKit.Originals"
+local RETRIES = 20
+
+-- The members of the game's Blueprint structs, with their number and GUID (RE-073).
+local ROW_FIELDS = {
+    AltFire = "AltFire_54_E5FC4CA44A9A1C1F2479A3993B2BCB2D",
+    Tier1 = "Tier1_60_2B91BA78473475FC7DDF28A28DCF51F9",
+    Tier2 = "Tier2_61_A065DCD74178C53C12DB08932F3CE03B",
+    Tier3 = "Tier3_62_C1E698914E58844FA60019AE38E25F0F",
+    Tier4 = "Tier4_63_7E7108A14440B92E3D548B87598E0EB7",
+}
+local ENTRY_FIELDS = {
+    Type = "Type_29_2B91BA78473475FC7DDF28A28DCF51F9",
+    Chance = "Chance_30_5B4338324767B2AE38D7448AF4982353",
+}
+local TRAIT_FIELDS = {
+    TraitType = "TraitType_7_998D77C74288F868908BB094AC1CCB1A",
+    Slot = "Slot_15_DB6BB1F34B25472F20A608947CA61696",
+    Level = "Level_10_D9E7A39B447E7DE780005CACAD5C037A",
+    UnlockGoal = "UnlockGoal_36_4F22F7454D7CC9107555F6888A15AFDB",
+    UnlockProgress = "UnlockProgress_37_6E4F6CD44F1D0BEC63F798B250115592",
+}
 
 local SWITCH_ORDER = { "disable_locked_traits", "force_trait_level", "one_kill_level_up" }
 local SWITCHES = {
-    disable_locked_traits = { name = "tourist__weapons__traits__disable_locked_traits", kind = "Bool" },
-    force_trait_level = { name = "tourist__weapons__traits__force_trait_level", kind = "Int" },
-    one_kill_level_up = { name = "tourist__weapons__traits__one_kill_level_up", kind = "Bool" },
+    disable_locked_traits = { name = "tourist__weapons__traits__disable_locked_traits", kind = "Bool", default = false },
+    force_trait_level = { name = "tourist__weapons__traits__force_trait_level", kind = "Int", default = -1 },
+    one_kill_level_up = { name = "tourist__weapons__traits__one_kill_level_up", kind = "Bool", default = false },
 }
 
 -- Ar is the console's output device for one command: write to it only inside the command handler.
+-- Without it, a message goes to UE4SS.log and UE4SS's own console window only.
 local function Out(Ar, Message)
     print(TAG .. " " .. Message .. "\n")
     if type(Ar) == "userdata" and Ar:type() == "FOutputDevice" then
@@ -133,22 +156,34 @@ local function FindProps(Struct, Wanted)
     return Found
 end
 
--- The names of the row's pools and of an entry's Type and Chance, as the game spells them.
+-- The names of the row's pools and of an entry's Type and Chance: RE-073's names, or the names the
+-- game reports if they differ (a game update).
 local function DiscoverFields(Table)
-    local Fields = { pools = {}, type = "Type", chance = "Chance", discovered = false }
+    local Fields = { pools = {}, type = ENTRY_FIELDS.Type, chance = ENTRY_FIELDS.Chance, source = "RE-073" }
+    for _, Pool in ipairs(Core.POOLS) do Fields.pools[Pool] = ROW_FIELDS[Pool] end
     local RowStruct = nil
     pcall(function() RowStruct = Table:GetRowStruct() end)
     local Pools = FindProps(RowStruct, Core.POOLS)
-    for _, Pool in ipairs(Core.POOLS) do
-        Fields.pools[Pool] = Pools[Pool] and Pools[Pool].name or Pool
-    end
     local Sample = Pools.Tier1 or Pools.AltFire
     local EntryStruct = nil
     if Sample then pcall(function() EntryStruct = Sample.prop:GetInner():GetStruct() end) end
     local Entry = FindProps(EntryStruct, { "Type", "Chance" })
-    if Entry.Type then Fields.type = Entry.Type.name end
-    if Entry.Chance then Fields.chance = Entry.Chance.name end
-    Fields.discovered = Pools.Tier1 ~= nil and Entry.Chance ~= nil
+    if Pools.Tier1 and Entry.Chance then
+        local Differ = false
+        for _, Pool in ipairs(Core.POOLS) do
+            if Pools[Pool] then
+                if Pools[Pool].name ~= Fields.pools[Pool] then Differ = true end
+                Fields.pools[Pool] = Pools[Pool].name
+            end
+        end
+        if Entry.Type then
+            if Entry.Type.name ~= Fields.type then Differ = true end
+            Fields.type = Entry.Type.name
+        end
+        if Entry.Chance.name ~= Fields.chance then Differ = true end
+        Fields.chance = Entry.Chance.name
+        Fields.source = Differ and "the game (they differ from RE-073)" or "RE-073, confirmed by the game"
+    end
     return Fields
 end
 
@@ -177,9 +212,24 @@ local function ReadPools(Table, Fields)
     return Pools, Problems
 end
 
--- Writes Plan[row][pool][i] into the table and reads each value back.
+-- Entries of a live read that differ from the plan.
+local function Differences(Live, Plan)
+    local Differ = 0
+    for Row, RowPlan in pairs(Plan) do
+        for Pool, Chances in pairs(RowPlan) do
+            local Entries = Live[Row] and Live[Row][Pool] or {}
+            for i, Want in ipairs(Chances) do
+                local Got = Entries[i] and Entries[i].chance
+                if not Got or math.abs(Got - Want) > 1e-4 then Differ = Differ + 1 end
+            end
+        end
+    end
+    return Differ
+end
+
+-- Writes Plan[row][pool][i] into the table.
 local function WritePlan(Table, Fields, Plan)
-    local Written, Mismatches, Errors = 0, 0, {}
+    local Written, Errors = 0, {}
     local Ok, Err = pcall(function()
         Table:ForEachRow(function(RowName, Row)
             local RowPlan = Plan[tostring(RowName)]
@@ -193,8 +243,6 @@ local function WritePlan(Table, Fields, Plan)
                                 local E = Array[i]
                                 E[Fields.chance] = Chances[i]
                                 Written = Written + 1
-                                local Back = tonumber(E[Fields.chance])
-                                if not Back or math.abs(Back - Chances[i]) > 1e-4 then Mismatches = Mismatches + 1 end
                             end
                         end)
                         if not Okay then Errors[#Errors + 1] = tostring(RowName) .. " " .. Pool .. ": " .. tostring(Problem) end
@@ -204,7 +252,7 @@ local function WritePlan(Table, Fields, Plan)
         end)
     end)
     if not Ok then Errors[#Errors + 1] = tostring(Err) end
-    return Written, Mismatches, Errors
+    return Written, Errors
 end
 
 -- The game's own chances, kept across a restart of the mods (ModRef shared variables survive one),
@@ -240,95 +288,75 @@ local function LoadOriginals(Address)
     return next(Pools) and Pools or nil
 end
 
--- The game's switches ---------------------------------------------------------------------------
-
-local Tweak = nil
+-- The game's switches (RE-073: static functions with an FName, the value, and an out state) -----
 
 local function TweakLib()
-    if Tweak and Valid(Tweak.cdo) then return Tweak end
-    local Class = nil
-    for _, Module in ipairs({ "HMQCore", "HMQGame", "HMQ", "Returnal" }) do
-        pcall(function() Class = StaticFindObject("/Script/" .. Module .. "." .. TWEAK_CLASS) end)
-        if Valid(Class) then break end
-    end
-    if not Valid(Class) then
-        pcall(function() Class = FindObject("Class", TWEAK_CLASS, 0, 0) end)
-    end
-    if not Valid(Class) then return nil, "the class " .. TWEAK_CLASS .. " was not found" end
     local Cdo = nil
-    pcall(function() Cdo = Class:GetCDO() end)
-    if not Valid(Cdo) then return nil, "the default object of " .. TWEAK_CLASS .. " was not found" end
-    -- Is the tweakable's name an FName or an FString? The first parameter of the setter says.
-    local Kind = "FName"
-    pcall(function()
-        Class:ForEachFunction(function(Function)
-            if NameOf(Function) == "SetTweakableValueBool" then
-                Function:ForEachProperty(function(Param)
-                    if Param:IsA(PropertyTypes.StrProperty) then Kind = "FString" end
-                    return true
-                end)
-                return true
-            end
-        end)
-    end)
-    Tweak = { cdo = Cdo, kind = Kind, class = FullName(Class) }
-    return Tweak
+    pcall(function() Cdo = StaticFindObject(TWEAK_CDO) end)
+    if not Valid(Cdo) then return nil, TWEAK_CDO .. " was not found" end
+    return Cdo
 end
 
-local function SwitchName(T, Spec)
-    return (T.kind == "FString") and Spec.name or FName(Spec.name)
+local function OutText(Values)
+    local Parts = {}
+    for K, V in pairs(Values or {}) do Parts[#Parts + 1] = tostring(K) .. "=" .. tostring(V) end
+    return #Parts > 0 and ("{" .. table.concat(Parts, ", ") .. "}") or "{}"
 end
 
 local function SetSwitch(Spec, Value)
-    local T, Err = TweakLib()
-    if not T then return false, Err end
+    local Cdo, Err = TweakLib()
+    if not Cdo then return false, Err end
+    local OutState = {}
     local Ok, Problem = pcall(function()
         if Spec.kind == "Bool" then
-            T.cdo:SetTweakableValueBool(SwitchName(T, Spec), Value, {})
+            Cdo:SetTweakableValueBool(FName(Spec.name), Value, OutState)
         else
-            T.cdo:SetTweakableValueInt(SwitchName(T, Spec), Value, {})
+            Cdo:SetTweakableValueInt(FName(Spec.name), Value, OutState)
         end
     end)
-    return Ok, Problem
+    if not Ok then return false, tostring(Problem) end
+    return true, OutText(OutState)
 end
 
+-- Returns the value the game reports (or nil) and a text with the out state or the error.
 local function ReadSwitch(Spec)
-    local T = TweakLib()
-    if not T then return "unknown" end
+    local Cdo, Err = TweakLib()
+    if not Cdo then return nil, Err end
+    local OutState = {}
     local Ok, Value = pcall(function()
-        if Spec.kind == "Bool" then return T.cdo:GetTweakableValueBool(SwitchName(T, Spec), {}) end
-        return T.cdo:GetTweakableValueInt(SwitchName(T, Spec), {})
+        if Spec.kind == "Bool" then return Cdo:GetTweakableValueBool(FName(Spec.name), Spec.default, OutState) end
+        return Cdo:GetTweakableValueInt(FName(Spec.name), Spec.default, OutState)
     end)
-    if not Ok then return "unreadable (" .. tostring(Value) .. ")" end
-    return tostring(Value)
+    if not Ok then return nil, tostring(Value) end
+    return Value, OutText(OutState)
 end
 
 -- Applying the rules ----------------------------------------------------------------------------
 
 local State = {
-    rules = nil, rulesError = nil, plan = nil, warnings = {}, switches = nil,
-    tableAddress = nil, originals = nil, fields = nil, applied = false,
+    rules = nil, rulesError = nil, off = false, plan = nil, warnings = {}, switches = nil,
+    tableAddress = nil, originals = nil, fields = nil,
 }
 
 -- Returns "applied", "rules-error", "no-table", "no-rows" or "read-error". Override, when given, is
 -- used instead of rules.lua (srk_off passes an empty table: the game's own chances and switches).
-local function Apply(Reason, Ar, ReloadRules, Override)
+-- Quiet keeps the "not loaded yet" messages out of the log while retrying.
+local function Apply(Reason, Ar, ReloadRules, Override, Quiet)
     if Override then
         State.rules, State.rulesError, State.off = Override, nil, true
     elseif ReloadRules or State.rules == nil then
-        State.off = false
         local Rules, Err = LoadRules()
         if not Rules then
             State.rulesError = Err
             Out(Ar, Err .. "; nothing changed")
             return "rules-error"
         end
-        State.rules, State.rulesError = Rules, nil
+        State.rules, State.rulesError, State.off = Rules, nil, false
     end
 
     local Table = FindTable(true)
     if not Table then
-        Out(Ar, "the trait table is not loaded yet; the rules apply as soon as it loads")
+        if not Quiet then Out(Ar, "the trait table is not loaded yet; the rules apply as soon as it loads") end
         return "no-table"
     end
     local Address = Table:GetAddress()
@@ -337,9 +365,8 @@ local function Apply(Reason, Ar, ReloadRules, Override)
     local Warnings = {}
     if not Originals then
         local Pools, Problems = ReadPools(Table, Fields)
-        for _, P in ipairs(Problems) do Warnings[#Warnings + 1] = P end
         if next(Pools) == nil then
-            Out(Ar, "the trait table has no rows yet" .. (Problems[1] and (": " .. Problems[1]) or ""))
+            if not Quiet then Out(Ar, "the trait table has no rows yet" .. (Problems[1] and (": " .. Problems[1]) or "")) end
             return "no-rows"
         end
         -- Unreadable entries mean the field names are wrong: change nothing rather than guess.
@@ -364,24 +391,30 @@ local function Apply(Reason, Ar, ReloadRules, Override)
     for _, W in ipairs(Core.CompareShipped(Originals)) do Warnings[#Warnings + 1] = W end
     local Plan, PlanWarnings = Core.Resolve(State.rules, Originals)
     for _, W in ipairs(PlanWarnings) do Warnings[#Warnings + 1] = W end
-    local Written, Mismatches, Errors = WritePlan(Table, Fields, Plan)
+    local Written, Errors = WritePlan(Table, Fields, Plan)
     for _, E in ipairs(Errors) do Warnings[#Warnings + 1] = "writing the table: " .. E end
+    -- Read the table again, from scratch, to see what the game now holds.
+    local Live = ReadPools(Table, Fields)
+    local Differ = Differences(Live, Plan)
 
     local Switches, SwitchWarnings = Core.Switches(State.rules)
     for _, W in ipairs(SwitchWarnings) do Warnings[#Warnings + 1] = W end
-    local SwitchErrors = 0
+    local SwitchesOff = 0
     for _, Key in ipairs(SWITCH_ORDER) do
-        local Ok, Problem = SetSwitch(SWITCHES[Key], Switches[Key])
-        if not Ok then
-            SwitchErrors = SwitchErrors + 1
-            Warnings[#Warnings + 1] = "switch " .. Key .. " not set: " .. tostring(Problem)
+        local Spec, Want = SWITCHES[Key], Switches[Key]
+        local Ok, Detail = SetSwitch(Spec, Want)
+        local Got, ReadDetail = ReadSwitch(Spec)
+        if not Ok or Got ~= Want then
+            SwitchesOff = SwitchesOff + 1
+            Warnings[#Warnings + 1] = string.format("switch %s: wanted %s, the game reports %s (set: %s; read: %s)",
+                Key, tostring(Want), tostring(Got), tostring(Detail), tostring(ReadDetail))
         end
     end
 
     State.plan, State.warnings, State.switches = Plan, Warnings, Switches
-    State.applied = Mismatches == 0 and #Errors == 0
-    Out(Ar, string.format("rules applied (%s): %d chances written, %d did not read back, %d switches not set, %d warnings%s",
-        Reason, Written, Mismatches, SwitchErrors, #Warnings, #Warnings > 0 and " (srk_status lists them)" or ""))
+    Out(Ar, string.format("rules %s (%s): %d chances written, %d differ when read back, %d of 3 switches not confirmed, %d warnings%s",
+        State.off and "off" or "applied", Reason, Written, Differ, SwitchesOff, #Warnings,
+        #Warnings > 0 and " (srk_status lists them)" or ""))
     for i = 1, math.min(#Warnings, 5) do Out(Ar, "  " .. Warnings[i]) end
     return "applied"
 end
@@ -407,10 +440,10 @@ local function Status(Ar)
         .. (State.off and "off (srk_off: the game's own chances; srk_apply turns rules.lua back on)" or tostring(RulesPath))
         .. (State.rulesError and (" (" .. State.rulesError .. ")") or ""))
     local Switches = State.switches or Core.Switches(State.rules)
-    local T, TweakErr = TweakLib()
-    Out(Ar, "switches through " .. (T and (T.class .. " (names as " .. T.kind .. ")") or tostring(TweakErr)))
     for _, Key in ipairs(SWITCH_ORDER) do
-        Out(Ar, string.format("  %s: rules say %s, game says %s", Key, tostring(Switches[Key]), ReadSwitch(SWITCHES[Key])))
+        local Got, Detail = ReadSwitch(SWITCHES[Key])
+        Out(Ar, string.format("  switch %s: rules say %s, the game reports %s %s", Key, tostring(Switches[Key]),
+            tostring(Got), tostring(Detail)))
     end
     local Table = FindTable(false)
     if not Table then
@@ -418,37 +451,33 @@ local function Status(Ar)
         return
     end
     local Fields = State.fields or DiscoverFields(Table)
-    Out(Ar, string.format("trait table: %s; field names %s (%s, %s)", FullName(Table),
-        Fields.discovered and "found" or "not found, plain names tried", Fields.type, Fields.chance))
+    Out(Ar, string.format("trait table: %s; field names from %s", FullName(Table), Fields.source))
     local Live, Problems = ReadPools(Table, Fields)
-    local Differ = 0
     for _, W in ipairs(Core.WEAPONS) do
         local R = Live[W.row]
         if R then
-            local Parts = {}
+            local Parts, RowChances = {}, {}
             for _, Pool in ipairs(Core.POOLS) do
                 local Entries = R[Pool]
                 if Entries then
                     local Chances = {}
-                    local Want = State.plan and State.plan[W.row] and State.plan[W.row][Pool]
-                    for i, E in ipairs(Entries) do
-                        Chances[i] = E.chance
-                        if Want and Want[i] and E.chance and math.abs(E.chance - Want[i]) > 1e-4 then Differ = Differ + 1 end
-                    end
+                    for i, E in ipairs(Entries) do Chances[i] = E.chance or 0 end
+                    RowChances[Pool] = Chances
                     Parts[#Parts + 1] = Core.POOL_KEYS[Pool] .. ": " .. PoolText(W.row, Pool, Entries, Chances)
                 end
             end
-            Out(Ar, W.short .. " | " .. table.concat(Parts, " | "))
+            local Total = Core.Possible(RowChances)
+            Out(Ar, string.format("%s (%s), %d possible traits | %s", Core.WeaponName(W.row), W.short, Total,
+                table.concat(Parts, " | ")))
         else
-            Out(Ar, W.short .. ": not in the table")
+            Out(Ar, Core.WeaponName(W.row) .. ": not in the table")
         end
     end
     if not State.plan then
         Out(Ar, "the rules have not been applied yet: type srk_apply")
-    elseif Differ == 0 then
-        Out(Ar, "the live table matches the rules")
     else
-        Out(Ar, Differ .. " entries differ from the rules: type srk_apply")
+        local Differ = Differences(Live, State.plan)
+        Out(Ar, Differ == 0 and "the live table matches the rules" or (Differ .. " entries differ from the rules: type srk_apply"))
     end
     for _, W in ipairs(State.warnings or {}) do Out(Ar, "warning: " .. W) end
     for _, P in ipairs(Problems) do Out(Ar, "problem: " .. P) end
@@ -456,11 +485,10 @@ end
 
 local TraitFields = nil
 
--- The member names of the weapon's TraitsRuntime entries (GunTrait_RunTimeData).
+-- The member names of the weapon's TraitsRuntime entries: RE-073's, or what the game reports.
 local function DiscoverTraitFields(Weapon)
-    local Wanted = { type = "TraitType", slot = "Slot", level = "Level", goal = "UnlockGoal", progress = "UnlockProgress" }
-    local Fields = {}
-    for K, Name in pairs(Wanted) do Fields[K] = Name end
+    local Fields, Found = {}, nil
+    for K, Name in pairs(TRAIT_FIELDS) do Fields[K] = Name end
     local Prop, Class, Depth = nil, nil, 0
     pcall(function() Class = Weapon:GetClass() end)
     while Valid(Class) and not Prop and Depth < 12 do
@@ -482,14 +510,49 @@ local function DiscoverTraitFields(Weapon)
     if Prop then
         local Struct = nil
         pcall(function() Struct = Prop:GetInner():GetStruct() end)
-        local List = {}
-        for _, Name in pairs(Wanted) do List[#List + 1] = Name end
-        local Found = FindProps(Struct, List)
-        for K, Name in pairs(Wanted) do
-            if Found[Name] then Fields[K] = Found[Name].name end
+        local Wanted = {}
+        for K in pairs(TRAIT_FIELDS) do Wanted[#Wanted + 1] = K end
+        Found = FindProps(Struct, Wanted)
+        for K in pairs(TRAIT_FIELDS) do
+            if Found[K] then Fields[K] = Found[K].name end
         end
     end
-    return Fields
+    return Fields, (Found ~= nil and next(Found) ~= nil)
+end
+
+local function DescribeWeaponWith(Weapon, F)
+    local Class = NameOf(Weapon:GetClass()) or "?"
+    local Owner = nil
+    pcall(function() Owner = Weapon:GetOwner() end)
+    local OwnerName = Valid(Owner) and (NameOf(Owner:GetClass()) or "?") or "nobody"
+    local Level = "?"
+    pcall(function() Level = tostring(Weapon.WeaponProficiencyLevel) end)
+    local Parts = {}
+    local Ok, Problem = pcall(function()
+        local Array = Weapon.TraitsRuntime
+        for i = 1, Array:GetArrayNum() do
+            local T = Array[i]
+            local Type = tonumber(T[F.TraitType])
+            local Goal = tonumber(T[F.UnlockGoal]) or 0
+            local Text = (tonumber(T[F.Slot]) == 2 and "alt-fire " or "") .. Core.NameOf(Class, Type)
+                .. " " .. tostring(T[F.Level])
+            if Goal > 0 then
+                Text = Text .. string.format(" (locked, %s of %d kills)", tostring(T[F.UnlockProgress]), Goal)
+            end
+            Parts[#Parts + 1] = Text
+        end
+    end)
+    if not Ok then Parts[#Parts + 1] = "traits unreadable: " .. tostring(Problem) end
+    return string.format("%s, weapon level %s, owned by %s: %s", Core.WeaponName(Class), Level, OwnerName,
+        #Parts > 0 and table.concat(Parts, "; ") or "no traits")
+end
+
+-- Uses the confirmed member names once found; until then RE-073's, looking again each time.
+local function DescribeWeapon(Weapon)
+    if TraitFields then return DescribeWeaponWith(Weapon, TraitFields) end
+    local Fields, Confirmed = DiscoverTraitFields(Weapon)
+    if Confirmed then TraitFields = Fields end
+    return DescribeWeaponWith(Weapon, Fields)
 end
 
 local function Weapons(Ar)
@@ -501,33 +564,8 @@ local function Weapons(Ar)
     end
     for _, Weapon in ipairs(List) do
         if Valid(Weapon) then
-            TraitFields = TraitFields or DiscoverTraitFields(Weapon)
-            local F = TraitFields
-            local Class = NameOf(Weapon:GetClass()) or "?"
-            local Owner = nil
-            pcall(function() Owner = Weapon:GetOwner() end)
-            local OwnerName = Valid(Owner) and (NameOf(Owner:GetClass()) or "?") or "nobody"
-            local Level = "?"
-            pcall(function() Level = tostring(Weapon.WeaponProficiencyLevel) end)
-            local Parts = {}
-            local Ok, Problem = pcall(function()
-                local Array = Weapon.TraitsRuntime
-                for i = 1, Array:GetArrayNum() do
-                    local T = Array[i]
-                    local Type = tonumber(T[F.type])
-                    local Goal = tonumber(T[F.goal]) or 0
-                    local Text = (tonumber(T[F.slot]) == 2 and "alt-fire " or "") .. Core.NameOf(Class, Type)
-                        .. " " .. tostring(T[F.level])
-                    if Goal > 0 then
-                        Text = Text .. string.format(" (locked, %s of %d kills)", tostring(T[F.progress]), Goal)
-                    end
-                    Parts[#Parts + 1] = Text
-                end
-            end)
-            if not Ok then Parts[#Parts + 1] = "traits unreadable: " .. tostring(Problem) end
-            local Known = Core.FindWeapon(Class)
-            Out(Ar, string.format("%s, weapon level %s, owned by %s: %s", Known and Known.short or Class, Level,
-                OwnerName, #Parts > 0 and table.concat(Parts, "; ") or "no traits"))
+            local Ok, Line = pcall(DescribeWeapon, Weapon)
+            Out(Ar, Ok and Line or ("a weapon could not be read: " .. tostring(Line)))
         end
     end
 end
@@ -540,6 +578,8 @@ end
 
 -- Commands and start-up -------------------------------------------------------------------------
 
+-- Console commands run on the game thread, so the handlers call the game directly and can write
+-- to the console's output device.
 local function Command(Name, Action)
     RegisterConsoleCommandHandler(Name, function(FullCommand, Parameters, Ar)
         local Ok, Err = pcall(Action, Ar)
@@ -554,36 +594,45 @@ Command("srk_off", function(Ar) Apply("srk_off", Ar, false, {}) end)
 Command("srk_weapons", function(Ar) Weapons(Ar) end)
 Command("srk_selftest", function(Ar) SelfTest(Ar) end)
 
--- When the table appears (or appears again), apply once its rows are in.
-local function ScheduleApply(Reason, Tries, Address)
+-- Whether the live table already holds the plan (then there is nothing to do).
+local function LiveMatchesPlan(Table)
+    if not State.plan or not State.fields then return false end
+    local Live = ReadPools(Table, State.fields)
+    return Differences(Live, State.plan) == 0
+end
+
+-- When the table appears (or appears again), apply once its rows are in. It is applied again even
+-- at the same address, unless the live table already holds the plan.
+local function ScheduleApply(Reason, Tries)
     ExecuteWithDelay(500, function()
         ExecuteInGameThread(function()
-            if Address and State.tableAddress == Address and State.applied then return end
-            local Ok, Result = pcall(Apply, Reason, nil, false)
+            local Table = FindTable(false)
+            if Table and State.tableAddress == Table:GetAddress() and LiveMatchesPlan(Table) then return end
+            local Ok, Result = pcall(Apply, Reason, nil, false, nil, true)
             if not Ok then
                 Out(nil, "applying failed: " .. tostring(Result))
-            elseif (Result == "no-table" or Result == "no-rows") and Tries > 1 then
-                ScheduleApply(Reason, Tries - 1, Address)
+            elseif Result == "no-table" or Result == "no-rows" then
+                if Tries > 1 then
+                    ScheduleApply(Reason, Tries - 1)
+                else
+                    Out(nil, "gave up waiting for the trait table; type srk_apply once you are in game")
+                end
             end
         end)
     end)
 end
 
 NotifyOnNewObject("/Script/Engine.DataTable", function(Object)
-    local Name = NameOf(Object)
-    if Name == TABLE_NAME then
-        local Address = nil
-        pcall(function() Address = Object:GetAddress() end)
-        ScheduleApply("the trait table loaded", 20, Address)
-    end
+    if NameOf(Object) == TABLE_NAME then ScheduleApply("the trait table loaded", RETRIES) end
 end)
 
 Out(nil, "SpeedrunKit " .. Core.VERSION .. " loaded")
 ExecuteInGameThread(function()
-    local Ok, Result = pcall(Apply, "start-up", nil, true)
+    local Ok, Result = pcall(Apply, "start-up", nil, true, nil, true)
     if not Ok then
         Out(nil, "applying failed: " .. tostring(Result))
     elseif Result == "no-table" or Result == "no-rows" then
-        ScheduleApply("start-up", 20, nil)
+        Out(nil, "the trait table is not loaded yet; the rules apply as soon as it loads")
+        ScheduleApply("start-up", RETRIES)
     end
 end)

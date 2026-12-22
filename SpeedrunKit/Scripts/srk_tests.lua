@@ -10,6 +10,7 @@ return function(Core, Print, Baseline)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
+    local SHOTGUN = "BP_Player_BionicShotgun_WithTraits_C"
 
     local function Check(Name, Ok, Detail)
         if Ok then
@@ -181,7 +182,66 @@ return function(Core, Print, Baseline)
     do
         local Pools = Core.ShippedPools()
         local Line = Core.Describe(PISTOL, "Tier1", Pools[PISTOL].Tier1, { 0, 0, 1 })
-        Check("describe", Line == "HomingRocket 0, SnubNoseBarrel 0, Ricochet 1", Line)
+        Check("describe", Line == "Homing Missile 0, Snubnose Barrel 0, Ricochet 1", Line)
+    end
+
+    -- Keys are matched like names, and unknown keys are reported.
+    do
+        local Plan, Warnings = Resolve({ Weapons = { Pistol = { Tier1 = "Ricochet", Alt_Fire = "Sniper" } } })
+        Check("key case: Tier1", Fmt(Plan[PISTOL].Tier1) == "0,0,1", Fmt(Plan[PISTOL].Tier1))
+        Check("key case: Alt_Fire", Fmt(Plan[PISTOL].AltFire) == "0,0,0,0,1,0,0,0,0,0,0", Fmt(Plan[PISTOL].AltFire))
+        Check("key case: no warnings", #Warnings == 0, Warnings[1])
+    end
+    do
+        local Plan, Warnings = Resolve({ weapon = { Pistol = { tier1 = "Ricochet" } } })
+        Check("unknown setting keeps the game's chances", Fmt(Plan[PISTOL].Tier1) == "1,1,1", Fmt(Plan[PISTOL].Tier1))
+        Check("unknown setting warns", AnyWarning(Warnings, "weapon"), Warnings[1])
+    end
+    do
+        local _, Warnings = Resolve({ weapons = { Pistol = { nevr = { "Shrapnel" } } } })
+        Check("unknown weapon key warns", AnyWarning(Warnings, "nevr"), Warnings[1])
+        _, Warnings = Resolve({ disable_locked_trait = true })
+        Check("misspelt switch warns", AnyWarning(Warnings, "disable_locked_trait"), Warnings[1])
+        local S = Core.Switches({ Trait_Level = 2 })
+        Check("switch key case", S.force_trait_level == 2, S.force_trait_level)
+    end
+    do
+        local Plan, Warnings = Resolve({ weapons = { Pistol = { tier1 = {} } } })
+        Check("empty pool keeps the game's chances", Fmt(Plan[PISTOL].Tier1) == "1,1,1", Fmt(Plan[PISTOL].Tier1))
+        Check("empty pool warns", AnyWarning(Warnings, "empty"), Warnings[1])
+    end
+    do
+        local Plan, Warnings = Resolve({ disabled_altfires = { Sniper = true } })
+        Check("names as keys set to true", Fmt(Plan[PISTOL].AltFire) == "1,1,1,1,0,1,1,1,1,1,1", Fmt(Plan[PISTOL].AltFire))
+        Check("names as keys: no warnings", #Warnings == 0, Warnings[1])
+    end
+
+    -- In-game names, per weapon. Carbine tier 1: Hardened, Critical Hit, Armor Piercing (internal Ricochet).
+    do
+        local Plan, Warnings = Resolve({ weapons = {
+            ["Tachyomatic Carbine"] = { tier1 = "Armor Piercing", tier2 = "rising pitch", altfire = "Killsight" },
+            ["Modified Sidearm"] = { tier1 = "Homing Missile" },
+        } })
+        Check("in-game trait name", Fmt(Plan[RIFLE].Tier1) == "0,0,1", Fmt(Plan[RIFLE].Tier1))
+        Check("in-game name, any case", Fmt(Plan[RIFLE].Tier2) == "0,1", Fmt(Plan[RIFLE].Tier2))
+        Check("in-game alt-fire name", Fmt(Plan[RIFLE].AltFire) == "0,0,0,0,1,0,0,0,0,0,0", Fmt(Plan[RIFLE].AltFire))
+        Check("weapon alias", Fmt(Plan[PISTOL].Tier1) == "1,0,0", Fmt(Plan[PISTOL].Tier1))
+        Check("in-game names: no warnings", #Warnings == 0, Warnings[1])
+    end
+    do
+        -- Type 21 is "Payload Rounds" on the carbine but "Acid Clouds" on the Spitmaw Blaster (its tier 4).
+        local Plan, Warnings = Resolve({ weapons = { BionicShotgun = { tier4 = "Payload Rounds" } } })
+        Check("another weapon's name does not match", Fmt(Plan[SHOTGUN].Tier4) == "1,1", Fmt(Plan[SHOTGUN].Tier4))
+        Check("another weapon's name warns", AnyWarning(Warnings, "Payload Rounds"), Warnings[1])
+        Plan = Resolve({ weapons = { BionicShotgun = { tier4 = "Acid Clouds" } } })
+        Check("this weapon's name matches", Fmt(Plan[SHOTGUN].Tier4) == "1,0", Fmt(Plan[SHOTGUN].Tier4))
+    end
+
+    -- How many traits a weapon can roll under a plan.
+    do
+        local Plan = Resolve({ weapons = { Pistol = { tier1 = "Ricochet", tier2 = "Piercing" } } })
+        local Total, PerTier = Core.Possible(Plan[PISTOL])
+        Check("possible traits", Total == 6 and PerTier[1] == 1 and PerTier[2] == 1 and PerTier[3] == 2, Total)
     end
 
     -- The shipped baseline: no warnings, exactly one trait left in each tier of each weapon.

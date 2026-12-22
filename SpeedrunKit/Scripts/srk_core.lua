@@ -35,10 +35,154 @@ Core.TRAITS = {
     [80] = "Waves", [81] = "BeamTurret", [82] = "Oscillator",
 }
 
--- In-game English names, by weapon row and trait value, and for alt-fires by value. Empty until
--- they are read from the game's texts; the rules accept them as well as the internal names.
-Core.DISPLAY = {}
-Core.ALTFIRE_DISPLAY = {}
+-- In-game English names, from the game's own texts (returnal-save-editor,
+-- research/reverse-engineering/weapon-traits-names.md, RE-072). The same trait value has a different
+-- name, and often a different effect, on each weapon, so names are kept per weapon. The rules accept
+-- these names as well as the internal ones.
+Core.WEAPON_NAMES = {
+    BP_Player_Pistol_WithTraits_C = "Modified Sidearm SD-M8",
+    BP_Player_BionicShotgun_WithTraits_C = "Spitmaw Blaster",
+    BP_Player_GooGun_WithTraits_C = "Rotgland Lobber",
+    BP_Player_KineticRifle_WithTraits_C = "Tachyomatic Carbine",
+    BP_Player_PinPointer_WithTraits_C = "Hollowseeker",
+    BP_Player_ShellCaster_WithTraits_C = "Pyroshell Caster",
+    BP_Player_PylonLauncher_WithTraits_C = "Electropylon Driver",
+    BP_Player_RocketLauncher_WithTraits_C = "Thermogenic Launcher",
+    BP_Player_DiscLauncher_WithTraits_C = "Coilspine Shredder",
+    BP_Player_CrystalGun_WithTraits_C = "Dreadbound",
+}
+Core.DISPLAY = {
+    BP_Player_Pistol_WithTraits_C = {
+        [1] = "Homing Missile", -- tier 1, HomingRocket
+        [4] = "Snubnose Barrel", -- tier 1, SnubNoseBarrel
+        [2] = "Ricochet", -- tier 1, Ricochet
+        [7] = "Burst Fire", -- tier 2, BurstedShots
+        [3] = "Piercing", -- tier 2, Piercing
+        [8] = "Charging Shot", -- tier 3, PowerShot
+        [6] = "Shrapnel", -- tier 3, Shrapnel
+        [5] = "Serrated Projectiles", -- tier 4, DamageOverTime
+        [9] = "Hit Reload", -- tier 4, InstantReloadChance
+    },
+    BP_Player_BionicShotgun_WithTraits_C = {
+        [22] = "Narrow Maw", -- tier 1, HyperAccuracy
+        [30] = "Slug Shot", -- tier 1, SlugShot
+        [4] = "Wide Maw", -- tier 1, SnubNoseBarrel
+        [31] = "Rapid Spitter", -- tier 2, RapidFire
+        [29] = "Explosive Spit", -- tier 2, Flak
+        [33] = "Backsplash", -- tier 3, PrecisionBonus
+        [32] = "Critical Stagger", -- tier 3, Stagger
+        [21] = "Acid Clouds", -- tier 4, Payload
+        [3] = "Piercing Spit", -- tier 4, Piercing
+    },
+    BP_Player_GooGun_WithTraits_C = {
+        [49] = "Bouncing Rot", -- tier 1, BouncingProjectiles
+        [50] = "Trailing Rot", -- tier 1, PoisonTrail
+        [51] = "Durable Rot", -- tier 1, GooDuration
+        [52] = "Explosive Rot", -- tier 2, ExplodingBullets
+        [38] = "Enlarged Chamber", -- tier 2, Ammo
+        [53] = "Caustic Rot", -- tier 3, Pestilence
+        [55] = "Protective Rot", -- tier 3, ShieldingGoo
+        [56] = "Portal Rot", -- tier 4, BulletPortal
+        [57] = "Tendril Rot", -- tier 4, Miasma
+    },
+    BP_Player_KineticRifle_WithTraits_C = {
+        [17] = "Hardened", -- tier 1, Shield
+        [20] = "Critical Hit", -- tier 1, CriticalHit
+        [2] = "Armor Piercing", -- tier 1, Ricochet
+        [18] = "High Caliber", -- tier 2, HighCaliber
+        [19] = "Rising Pitch", -- tier 2, WindUp
+        [24] = "Leech Rounds", -- tier 3, LifeLeech
+        [21] = "Payload Rounds", -- tier 3, Payload
+        [22] = "Hyper-accurate", -- tier 4, HyperAccuracy
+        [79] = "Accelerated", -- tier 4, CombatAptitude
+    },
+    BP_Player_PinPointer_WithTraits_C = {
+        [3] = "Phasing Rounds", -- tier 1, Piercing
+        [26] = "Retarget", -- tier 1, Retarget
+        [80] = "Waves", -- tier 1, Waves
+        [5] = "Serrated Projectiles", -- tier 2, DamageOverTime
+        [6] = "Shrapnel", -- tier 2, Shrapnel
+        [81] = "Portal Beam", -- tier 3, BeamTurret
+        [25] = "Split Stream", -- tier 3, SecondaryBullets
+        [82] = "Oscillator", -- tier 4, Oscillator
+        [28] = "Portal Turret", -- tier 4, Turret
+    },
+    BP_Player_ShellCaster_WithTraits_C = {
+        [73] = "Streamlined Chamber", -- tier 1, FireRate
+        [67] = "Secondary Explosion", -- tier 1, DoubleExplosion
+        [49] = "Bouncy Projectiles", -- tier 1, BouncingProjectiles
+        [6] = "Seeking Flares", -- tier 2, Shrapnel
+        [65] = "Sticky Bonus", -- tier 2, AttachingProjectile
+        [38] = "Enlarged Chamber", -- tier 3, Ammo
+        [66] = "Anti-gravity Projectiles", -- tier 3, GravityNegate
+        [78] = "Auxiliary Projectiles", -- tier 4, AuxiliaryProjectiles
+        [68] = "Simmering Explosion", -- tier 4, SimmeringBomb
+    },
+    BP_Player_PylonLauncher_WithTraits_C = {
+        [34] = "Silphium Extractor", -- tier 1, HealthDrop
+        [35] = "Obolite Extractor", -- tier 1, MoneyDrop
+        [7] = "Pylon Web", -- tier 1, BurstedShots
+        [60] = "Finisher", -- tier 2, DamageBonus
+        [73] = "Streamlined Chamber", -- tier 2, FireRate
+        [38] = "Enlarged Chamber", -- tier 3, Ammo
+        [36] = "Blade Harmonizer", -- tier 3, MeleeBonus
+        [40] = "Blade Pulse", -- tier 4, MeleeSynergy
+        [17] = "Protective Pylons", -- tier 4, Shield
+    },
+    BP_Player_RocketLauncher_WithTraits_C = {
+        [42] = "Obolite Magnet", -- tier 1, InstaObolites
+        [41] = "Easy to Use", -- tier 1, ExtraProficiency
+        [20] = "Critical Rockets", -- tier 1, CriticalHit
+        [38] = "Enlarged Chamber", -- tier 2, Ammo
+        [6] = "Replicating Hits", -- tier 2, Shrapnel
+        [30] = "Mega Rocket", -- tier 3, SlugShot
+        [43] = "Full Auto", -- tier 3, FullAuto
+        [21] = "Thermite Rockets", -- tier 4, Payload
+        [44] = "Tail Fire", -- tier 4, EmpoweredSalvo
+    },
+    BP_Player_DiscLauncher_WithTraits_C = {
+        [45] = "Adrenaline Discs", -- tier 1, AdrenalineBonus
+        [21] = "Shattering Discs", -- tier 1, Payload
+        [46] = "Alt-Fire Cooling", -- tier 1, AltFireBonus
+        [7] = "Twin Discs", -- tier 2, BurstedShots
+        [38] = "Enlarged Chamber", -- tier 2, Ammo
+        [6] = "Splitting Discs", -- tier 3, Shrapnel
+        [26] = "Retarget", -- tier 3, Retarget
+        [47] = "Negating Discs", -- tier 4, BulletDestroyer
+        [48] = "Enhanced Charge", -- tier 4, ChargingBonus
+    },
+    BP_Player_CrystalGun_WithTraits_C = {
+        [38] = "Fourth Shard", -- tier 1, Ammo
+        [59] = "Obolite Magnet", -- tier 1, OboliteCollection
+        [32] = "Staggering", -- tier 1, Stagger
+        [62] = "Protection Steal", -- tier 2, DamageMitigation
+        [61] = "Expanding Shards", -- tier 2, LargeBullets
+        [58] = "Returning Damage", -- tier 3, ReturnDamage
+        [29] = "Explosive Shards", -- tier 3, Flak
+        [60] = "Damage Steal", -- tier 4, DamageBonus
+        [63] = "Obolite Generator", -- tier 4, OboliteGenerator
+    },
+}
+Core.ALTFIRE_DISPLAY = {
+    [11] = "Blast Shell", -- AltFire_Grenade
+    [12] = "Shockstream", -- AltFire_Lightning
+    [13] = "Shieldbreaker", -- AltFire_BreakShot
+    [14] = "Critical Shot", -- AltFire_CriticalShot_DEPRECATED
+    [15] = "Proximity Mine", -- AltFire_LandMine
+    [16] = "Killsight", -- AltFire_Sniper
+    [69] = "Tendrilpod", -- AltFire_TentacleGun
+    [70] = "Swarm", -- AltFire_BugGun
+    [71] = "Voidbeam", -- AltFire_BeamGun
+    [72] = "Doombringer", -- AltFire_WaveGun
+    [74] = "Trackerswarm", -- AltFire_HomingBarrage
+    [75] = "Horizontal Barrage", -- AltFire_HorizontalBlast
+    [76] = "Vertical Barrage", -- AltFire_VerticalBlast
+    [77] = "Curving Shots", -- AltFire_CurvingShots
+}
+-- Other names a weapon answers to in a rules file.
+Core.WEAPON_ALIASES = {
+    BP_Player_Pistol_WithTraits_C = { "Modified Sidearm", "Sidearm" },
+}
 
 -- The table's rows, one per weapon class.
 Core.WEAPONS = {
@@ -85,39 +229,54 @@ local function WeaponByRow(Row)
     return nil
 end
 
+-- A weapon by its short name, its row, its in-game name or an alias.
 function Core.FindWeapon(Name)
     local K = Key(Name)
     for _, W in ipairs(Core.WEAPONS) do
         if Key(W.short) == K or Key(W.row) == K then return W end
+        if Core.WEAPON_NAMES[W.row] and Key(Core.WEAPON_NAMES[W.row]) == K then return W end
+        for _, Alias in ipairs(Core.WEAPON_ALIASES[W.row] or {}) do
+            if Key(Alias) == K then return W end
+        end
     end
     return nil
 end
 
--- The name a trait is shown with: the in-game name if known, else the internal one.
+-- The name a weapon is shown with.
+function Core.WeaponName(Row)
+    local W = WeaponByRow(Row)
+    return Core.WEAPON_NAMES[Row] or (W and W.short) or tostring(Row)
+end
+
+-- The name a trait is shown with: its in-game name on that weapon if known, else the internal one.
 function Core.NameOf(Row, Type)
     local Display = Core.DISPLAY[Row] and Core.DISPLAY[Row][Type] or Core.ALTFIRE_DISPLAY[Type]
     return Display or Core.TRAITS[Type] or ("type " .. tostring(Type))
 end
 
--- Every name an entry answers to.
-local function Accepts(Row, Type, Given)
-    local K = Key(Given)
-    local Internal = Core.TRAITS[Type]
-    if Internal then
-        if Key(Internal) == K then return true end
-        local Short = Internal:match("^AltFire_(.+)$")
-        if Short and Key(Short) == K then return true end
-    end
+local function MatchesDisplay(Row, Type, K)
     local Display = Core.DISPLAY[Row] and Core.DISPLAY[Row][Type]
     if Display and Key(Display) == K then return true end
     local AltDisplay = Core.ALTFIRE_DISPLAY[Type]
-    if AltDisplay and Key(AltDisplay) == K then return true end
-    return false
+    return AltDisplay ~= nil and Key(AltDisplay) == K
 end
 
+local function MatchesInternal(Type, K)
+    local Internal = Core.TRAITS[Type]
+    if not Internal then return false end
+    if Key(Internal) == K then return true end
+    local Short = Internal:match("^AltFire_(.+)$")
+    return Short ~= nil and Key(Short) == K
+end
+
+-- The entry a name means: an in-game name on that weapon first, then an internal name.
 local function IndexOf(Entries, Given, Row)
+    local K = Key(Given)
     for i, E in ipairs(Entries) do
-        if Accepts(Row, E.type, Given) then return i end
+        if MatchesDisplay(Row, E.type, K) then return i end
+    end
+    for i, E in ipairs(Entries) do
+        if MatchesInternal(E.type, K) then return i end
     end
     return nil
 end
@@ -132,7 +291,7 @@ local function Fmt(Number)
     return string.format("%g", Number)
 end
 
--- "HomingRocket 0, SnubNoseBarrel 0, Ricochet 1"
+-- "Homing Missile 0, Snubnose Barrel 0, Ricochet 1"
 function Core.Describe(Row, Pool, Entries, Chances)
     local Parts = {}
     for i, E in ipairs(Entries) do
@@ -140,6 +299,20 @@ function Core.Describe(Row, Pool, Entries, Chances)
         Parts[i] = Core.NameOf(Row, E.type) .. " " .. (C ~= nil and Fmt(C) or "?")
     end
     return table.concat(Parts, ", ")
+end
+
+-- How many traits a weapon can roll under a plan (its tiers' entries above 0), and the count per tier.
+function Core.Possible(RowPlan)
+    local Total, PerTier = 0, {}
+    for i, Pool in ipairs({ "Tier1", "Tier2", "Tier3", "Tier4" }) do
+        local N = 0
+        for _, C in ipairs(RowPlan and RowPlan[Pool] or {}) do
+            if C > 0 then N = N + 1 end
+        end
+        PerTier[i] = N
+        Total = Total + N
+    end
+    return Total, PerTier
 end
 
 -- The shipped table as plain data: Pools[row][pool] = { { type = value, chance = 1 }, ... }.
@@ -183,7 +356,78 @@ local function SortedKeys(T)
     return Keys
 end
 
--- A list of names from a rules value that may be a name or a list of names.
+-- The settings a rules file can have, and the keys of a weapon's table. Keys are matched like names,
+-- so "Tier1", "tier_1" and "alt_fire" work; anything else is reported.
+local SETTINGS = { "weapons", "disabled_altfires", "disable_locked_traits", "trait_level", "one_kill_level_up" }
+local WEAPON_KEYS = { "altfire", "tier1", "tier2", "tier3", "tier4", "never" }
+
+local function Canonical(List, Given)
+    if type(Given) ~= "string" then return nil end
+    local K = Key(Given)
+    for _, Name in ipairs(List) do
+        if Key(Name) == K then return Name end
+    end
+    return nil
+end
+
+-- The rules with every key spelled the canonical way and every weapon found by row:
+-- { weapons = { [row] = { altfire =, tier1 =, ..., never = } }, disabled_altfires =, ... }.
+function Core.Normalize(Rules)
+    local Norm, Warnings = { weapons = {} }, {}
+    local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
+    if Rules == nil then return Norm, Warnings end
+    if type(Rules) ~= "table" then
+        Warn("the rules must be a table, not %s; ignored", type(Rules))
+        return Norm, Warnings
+    end
+    local Raw = {}
+    for _, K in ipairs(SortedKeys(Rules)) do
+        local Name = Canonical(SETTINGS, K)
+        if not Name then
+            Warn("unknown setting %q (settings: %s); ignored", tostring(K), table.concat(SETTINGS, ", "))
+        elseif Raw[Name] ~= nil then
+            Warn("%s is given twice; one of them is used", Name)
+        else
+            Raw[Name] = Rules[K]
+        end
+    end
+    for _, Name in ipairs(SETTINGS) do
+        if Name ~= "weapons" then Norm[Name] = Raw[Name] end
+    end
+    local Weapons = Raw.weapons
+    if Weapons ~= nil and type(Weapons) ~= "table" then
+        Warn("weapons must be a table; ignored")
+    elseif type(Weapons) == "table" then
+        for _, Name in ipairs(SortedKeys(Weapons)) do
+            local W = Core.FindWeapon(Name)
+            local R = Weapons[Name]
+            if not W then
+                local Known = {}
+                for i, K in ipairs(Core.WEAPONS) do Known[i] = K.short .. " (" .. Core.WeaponName(K.row) .. ")" end
+                Warn("weapons: %q is not a weapon (weapons: %s); ignored", tostring(Name), table.concat(Known, ", "))
+            elseif type(R) ~= "table" then
+                Warn("weapons.%s must be a table; ignored", W.short)
+            else
+                if Norm.weapons[W.row] then Warn("weapons.%s is given twice; one of them is used", W.short) end
+                local NR = {}
+                for _, K in ipairs(SortedKeys(R)) do
+                    local KeyName = Canonical(WEAPON_KEYS, K)
+                    if not KeyName then
+                        Warn("weapons.%s: unknown key %q (keys: %s); ignored", W.short, tostring(K), table.concat(WEAPON_KEYS, ", "))
+                    elseif NR[KeyName] ~= nil then
+                        Warn("weapons.%s: %s is given twice; one of them is used", W.short, KeyName)
+                    else
+                        NR[KeyName] = R[K]
+                    end
+                end
+                Norm.weapons[W.row] = NR
+            end
+        end
+    end
+    return Norm, Warnings
+end
+
+-- A list of names from a rules value: a name, a list of names, or names as keys set to true.
 local function NameList(Value, Where, Warn)
     if Value == nil then return {} end
     if type(Value) == "string" then return { Value } end
@@ -196,6 +440,12 @@ local function NameList(Value, Where, Warn)
         if type(N) == "string" then List[#List + 1] = N
         else Warn("%s: %s is not a name; ignored", Where, tostring(N)) end
     end
+    for _, K in ipairs(SortedKeys(Value)) do
+        if type(K) == "string" then
+            if Value[K] == true then List[#List + 1] = K
+            elseif Value[K] ~= false then Warn("%s: write %q as a name in a list; ignored", Where, K) end
+        end
+    end
     return List
 end
 
@@ -205,6 +455,10 @@ local function Wanted(Spec, Entries, Row, Where, Warn)
     if type(Spec) == "string" then
         Items[1] = { name = Spec, chance = 1 }
     elseif type(Spec) == "table" then
+        if next(Spec) == nil then
+            Warn("%s is empty; the game's chances are kept (leave it out to say so, or name what may roll)", Where)
+            return nil
+        end
         for _, N in ipairs(Spec) do
             if type(N) == "string" then Items[#Items + 1] = { name = N, chance = 1 }
             else Warn("%s: %s is not a name; ignored", Where, tostring(N)) end
@@ -212,7 +466,7 @@ local function Wanted(Spec, Entries, Row, Where, Warn)
         for _, K in ipairs(SortedKeys(Spec)) do
             if type(K) == "string" then
                 local V = Spec[K]
-                if type(V) == "number" and V >= 0 then Items[#Items + 1] = { name = K, chance = V }
+                if type(V) == "number" and V >= 0 and V < math.huge then Items[#Items + 1] = { name = K, chance = V }
                 else Warn("%s: the chance for %q must be a number of 0 or more, not %s; ignored", Where, K, tostring(V)) end
             end
         end
@@ -241,38 +495,17 @@ end
 -- Pools[row][pool] = { { type =, chance = }, ... } holds the game's own chances.
 -- Returns Plan[row][pool][i] = chance for every entry, and a list of warnings.
 function Core.Resolve(Rules, Pools)
-    Rules = type(Rules) == "table" and Rules or {}
-    local Plan, Warnings = {}, {}
+    local Norm, Warnings = Core.Normalize(Rules)
+    local Plan = {}
     local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
 
-    -- The rules for each weapon, by row.
-    local ByRow = {}
-    if Rules.weapons ~= nil and type(Rules.weapons) ~= "table" then
-        Warn("weapons must be a table; ignored")
-    elseif type(Rules.weapons) == "table" then
-        for _, Name in ipairs(SortedKeys(Rules.weapons)) do
-            local W = Core.FindWeapon(Name)
-            local R = Rules.weapons[Name]
-            if not W then
-                local Known = {}
-                for i, K in ipairs(Core.WEAPONS) do Known[i] = K.short end
-                Warn("weapons: %q is not a weapon (weapons: %s); ignored", tostring(Name), table.concat(Known, ", "))
-            elseif type(R) ~= "table" then
-                Warn("weapons.%s must be a table; ignored", W.short)
-            else
-                if ByRow[W.row] then Warn("weapons.%s is given twice; one of them is used", W.short) end
-                ByRow[W.row] = R
-            end
-        end
-    end
-
-    local Disabled = NameList(Rules.disabled_altfires, "disabled_altfires", Warn)
+    local Disabled = NameList(Norm.disabled_altfires, "disabled_altfires", Warn)
     local DisabledMatched = {}
 
     for _, Row in ipairs(OrderedRows(Pools)) do
         local W = WeaponByRow(Row)
         local Label = W and W.short or Row
-        local R = ByRow[Row] or {}
+        local R = Norm.weapons[Row] or {}
         local Never = NameList(R.never, Label .. " never", Warn)
         local NeverMatched = {}
         Plan[Row] = {}
@@ -281,7 +514,7 @@ function Core.Resolve(Rules, Pools)
             if Entries then
                 local Where = Label .. " " .. Core.POOL_KEYS[Pool]
                 local Chances = {}
-                for i, E in ipairs(Entries) do Chances[i] = E.chance end
+                for i, E in ipairs(Entries) do Chances[i] = tonumber(E.chance) or 0 end
                 local Spec = R[Core.POOL_KEYS[Pool]]
                 if Spec ~= nil then
                     local Want = Wanted(Spec, Entries, Row, Where, Warn)
@@ -307,7 +540,6 @@ function Core.Resolve(Rules, Pools)
                 end
                 local Any = false
                 for i = 1, #Entries do
-                    Chances[i] = tonumber(Chances[i]) or 0
                     if Chances[i] > 0 then Any = true end
                 end
                 if #Entries > 0 and not Any then
@@ -328,20 +560,21 @@ function Core.Resolve(Rules, Pools)
 end
 
 -- The game's own trait switches (RE-068), from a rules table. Every switch is set each time, so
--- the rules file alone decides them; a missing key means the game's default.
+-- the rules file alone decides them; a missing key means the game's default. Unknown keys are
+-- reported by Resolve, not here.
 function Core.Switches(Rules)
-    Rules = type(Rules) == "table" and Rules or {}
+    local Norm = Core.Normalize(Rules)
     local S = { disable_locked_traits = false, force_trait_level = -1, one_kill_level_up = false }
     local Warnings = {}
     local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
     for _, Name in ipairs({ "disable_locked_traits", "one_kill_level_up" }) do
-        local V = Rules[Name]
+        local V = Norm[Name]
         if V ~= nil then
             if type(V) == "boolean" then S[Name] = V
             else Warn("%s must be true or false, not %s; false is used", Name, tostring(V)) end
         end
     end
-    local L = Rules.trait_level
+    local L = Norm.trait_level
     if L ~= nil then
         if L == -1 or L == 1 or L == 2 or L == 3 then S.force_trait_level = math.floor(L)
         else Warn("trait_level must be -1 (the game's rules) or 1 to 3, not %s; -1 is used", tostring(L)) end
