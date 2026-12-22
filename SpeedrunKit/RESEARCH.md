@@ -17,8 +17,11 @@ Every claim has a status:
 | R2 | Must every runner in a race have the same rules? | No: each runner picks their own |
 | R3 | Which save does a race start from? | A fresh save, a prepared full-unlock save, or both |
 | R4 | Should a bad trait never appear, or appear less often? | Never, or a per-trait choice in the runner's rules (never or a rate), whichever the routes allow |
-| R5 | Which traits are bad, for each weapon? | asked, waiting |
-| R6 | Which weapon-and-trait combinations should be forceable? | asked, waiting |
+| R5 | Which traits are bad, for each weapon? | asked, waiting. The user knows them by in-game name and effect, not by internal name; in-game names asked of the reverse-engineering session. |
+| R6 | Which weapon-and-trait combinations should be forceable? | asked, waiting (as R5) |
+| R7 | The baseline rules (23 Dec) | Every weapon has at most 4 possible traits (one per tier), so nothing rolls unpredictably. The default picks come later. |
+| R8 | Locks and trait levels in the baseline (23 Dec) | Fixed (no locked traits, one level), but configurable; the level is configurable. |
+| R9 | Alt-fires (23 Dec) | Configurable: one per weapon or a pool, with some alt-fires disabled everywhere. |
 
 What follows from the answers:
 - **R1:** a UE4SS mod is acceptable for every runner.
@@ -60,6 +63,32 @@ All `read in code` (RE-064 to RE-068). The tier count, unlock goals and stat-blo
   A Lua mod can set them through `HMQTweakableBlueprintLibrary` (RE-061).
 - **The developers' override** (RE-068): a weapon spawner component that, once added to the game state, gives the next weapon that sets itself up exactly the queued alt-fire and traits, with no roll.
 
+**The pools** (`read in code`, from `GunTraitSpawnDataTable`; the game's internal names):
+
+| Weapon | Tier 1 | Tier 2 | Tier 3 | Tier 4 |
+|---|---|---|---|---|
+| Pistol | HomingRocket, SnubNoseBarrel, Ricochet | BurstedShots, Piercing | PowerShot, Shrapnel | DamageOverTime, InstantReloadChance |
+| BionicShotgun | HyperAccuracy, SlugShot, SnubNoseBarrel | RapidFire, Flak | PrecisionBonus, Stagger | Payload, Piercing |
+| GooGun | BouncingProjectiles, PoisonTrail, GooDuration | ExplodingBullets, Ammo | Pestilence, ShieldingGoo | BulletPortal, Miasma |
+| KineticRifle | Shield, CriticalHit, Ricochet | HighCaliber, WindUp | LifeLeech, Payload | HyperAccuracy, CombatAptitude |
+| PinPointer | Piercing, Retarget, Waves | DamageOverTime, Shrapnel | BeamTurret, SecondaryBullets | Oscillator, Turret |
+| ShellCaster | FireRate, DoubleExplosion, BouncingProjectiles | Shrapnel, AttachingProjectile | Ammo, GravityNegate | AuxiliaryProjectiles, SimmeringBomb |
+| PylonLauncher | HealthDrop, MoneyDrop, BurstedShots | DamageBonus, FireRate | Ammo, MeleeBonus | MeleeSynergy, Shield |
+| RocketLauncher | InstaObolites, ExtraProficiency, CriticalHit | Ammo, Shrapnel | SlugShot, FullAuto | Payload, EmpoweredSalvo |
+| DiscLauncher | AdrenalineBonus, Payload, AltFireBonus | BurstedShots, Ammo | Shrapnel, Retarget | BulletDestroyer, ChargingBonus |
+| CrystalGun | Ammo, OboliteCollection, Stagger | DamageMitigation, LargeBullets | ReturnDamage, Flak | DamageBonus, OboliteGenerator |
+
+**Alt-fires:**
+- Every weapon shares the same 11.
+- Available from the start: Grenade, Lightning, HomingBarrage, HorizontalBlast.
+- Available once their biome has been entered:
+  - BreakShot and BeamGun: Crimson Wastes. BreakShot also needs the melee ability.
+  - Sniper and VerticalBlast: Citadel.
+  - TentacleGun: Echoing Ruins.
+  - WaveGun: Abyssal Scar.
+  - LandMine: Fractured Wastes.
+- BugGun, CurvingShots and a deprecated CriticalShot exist in the data, but no weapon's pool has them.
+
 **From UE4SS's own documentation** (`read in code`):
 - v4.0.0 added a Lua data-table API (`FindRow`, `ForEachRow`) whose rows are references: "modifications directly affect the DataTable". It does not say whether edits to entries nested in a row's arrays work.
 - A `RegisterHook` callback on a Blueprint function runs after the function. Only native (`/Script/…`) functions get a callback before. So a mod cannot step in just before `FindTraits`. It needs a native function, or no hook at all.
@@ -83,28 +112,20 @@ Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [
 - **Route 3b** comes later, if runners want exact traits without 3a's two global switches.
 - **Route 1** is for anyone who will not mod. It cannot deliver "never".
 
-## Proposed first prototype (not built)
+## First prototype: SpeedrunKit 0.1.0 (built 23 Dec 2026, not tested in game)
 
-**SpeedrunKit 0.1.0: trait odds from the runner's rules file.**
-- **The rules file:** a short Lua table per weapon:
-  - `never = {…}`: traits with `Chance` 0;
-  - `weight = {trait = n}`: a lower or higher `Chance`;
-  - optionally `force = {altfire = …, traits = {…}}`: every other entry at 0.
+[README.md](README.md) has its install steps, rules format, commands and tests (T0 to T3). It is route 3a, with R7 to R9 as the shipped baseline:
+- **Baseline traits:** one trait per tier for every weapon, a placeholder (the first in the game's list) until the default picks (R5, R6) come.
+- **Locks and levels:** `disable_locked_traits = true` and `trait_level = 1`, both settings.
+- **Alt-fires:** the game's pool, with one per weapon, a pool, or `disabled_altfires` available.
 
-  It can also turn on the game's own switches (`disable_locked_traits`, `force_trait_level`, `one_kill_level_up`), which are off by default.
-- **What it does:** it applies the rules to `GunTraitSpawnDataTable` in memory once the table is loaded. It writes nothing: no save, no flag, no file. The edit lasts until the game closes.
-  - Pickups roll as soon as they appear, so the edit must land before the first pickup of a cycle begins play. The mod loads the table itself at start-up rather than waiting for the game to.
-- **Read-out:**
-  - `srk_status` prints the rules in effect and the table's current `Chance` values.
-  - `srk_weapon` prints the held weapon's alt-fire and traits, with level and lock.
-- **Tests,** one change each, from a backed-up save, with Steam offline:
+How it works:
+- At start-up it rewrites `GunTraitSpawnDataTable` in memory, and does it again if the table is ever loaded anew. It finds the field names at run time, because Blueprint struct members may carry suffixes, and reads every value back.
+- It sets the three switches through `HMQTweakableBlueprintLibrary`.
+- It writes no files, saves or flags.
+- `srk_off` restores the game's own chances and switches, for the test and for comparing.
 
-  | Test | Change | Prediction (`hypothesis`) |
-  |---|---|---|
-  | T1 | none (read-out only) | `srk_status` shows every `Chance` at 1; `srk_weapon` matches the game's weapon screen |
-  | T2 | one trait of a two-trait tier set to never | no drop of that weapon carries it; that tier's slot always shows the other trait, if it is unlocked |
-  | T3 | `force` for one weapon, with `disable_locked_traits` and `force_trait_level` | every drop of that weapon carries the chosen alt-fire, and the chosen trait for each tier it reaches, at that level |
-
-- **Still needed before building:**
-  - from the reverse-engineering session: the row's exact field names, which are needed to edit it; when the table loads; and whether every roll reads it;
-  - from you: the default rules (R5, R6).
+Everything it relies on in game is `hypothesis` until T1 and T2 are run:
+- the field names;
+- the tweakable calls (the class path and the parameter types were asked as F6);
+- whether every roll reads the edited table (asked as F2).

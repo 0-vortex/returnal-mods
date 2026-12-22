@@ -1,0 +1,205 @@
+-- Tests for srk_core.lua. They use no UE4SS call.
+--   In game:   srk_selftest (in the console)
+--   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
+--     lua -e 'package.path="Scripts/?.lua;"..package.path; local p,f=require("srk_tests")(require("srk_core"), print, dofile("rules.lua")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+--
+-- Returns function(Core, Print, Baseline) -> passed, failed. Baseline, when given, is the table the shipped
+-- rules.lua returns; the test of the baseline runs only then.
+
+return function(Core, Print, Baseline)
+    local Passed, Failed = 0, 0
+    local PISTOL = "BP_Player_Pistol_WithTraits_C"
+    local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
+
+    local function Check(Name, Ok, Detail)
+        if Ok then
+            Passed = Passed + 1
+        else
+            Failed = Failed + 1
+            Print("FAIL " .. Name .. (Detail and (": " .. tostring(Detail)) or ""))
+        end
+    end
+
+    local function Fmt(List)
+        local Out = {}
+        for i, V in ipairs(List or {}) do Out[i] = string.format("%g", V) end
+        return table.concat(Out, ",")
+    end
+
+    local function AnyWarning(Warnings, Needle)
+        for _, W in ipairs(Warnings) do
+            if W:find(Needle, 1, true) then return true end
+        end
+        return false
+    end
+
+    local function Resolve(Rules)
+        return Core.Resolve(Rules, Core.ShippedPools())
+    end
+
+    -- No rules: every entry keeps the game's chance.
+    do
+        local Plan, Warnings = Resolve({})
+        Check("no rules: pistol tier 1 unchanged", Fmt(Plan[PISTOL].Tier1) == "1,1,1", Fmt(Plan[PISTOL].Tier1))
+        Check("no rules: alt-fires unchanged", Fmt(Plan[PISTOL].AltFire) == "1,1,1,1,1,1,1,1,1,1,1", Fmt(Plan[PISTOL].AltFire))
+        Check("no rules: no warnings", #Warnings == 0, Warnings[1])
+    end
+
+    -- A name keeps that entry only. Pistol tier 1 is HomingRocket, SnubNoseBarrel, Ricochet.
+    do
+        local Plan, Warnings = Resolve({ weapons = { Pistol = { tier1 = "Ricochet" } } })
+        Check("string keeps one", Fmt(Plan[PISTOL].Tier1) == "0,0,1", Fmt(Plan[PISTOL].Tier1))
+        Check("string leaves other tiers", Fmt(Plan[PISTOL].Tier2) == "1,1", Fmt(Plan[PISTOL].Tier2))
+        Check("string: no warnings", #Warnings == 0, Warnings[1])
+    end
+
+    -- A list keeps the listed entries. Pistol tier 2 is BurstedShots, Piercing.
+    do
+        local Plan = Resolve({ weapons = { Pistol = { tier2 = { "Piercing" } } } })
+        Check("list keeps listed", Fmt(Plan[PISTOL].Tier2) == "0,1", Fmt(Plan[PISTOL].Tier2))
+    end
+
+    -- Weights.
+    do
+        local Plan, Warnings = Resolve({ weapons = { Pistol = { tier1 = { Ricochet = 0.5, HomingRocket = 2 } } } })
+        Check("weights", Fmt(Plan[PISTOL].Tier1) == "2,0,0.5", Fmt(Plan[PISTOL].Tier1))
+        Check("weights: no warnings", #Warnings == 0, Warnings[1])
+    end
+
+    -- never: across tiers, the rest keeps the game's chances. Pistol tier 3 is PowerShot, Shrapnel.
+    do
+        local Plan, Warnings = Resolve({ weapons = { Pistol = { never = { "Shrapnel" } } } })
+        Check("never zeroes its entry", Fmt(Plan[PISTOL].Tier3) == "1,0", Fmt(Plan[PISTOL].Tier3))
+        Check("never leaves other tiers", Fmt(Plan[PISTOL].Tier1) == "1,1,1", Fmt(Plan[PISTOL].Tier1))
+        Check("never: no warnings", #Warnings == 0, Warnings[1])
+    end
+
+    -- disabled_altfires acts on every weapon. AltFire_Sniper (16) is the 5th alt-fire entry.
+    do
+        local Plan, Warnings = Resolve({ disabled_altfires = { "Sniper" } })
+        Check("disabled alt-fire on the pistol", Fmt(Plan[PISTOL].AltFire) == "1,1,1,1,0,1,1,1,1,1,1", Fmt(Plan[PISTOL].AltFire))
+        Check("disabled alt-fire on the rifle", Fmt(Plan[RIFLE].AltFire) == "1,1,1,1,0,1,1,1,1,1,1", Fmt(Plan[RIFLE].AltFire))
+        Check("disabled alt-fire: no warnings", #Warnings == 0, Warnings[1])
+    end
+
+    -- Alt-fires by full and by short name; names ignore case and spaces.
+    do
+        local Plan, Warnings = Resolve({ weapons = {
+            Pistol = { altfire = "AltFire_Sniper", tier1 = "snub nose barrel" },
+            KineticRifle = { altfire = { "sniper", "Grenade" } },
+        } })
+        Check("alt-fire full name", Fmt(Plan[PISTOL].AltFire) == "0,0,0,0,1,0,0,0,0,0,0", Fmt(Plan[PISTOL].AltFire))
+        Check("alt-fire short names", Fmt(Plan[RIFLE].AltFire) == "1,0,0,0,1,0,0,0,0,0,0", Fmt(Plan[RIFLE].AltFire))
+        Check("name ignores case and spaces", Fmt(Plan[PISTOL].Tier1) == "0,1,0", Fmt(Plan[PISTOL].Tier1))
+        Check("names: no warnings", #Warnings == 0, Warnings[1])
+    end
+
+    -- The weapon can be named by its row too.
+    do
+        local Plan = Resolve({ weapons = { [PISTOL] = { tier4 = "InstantReloadChance" } } })
+        Check("weapon by row name", Fmt(Plan[PISTOL].Tier4) == "0,1", Fmt(Plan[PISTOL].Tier4))
+    end
+
+    -- A typo must not empty a pool: the game's chances stay, with a warning.
+    do
+        local Plan, Warnings = Resolve({ weapons = { Pistol = { tier1 = "Nope" } } })
+        Check("unknown name keeps the pool", Fmt(Plan[PISTOL].Tier1) == "1,1,1", Fmt(Plan[PISTOL].Tier1))
+        Check("unknown name warns", AnyWarning(Warnings, "Nope"), Warnings[1])
+    end
+    do
+        local Plan, Warnings = Resolve({ weapons = { Pistol = { tier1 = { "Ricochet", "Nope" } } } })
+        Check("partly unknown keeps the known", Fmt(Plan[PISTOL].Tier1) == "0,0,1", Fmt(Plan[PISTOL].Tier1))
+        Check("partly unknown warns", AnyWarning(Warnings, "Nope"), Warnings[1])
+    end
+    do
+        local _, Warnings = Resolve({ weapons = { Pistol = { never = { "Nope" } } } })
+        Check("unknown never warns", AnyWarning(Warnings, "Nope"), Warnings[1])
+    end
+    do
+        local _, Warnings = Resolve({ disabled_altfires = { "Nope" } })
+        Check("unknown disabled alt-fire warns", AnyWarning(Warnings, "Nope"), Warnings[1])
+    end
+
+    -- A trait from another tier is not in this pool. Ricochet is pistol tier 1, not tier 2.
+    do
+        local Plan, Warnings = Resolve({ weapons = { Pistol = { tier2 = "Ricochet" } } })
+        Check("wrong tier keeps the pool", Fmt(Plan[PISTOL].Tier2) == "1,1", Fmt(Plan[PISTOL].Tier2))
+        Check("wrong tier warns", AnyWarning(Warnings, "Ricochet"), Warnings[1])
+    end
+
+    -- A pool where nothing can roll is applied, with a warning.
+    do
+        local Plan, Warnings = Resolve({ weapons = { Pistol = { tier1 = { Ricochet = 0 } } } })
+        Check("all-zero applied", Fmt(Plan[PISTOL].Tier1) == "0,0,0", Fmt(Plan[PISTOL].Tier1))
+        Check("all-zero warns", AnyWarning(Warnings, "no trait"), Warnings[1])
+    end
+    do
+        local _, Warnings = Resolve({ weapons = { Pistol = { tier1 = { Ricochet = -1 } } } })
+        Check("negative weight warns", AnyWarning(Warnings, "Ricochet"), Warnings[1])
+    end
+
+    -- Unknown weapons and malformed rules warn.
+    do
+        local _, Warnings = Resolve({ weapons = { Nope = { tier1 = "Ricochet" } } })
+        Check("unknown weapon warns", AnyWarning(Warnings, "Nope"), Warnings[1])
+    end
+    do
+        local _, Warnings = Resolve({ weapons = { Pistol = { tier1 = 5 } } })
+        Check("bad pool value warns", AnyWarning(Warnings, "tier1"), Warnings[1])
+    end
+
+    -- A row SpeedrunKit doesn't know (a game update) is kept, and disabled alt-fires still apply.
+    do
+        local Pools = Core.ShippedPools()
+        Pools.BP_Player_NewGun_WithTraits_C = { AltFire = { { type = 16, chance = 1 }, { type = 11, chance = 1 } } }
+        local Plan = Core.Resolve({ disabled_altfires = { "Sniper" } }, Pools)
+        Check("new row: disabled alt-fire", Fmt(Plan.BP_Player_NewGun_WithTraits_C.AltFire) == "0,1",
+            Fmt(Plan.BP_Player_NewGun_WithTraits_C.AltFire))
+    end
+
+    -- The game's switches.
+    do
+        local S, W = Core.Switches({})
+        Check("switch defaults", S.disable_locked_traits == false and S.force_trait_level == -1 and S.one_kill_level_up == false)
+        Check("switch defaults: no warnings", #W == 0, W[1])
+        S, W = Core.Switches({ disable_locked_traits = true, trait_level = 2, one_kill_level_up = true })
+        Check("switch values", S.disable_locked_traits == true and S.force_trait_level == 2 and S.one_kill_level_up == true)
+        S, W = Core.Switches({ trait_level = 7, disable_locked_traits = "yes" })
+        Check("bad level falls back to -1", S.force_trait_level == -1)
+        Check("bad switches warn", AnyWarning(W, "trait_level") and AnyWarning(W, "disable_locked_traits"), table.concat(W, " | "))
+    end
+
+    -- The live table compared with the copy in srk_core.
+    do
+        Check("shipped table matches itself", #Core.CompareShipped(Core.ShippedPools()) == 0)
+        local Pools = Core.ShippedPools()
+        Pools[PISTOL].Tier1[1].type = 99
+        Check("a changed type is reported", #Core.CompareShipped(Pools) > 0)
+    end
+
+    -- How a pool is printed.
+    do
+        local Pools = Core.ShippedPools()
+        local Line = Core.Describe(PISTOL, "Tier1", Pools[PISTOL].Tier1, { 0, 0, 1 })
+        Check("describe", Line == "HomingRocket 0, SnubNoseBarrel 0, Ricochet 1", Line)
+    end
+
+    -- The shipped baseline: no warnings, exactly one trait left in each tier of each weapon.
+    if Baseline then
+        local Plan, Warnings = Resolve(Baseline)
+        Check("baseline: no warnings", #Warnings == 0, Warnings[1])
+        local _, SW = Core.Switches(Baseline)
+        Check("baseline switches: no warnings", #SW == 0, SW[1])
+        for _, Weapon in ipairs(Core.WEAPONS) do
+            for _, Pool in ipairs({ "Tier1", "Tier2", "Tier3", "Tier4" }) do
+                local Left = 0
+                for _, C in ipairs(Plan[Weapon.row][Pool]) do
+                    if C > 0 then Left = Left + 1 end
+                end
+                Check("baseline: one trait in " .. Weapon.short .. " " .. Pool, Left == 1, Left)
+            end
+        end
+    end
+
+    return Passed, Failed
+end
