@@ -30,7 +30,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 
 In `glitched` and `glitchless`, everything else rolls as in the shipped game, with one exception: "no locked traits" (`disable_locked_traits = true`). It applies to every weapon:
 - any trait of a tier can roll, whatever your profile has unlocked, and none comes locked;
-- a trait comes at your profile's level for it, or level 1 if it was never unlocked;
+- a trait's level is drawn from 1 up to your profile's level for it, within the weapon level's limits. One draw per weapon may go a level higher, and with this switch it works at once;
 - so the Spitmaw Blaster's tier-2 pick appears on a fresh save too.
 
 ## What you need
@@ -117,8 +117,9 @@ Report what the commands print, including any warning.
   T1 and T2 check most of them. The daily-challenge check is not tested: until it is, type `srk_off` before a daily challenge, to be sure.
 - **Before the alt-fire tutorial,** while the profile lacks the flag `AltFireIntroduced`, the game gives every weapon Trackerswarm by itself, whatever the rules say. That doesn't go through the trait table.
 - **Traits your profile hasn't unlocked,** under the game's own rules (`default`, or a set without `disable_locked_traits`), can only come as the weapon's one locked trait. So on a fresh profile, a tier whose only allowed trait isn't unlocked often gives nothing. `glitched` and `glitchless` turn on "no locked traits" for that reason.
-- **Alt-fires:** seven join the pool only after your first visit to their biome. With the five that `glitched` and `glitchless` turn off, Blast Shell is the only one before then.
-  - Not known yet: whether "no locked traits" also lets those seven roll before their biome. Asked; T2 would show it.
+- **Alt-fires:** seven join the pool only once your profile has entered their biome, and they stay for good (`read in code`, RE-077). "No locked traits" doesn't change that.
+  - With the five that `glitched` and `glitchless` turn off, a profile that has never entered another biome gets only Blast Shell.
+  - A save that has visited them all gets every allowed alt-fire from the first weapon.
 - **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known.
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
 - **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Untested.

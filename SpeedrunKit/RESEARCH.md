@@ -127,7 +127,10 @@ Two consequences for `glitched` and `glitchless`, from the code (`read in code`)
 - **Unlearned traits:** a Spitmaw Blaster tier-2 trait that the profile hasn't unlocked could only come as the weapon's one locked trait, so on a fresh profile that tier would often give nothing (RE-064, RE-074). Both sets therefore turn on `disable_locked_traits`, at the user's choice on 23 Dec.
   - It applies to every weapon: every pool entry can roll, and none comes locked.
   - Levels still follow the profile, at least 1 (RE-068).
-- **Alt-fires:** with five alt-fires off, Blast Shell is the only one before the first visit to another biome. Before the flag `AltFireIntroduced`, the game gives Trackerswarm itself, outside the table (RE-064 step 4).
+- **Alt-fires:**
+  - The biome filter on alt-fires reads no switch, so "no locked traits" leaves it in place (RE-077).
+  - With five alt-fires off, a profile that has never entered another biome gets only Blast Shell. Each biome's first visit adds its own, and the unlock stays in the profile, so a well-travelled save has them all from the start.
+  - Before the flag `AltFireIntroduced`, the game gives Trackerswarm itself, outside the table (RE-064 step 4).
 
 How it works:
 - **Edits only during a roll.** The daily challenge builds its loadout from the same table at moments of its own (RE-076): when the game connects to its servers, on a refresh, and when a challenge period begins. So the table is never left edited.
