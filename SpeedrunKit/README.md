@@ -9,12 +9,13 @@ Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.1.0 does one thin
 - **How the game rolls a weapon.** Every weapon rolls its alt-fire and traits once, as soon as its pickup appears.
   - It gets one alt-fire, plus one trait per tier its weapon level reaches: tier 1 always, tier 2 from weapon level 5, tier 3 from 15, tier 4 from 25.
   - Each tier draws from a short list in the game's own table, weighted by each entry's chance.
-- **What SpeedrunKit changes.** It rewrites those chances in memory, from `rules.lua`. A chance of 0 means that entry never rolls.
-- **The game's own switches.** It also sets them, from the same file:
+- **What SpeedrunKit changes.** For the moment a weapon rolls, it writes your rules from `rules.lua` into that weapon's line of the table: a chance of 0 means that entry never rolls. Right after the roll, it puts the game's own chances back.
+- **The game's own switches.** It sets them for each roll the same way, from the same file, and puts them back after:
   - no locked traits;
   - one fixed level for every trait;
   - locked traits that unlock after one kill.
-- **What it leaves alone.** It writes no files, saves or story flags. When you close the game, everything is as shipped.
+- **The daily challenge and the Tower.** The table is never left edited. The daily challenge builds its loadout from the same table at moments of its own, so it never sees your rules. Rolls in a daily challenge or in the Tower are left alone. So is every roll after a daily challenge has been started in that game session, until you restart the game.
+- **What it leaves alone.** It writes no files, saves or story flags.
 
 ## The baseline rules
 
@@ -36,16 +37,17 @@ Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.1.0 does one thin
 1. Back up your save folder ([where it is](../README.md#save-folders)).
 2. Copy the `SpeedrunKit` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, the folder that holds `mods.txt`. The `enabled.txt` file inside makes UE4SS start it with the game.
 3. Put Steam in offline mode, as for every mod here.
-4. Launch the game. **Wait at the title screen** until `ue4ss/UE4SS.log`, or UE4SS's own console window, shows `[SpeedrunKit] rules applied (start-up)`.
+4. Launch the game. **Wait at the title screen** until `ue4ss/UE4SS.log`, or UE4SS's own console window, shows `[SpeedrunKit] SpeedrunKit 0.1.0 loaded` and `[SpeedrunKit] rules ready for the next rolls`.
    - UE4SS takes about 2 minutes.
-   - In the game's console, `srk_status` tells you the same.
-   - Pickups roll as soon as they appear, so a cycle started before that line rolls with the game's own chances.
+   - `hook /Script/Returnal.PlayerWeapon:MulticastSetupWeaponForPlayer: true` may come then, or when you spawn.
+   - In the game's console, `srk_status` tells you all of it.
+   - Pickups roll as soon as they appear, so weapons that appeared before the hook was in rolled with the game's own chances.
 
 To uninstall, delete the folder.
 
 ## Your rules
 
-Edit `Mods/SpeedrunKit/rules.lua`. Then type `srk_apply` in the console, or restart the game. The file explains itself and lists every weapon's options per tier. In short:
+Edit `Mods/SpeedrunKit/rules.lua`. Then type `srk_apply` in the console, or restart the game. The new rules apply from the next roll. The file explains itself and lists every weapon's options per tier. In short:
 
 ```lua
 weapons = {
@@ -79,9 +81,9 @@ Type these in the console.
 
 | Command | Does |
 |---|---|
-| `srk_status` | Shows what is in effect: the rules file, the three switches as the game reports them, and every weapon's pools as the game's table holds them now, with how many traits each weapon can roll. It also says whether that matches your rules. |
-| `srk_apply` | Reads `rules.lua` again and applies it. |
-| `srk_off` | Restores the game's own chances and switches, until `srk_apply` or a restart. Your file is kept. |
+| `srk_status` | Shows the rules file, whether the roll hook is in, whether you are in a daily challenge or the Tower, and what each weapon's roll will use (with how many traits it can roll). It also counts what the rolls since start-up did, and checks that between rolls the table holds the game's own chances. |
+| `srk_apply` | Reads `rules.lua` again. The rules apply from the next roll. |
+| `srk_off` | The game's own rolls, until `srk_apply` or a restart. Your file is kept. |
 | `srk_weapons` | Lists every weapon that exists right now, in your hand and on pickups, with its alt-fire, traits, levels and locks. |
 | `srk_selftest` | Runs the tests of the rules logic. |
 
@@ -92,21 +94,21 @@ One change at a time, from a backed-up save, with Steam offline. Before you star
 | Test | Do | Expected |
 |---|---|---|
 | T0 | `srk_selftest` | `self-test: N passed, 0 failed` |
-| T1 | `srk_off`, then `srk_status` and `srk_weapons` | `srk_off` prints "rules off: 200 chances written, 0 differ when read back, 0 of 3 switches not confirmed". `srk_status` shows "field names from RE-073, confirmed by the game", every chance at 1, and the switches as the game reports them (false, -1, false). `srk_weapons` shows your weapon as the game's weapon screen does. |
-| T2 | `srk_apply`, then `srk_status`, then go on until new weapon pickups appear, and run `srk_weapons` | `srk_status`: "4 possible traits" for each weapon, and "the live table matches the rules". Every new pickup carries only the baseline picks, for the tiers its weapon level reaches: unlocked, level 1. Its alt-fire is any of the pool's. |
+| T1 | In a cycle: `srk_off`, then `srk_status` and `srk_weapons` | `srk_status` shows "roll hook: registered", "daily challenge false", "field names from RE-073, confirmed by the game", the switches reported as false, -1 and false, and "between rolls the table holds the game's own chances". `srk_weapons` shows your weapon as the game's weapon screen does. |
+| T2 | `srk_apply`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled …` line for each new pickup. Each one carries only the baseline picks for the tiers its weapon level reaches, unlocked and at level 1, with any alt-fire from the pool. `srk_status` counts those rolls "with the rules", shows "4 possible traits" for each weapon, and still says the table holds the game's own chances between rolls. |
 | T3 | Change one pick in `rules.lua`, `srk_apply`, then wait for new pickups | New pickups of that weapon carry the new pick. |
 
 Report what the commands print, including any warning.
 
 ## Limits and what is not known yet
 
-- **The daily challenge** builds its weapon from the same table. Don't play it with rules in effect: type `srk_off` first. A later version is meant to switch off by itself there.
 - **Not checked in game:**
+  - the roll hook, and whether the callback before it runs before the roll;
   - the table's member names;
   - the calls that set the switches;
-  - that every roll reads the edited table.
+  - the daily-challenge and Tower checks.
 
-  T1 and T2 check them.
+  T1 and T2 check most of them. The daily-challenge check is not tested: until it is, type `srk_off` before a daily challenge, to be sure.
 - **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known.
 - **The switches apply to every weapon,** including weapons your rules leave out.
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.

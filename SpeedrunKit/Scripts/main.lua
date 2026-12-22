@@ -1,30 +1,36 @@
 -- SpeedrunKit: weapon traits and alt-fires from your own rules file, on PC. UE4SS Lua mod, 0.1.0.
 --
--- Every weapon rolls its alt-fire and traits once, when its pickup appears (RE-064). Each draw picks
--- from a short pool in the game's table GunTraitSpawnDataTable, weighted by each entry's Chance; a
--- Chance of 0 never rolls, and the table is read again at every roll (RE-064, RE-069, RE-074). This
--- mod rewrites those chances in memory from rules.lua (next to this Scripts folder), and sets the
--- game's own trait switches (RE-068) through HMQTweakableBlueprintLibrary (RE-061, RE-073). It writes
--- no files, saves or flags; the edit lasts until the game closes.
+-- Every weapon rolls its alt-fire and traits once, when its pickup appears. Each draw picks from a
+-- short pool in the game's table GunTraitSpawnDataTable, weighted by each entry's Chance; a Chance
+-- of 0 never rolls (RE-064, RE-069). The daily challenge builds its loadout from the same table at
+-- moments of its own (RE-076), so the table is never left edited: the rules are written into the
+-- weapon's row just before its roll, in the callback before the native
+-- PlayerWeapon:MulticastSetupWeaponForPlayer that every roll runs inside, and the game's own chances
+-- are put back in the callback after it (RE-074, RE-076). The game's trait switches (RE-068) are set
+-- and put back the same way. Nothing is changed in the daily challenge or the Tower. The mod writes
+-- no files, saves or flags.
 --
---   srk_status     what is in effect: rules file, switches, every weapon's pools as the game has them now
---   srk_apply      read rules.lua again and apply it
---   srk_off        the game's own chances and switches until srk_apply or a restart (rules.lua is kept)
+--   srk_status     rules, switches, what each weapon's roll will use, and what the last rolls did
+--   srk_apply      read rules.lua again
+--   srk_off        the game's own rolls until srk_apply or a restart (rules.lua is kept)
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
 --   srk_selftest   the tests of the rules logic
 --
 -- Status: built 23 Dec 2026, not tested in game. The names and calls below are read in the game's
--- code (RE-073) and UE4SS's docs, not seen working. The daily challenge builds its weapon from the
--- same table (RE-074): do not play it with these rules in effect.
+-- code (RE-073, RE-074, RE-076) and UE4SS's docs, not seen working.
 -- Research: returnal-mods/SpeedrunKit/RESEARCH.md; returnal-save-editor research/reverse-engineering.
 
+local UEHelpers = require("UEHelpers")
+
 local TAG = "[SpeedrunKit]"
-local TABLE_NAME = "GunTraitSpawnDataTable"
 local TABLE_PATH = "/Game/Gameplay/PlayerWeapons/TraitData/GunTraitSpawnDataTable.GunTraitSpawnDataTable"
 local WEAPON_CLASS = "BP_PlayerWeaponWithTraits_C"
+local ROLL_FUNCTION = "/Script/Returnal.PlayerWeapon:MulticastSetupWeaponForPlayer"
 local TWEAK_CDO = "/Script/Returnal.Default__HMQTweakableBlueprintLibrary"
-local SHARED = "SpeedrunKit.Originals"
-local RETRIES = 20
+local STATICS_CDO = "/Script/Returnal.Default__TouristGameplayStatics"
+local HELPERS_CDO = "/Script/Returnal.Default__TouristHelperLibrary"
+local CHALLENGE_START = "/Script/Returnal.SocialChallengeManager:StartChallenge"
+local TOWER_BIOMES = { [13] = true, [14] = true } -- TimelessTower, TimelessTower_Open (RE-076)
 
 -- The members of the game's Blueprint structs, with their number and GUID (RE-073).
 local ROW_FIELDS = {
@@ -156,8 +162,8 @@ local function FindProps(Struct, Wanted)
     return Found
 end
 
--- The names of the row's pools and of an entry's Type and Chance: RE-073's names, or the names the
--- game reports if they differ (a game update).
+-- The names of the row's pools and of an entry's Type and Chance: RE-073's, or the names the game
+-- reports if they differ (a game update).
 local function DiscoverFields(Table)
     local Fields = { pools = {}, type = ENTRY_FIELDS.Type, chance = ENTRY_FIELDS.Chance, source = "RE-073" }
     for _, Pool in ipairs(Core.POOLS) do Fields.pools[Pool] = ROW_FIELDS[Pool] end
@@ -187,105 +193,68 @@ local function DiscoverFields(Table)
     return Fields
 end
 
+-- One row as plain data: R[pool] = { { type =, chance = }, ... }.
+local function ReadRowStruct(Row, Fields)
+    local R = {}
+    for _, Pool in ipairs(Core.POOLS) do
+        local Array = Row[Fields.pools[Pool]]
+        local List = {}
+        for i = 1, Array:GetArrayNum() do
+            local E = Array[i]
+            List[i] = { type = tonumber(E[Fields.type]), chance = tonumber(E[Fields.chance]) }
+        end
+        R[Pool] = List
+    end
+    return R
+end
+
 -- The live table as plain data: Pools[row][pool] = { { type =, chance = }, ... }.
 local function ReadPools(Table, Fields)
     local Pools, Problems = {}, {}
     local Ok, Err = pcall(function()
         Table:ForEachRow(function(RowName, Row)
-            local R = {}
-            for _, Pool in ipairs(Core.POOLS) do
-                local Okay, Problem = pcall(function()
-                    local Array = Row[Fields.pools[Pool]]
-                    local List = {}
-                    for i = 1, Array:GetArrayNum() do
-                        local E = Array[i]
-                        List[i] = { type = tonumber(E[Fields.type]), chance = tonumber(E[Fields.chance]) }
-                    end
-                    R[Pool] = List
-                end)
-                if not Okay then Problems[#Problems + 1] = tostring(RowName) .. " " .. Pool .. ": " .. tostring(Problem) end
-            end
-            Pools[tostring(RowName)] = R
+            local Okay, Result = pcall(ReadRowStruct, Row, Fields)
+            if Okay then Pools[tostring(RowName)] = Result
+            else Problems[#Problems + 1] = tostring(RowName) .. ": " .. tostring(Result) end
         end)
     end)
     if not Ok then Problems[#Problems + 1] = "reading the table: " .. tostring(Err) end
     return Pools, Problems
 end
 
--- Entries of a live read that differ from the plan.
-local function Differences(Live, Plan)
+-- Writes Chances[pool][i] into one row. Returns the number of entries written.
+local function WriteRow(Table, Fields, RowName, Chances)
+    local Row = Table:FindRow(RowName)
+    if not Row then error("no row " .. tostring(RowName)) end
+    local Written = 0
+    for _, Pool in ipairs(Core.POOLS) do
+        local List = Chances[Pool]
+        if List then
+            local Array = Row[Fields.pools[Pool]]
+            for i = 1, math.min(Array:GetArrayNum(), #List) do
+                local E = Array[i]
+                E[Fields.chance] = List[i]
+                Written = Written + 1
+            end
+        end
+    end
+    return Written
+end
+
+-- Entries of a live read that differ from Want[row][pool][i], a chance or an entry with .chance.
+local function Differences(Live, Want)
     local Differ = 0
-    for Row, RowPlan in pairs(Plan) do
-        for Pool, Chances in pairs(RowPlan) do
+    for Row, RowWant in pairs(Want) do
+        for Pool, List in pairs(RowWant) do
             local Entries = Live[Row] and Live[Row][Pool] or {}
-            for i, Want in ipairs(Chances) do
+            for i, W in ipairs(List) do
+                local Target = type(W) == "table" and W.chance or W
                 local Got = Entries[i] and Entries[i].chance
-                if not Got or math.abs(Got - Want) > 1e-4 then Differ = Differ + 1 end
+                if not Got or not Target or math.abs(Got - Target) > 1e-4 then Differ = Differ + 1 end
             end
         end
     end
     return Differ
-end
-
--- Writes Plan[row][pool][i] into the table.
-local function WritePlan(Table, Fields, Plan)
-    local Written, Errors = 0, {}
-    local Ok, Err = pcall(function()
-        Table:ForEachRow(function(RowName, Row)
-            local RowPlan = Plan[tostring(RowName)]
-            if RowPlan then
-                for _, Pool in ipairs(Core.POOLS) do
-                    local Chances = RowPlan[Pool]
-                    if Chances then
-                        local Okay, Problem = pcall(function()
-                            local Array = Row[Fields.pools[Pool]]
-                            for i = 1, math.min(Array:GetArrayNum(), #Chances) do
-                                local E = Array[i]
-                                E[Fields.chance] = Chances[i]
-                                Written = Written + 1
-                            end
-                        end)
-                        if not Okay then Errors[#Errors + 1] = tostring(RowName) .. " " .. Pool .. ": " .. tostring(Problem) end
-                    end
-                end
-            end
-        end)
-    end)
-    if not Ok then Errors[#Errors + 1] = tostring(Err) end
-    return Written, Errors
-end
-
--- The game's own chances, kept across a restart of the mods (ModRef shared variables survive one),
--- so that a restart does not mistake the edited chances for the game's.
-local function SaveOriginals(Address, Pools)
-    if not ModRef then return end
-    local Lines = { tostring(Address) }
-    for Row, R in pairs(Pools) do
-        for Pool, List in pairs(R) do
-            for i, E in ipairs(List) do
-                Lines[#Lines + 1] = table.concat({ Row, Pool, tostring(i), tostring(E.type), string.format("%.9g", E.chance or 0) }, "\t")
-            end
-        end
-    end
-    pcall(function() ModRef:SetSharedVariable(SHARED, table.concat(Lines, "\n")) end)
-end
-
-local function LoadOriginals(Address)
-    if not ModRef then return nil end
-    local Ok, Text = pcall(function() return ModRef:GetSharedVariable(SHARED) end)
-    if not Ok or type(Text) ~= "string" then return nil end
-    local First, Rest = Text:match("^([^\n]*)\n?(.*)$")
-    if First ~= tostring(Address) then return nil end
-    local Pools = {}
-    for Line in Rest:gmatch("[^\n]+") do
-        local Row, Pool, I, T, C = Line:match("^([^\t]+)\t([^\t]+)\t(%d+)\t([^\t]+)\t([^\t]+)$")
-        if Row then
-            Pools[Row] = Pools[Row] or {}
-            Pools[Row][Pool] = Pools[Row][Pool] or {}
-            Pools[Row][Pool][tonumber(I)] = { type = tonumber(T), chance = tonumber(C) }
-        end
-    end
-    return next(Pools) and Pools or nil
 end
 
 -- The game's switches (RE-073: static functions with an FName, the value, and an out state) -----
@@ -331,156 +300,187 @@ local function ReadSwitch(Spec)
     return Value, OutText(OutState)
 end
 
--- Applying the rules ----------------------------------------------------------------------------
+-- Where the game is: the daily challenge and the Tower are left alone (RE-076) -----------------
+
+-- true, false, or nil when it could not be asked.
+local function InChallenge(WorldContext)
+    local Statics, Result = nil, nil
+    pcall(function() Statics = StaticFindObject(STATICS_CDO) end)
+    if not Valid(Statics) then return nil end
+    local Ok = pcall(function() Result = Statics:IsChallengeMode(WorldContext) end)
+    if not Ok or type(Result) ~= "boolean" then return nil end
+    return Result
+end
+
+local function CurrentBiome()
+    local Manager = nil
+    pcall(function()
+        local Controller = UEHelpers.GetPlayerController()
+        local Helpers = StaticFindObject(HELPERS_CDO)
+        if Valid(Helpers) and Valid(Controller) then Manager = Helpers:GetBiomeManager(Controller) end
+    end)
+    if not Valid(Manager) then pcall(function() Manager = FindFirstOf("BiomeManager") end) end
+    if not Valid(Manager) then return nil end
+    local Biome = nil
+    pcall(function() Biome = tonumber(Manager:GetCurrentBiome()) end)
+    return Biome
+end
+
+-- The rules and the plan ------------------------------------------------------------------------
 
 local State = {
     rules = nil, rulesError = nil, off = false, plan = nil, warnings = {}, switches = nil,
     tableAddress = nil, originals = nil, fields = nil,
 }
 
--- Returns "applied", "rules-error", "no-table", "no-rows" or "read-error". Override, when given, is
--- used instead of rules.lua (srk_off passes an empty table: the game's own chances and switches).
--- Quiet keeps the "not loaded yet" messages out of the log while retrying.
-local function Apply(Reason, Ar, ReloadRules, Override, Quiet)
+-- Set when a daily challenge has been started in this game session: from then on every roll is
+-- left alone, until the game is restarted (RE-076).
+local ChallengeStarted = false
+
+-- What every roll counted since start-up.
+local Rolls = { applied = 0, off = 0, challenge = 0, tower = 0, unchecked = 0, unknown = 0, failed = 0, last = "none yet" }
+
+-- Reads the game's own chances (the table is never left edited, so a read between rolls is the
+-- game's) and resolves the rules against them. Returns true when a plan is ready.
+local function EnsurePlan(Table, Ar)
+    if not Table then return false end
+    local Address = Table:GetAddress()
+    if State.plan and State.tableAddress == Address then return true end
+    local Fields = DiscoverFields(Table)
+    local Pools, Problems = ReadPools(Table, Fields)
+    local Unreadable = #Problems
+    for _, R in pairs(Pools) do
+        for _, List in pairs(R) do
+            for _, E in ipairs(List) do
+                if E.type == nil or E.chance == nil then Unreadable = Unreadable + 1 end
+            end
+        end
+    end
+    if next(Pools) == nil or Unreadable > 0 then
+        Out(Ar, string.format("could not read the trait table (%d problems with the names %s, %s)%s; rolls stay the game's own",
+            Unreadable, Fields.type, Fields.chance, Problems[1] and (": " .. Problems[1]) or ""))
+        return false
+    end
+    local Warnings = {}
+    for _, W in ipairs(Core.CompareShipped(Pools)) do Warnings[#Warnings + 1] = W end
+    local Plan, PlanWarnings = Core.Resolve(State.rules, Pools)
+    for _, W in ipairs(PlanWarnings) do Warnings[#Warnings + 1] = W end
+    local Switches, SwitchWarnings = Core.Switches(State.rules)
+    for _, W in ipairs(SwitchWarnings) do Warnings[#Warnings + 1] = W end
+    State.tableAddress, State.fields, State.originals = Address, Fields, Pools
+    State.plan, State.switches, State.warnings = Plan, Switches, Warnings
+    Out(Ar, string.format("rules %s for the next rolls: %d warnings%s", State.off and "off" or "ready", #Warnings,
+        #Warnings > 0 and " (srk_status lists them)" or ""))
+    for i = 1, math.min(#Warnings, 5) do Out(Ar, "  " .. Warnings[i]) end
+    return true
+end
+
+-- Loads rules.lua (or uses Override) and prepares the plan. Nothing is written to the game here.
+local function Prepare(Reason, Ar, Override)
     if Override then
         State.rules, State.rulesError, State.off = Override, nil, true
-    elseif ReloadRules or State.rules == nil then
+    else
         local Rules, Err = LoadRules()
         if not Rules then
             State.rulesError = Err
-            Out(Ar, Err .. "; nothing changed")
-            return "rules-error"
+            Out(Ar, Err .. "; the previous rules stay in effect")
+            return false
         end
         State.rules, State.rulesError, State.off = Rules, nil, false
     end
-
+    State.plan = nil
     local Table = FindTable(true)
     if not Table then
-        if not Quiet then Out(Ar, "the trait table is not loaded yet; the rules apply as soon as it loads") end
-        return "no-table"
+        Out(Ar, "rules " .. (State.off and "off" or "loaded") .. " (" .. Reason
+            .. "); the trait table is not loaded yet, so they are checked at the first roll")
+        return true
     end
-    local Address = Table:GetAddress()
-    local Fields = (State.tableAddress == Address and State.fields) or DiscoverFields(Table)
-    local Originals = (State.tableAddress == Address and State.originals) or LoadOriginals(Address)
-    local Warnings = {}
-    if not Originals then
-        local Pools, Problems = ReadPools(Table, Fields)
-        if next(Pools) == nil then
-            if not Quiet then Out(Ar, "the trait table has no rows yet" .. (Problems[1] and (": " .. Problems[1]) or "")) end
-            return "no-rows"
-        end
-        -- Unreadable entries mean the field names are wrong: change nothing rather than guess.
-        local Unreadable = 0
-        for _, R in pairs(Pools) do
-            for _, List in pairs(R) do
-                for _, E in ipairs(List) do
-                    if E.type == nil or E.chance == nil then Unreadable = Unreadable + 1 end
-                end
-            end
-        end
-        if Unreadable > 0 or #Problems > 0 then
-            Out(Ar, string.format("could not read the trait table (%d entries unreadable with the names %s, %s); nothing changed%s",
-                Unreadable, Fields.type, Fields.chance, Problems[1] and (": " .. Problems[1]) or ""))
-            return "read-error"
-        end
-        Originals = Pools
-        SaveOriginals(Address, Originals)
-    end
-    State.tableAddress, State.fields, State.originals = Address, Fields, Originals
-
-    for _, W in ipairs(Core.CompareShipped(Originals)) do Warnings[#Warnings + 1] = W end
-    local Plan, PlanWarnings = Core.Resolve(State.rules, Originals)
-    for _, W in ipairs(PlanWarnings) do Warnings[#Warnings + 1] = W end
-    local Written, Errors = WritePlan(Table, Fields, Plan)
-    for _, E in ipairs(Errors) do Warnings[#Warnings + 1] = "writing the table: " .. E end
-    -- Read the table again, from scratch, to see what the game now holds.
-    local Live = ReadPools(Table, Fields)
-    local Differ = Differences(Live, Plan)
-
-    local Switches, SwitchWarnings = Core.Switches(State.rules)
-    for _, W in ipairs(SwitchWarnings) do Warnings[#Warnings + 1] = W end
-    local SwitchesOff = 0
-    for _, Key in ipairs(SWITCH_ORDER) do
-        local Spec, Want = SWITCHES[Key], Switches[Key]
-        local Ok, Detail = SetSwitch(Spec, Want)
-        local Got, ReadDetail = ReadSwitch(Spec)
-        if not Ok or Got ~= Want then
-            SwitchesOff = SwitchesOff + 1
-            Warnings[#Warnings + 1] = string.format("switch %s: wanted %s, the game reports %s (set: %s; read: %s)",
-                Key, tostring(Want), tostring(Got), tostring(Detail), tostring(ReadDetail))
-        end
-    end
-
-    State.plan, State.warnings, State.switches = Plan, Warnings, Switches
-    Out(Ar, string.format("rules %s (%s): %d chances written, %d differ when read back, %d of 3 switches not confirmed, %d warnings%s",
-        State.off and "off" or "applied", Reason, Written, Differ, SwitchesOff, #Warnings,
-        #Warnings > 0 and " (srk_status lists them)" or ""))
-    for i = 1, math.min(#Warnings, 5) do Out(Ar, "  " .. Warnings[i]) end
-    return "applied"
+    return EnsurePlan(Table, Ar)
 end
 
--- Read-outs -------------------------------------------------------------------------------------
+-- Rolls -----------------------------------------------------------------------------------------
 
-local function PoolText(Row, Pool, Entries, Chances)
-    if Pool == "AltFire" then
-        local On, AllOnes = {}, true
-        for i, E in ipairs(Entries) do
-            local C = Chances[i] or 0
-            if C ~= 1 then AllOnes = false end
-            if C > 0 then On[#On + 1] = Core.NameOf(Row, E.type) .. " " .. string.format("%g", C) end
-        end
-        if AllOnes then return "the game's pool" end
-        return #On > 0 and table.concat(On, ", ") or "none"
+-- The row edited for the roll under way, with what to put back: { table, row, saved, switches }.
+local Pending = nil
+
+local function Restore(Why)
+    if not Pending then return end
+    local P = Pending
+    Pending = nil
+    local Ok, Err = pcall(WriteRow, P.table, State.fields, P.row, P.saved)
+    for Key, Value in pairs(P.switches) do SetSwitch(SWITCHES[Key], Value) end
+    if not Ok then
+        Rolls.failed = Rolls.failed + 1
+        Out(nil, "could not put the game's chances back for " .. tostring(P.row) .. " (" .. Why .. "): " .. tostring(Err))
+    elseif Why ~= "after the roll" then
+        Out(nil, "put the game's chances back for " .. Core.WeaponName(P.row) .. " " .. Why)
     end
-    return Core.Describe(Row, Pool, Entries, Chances)
 end
 
-local function Status(Ar)
-    Out(Ar, "SpeedrunKit " .. Core.VERSION .. ", rules: "
-        .. (State.off and "off (srk_off: the game's own chances; srk_apply turns rules.lua back on)" or tostring(RulesPath))
-        .. (State.rulesError and (" (" .. State.rulesError .. ")") or ""))
-    local Switches = State.switches or Core.Switches(State.rules)
-    for _, Key in ipairs(SWITCH_ORDER) do
-        local Got, Detail = ReadSwitch(SWITCHES[Key])
-        Out(Ar, string.format("  switch %s: rules say %s, the game reports %s %s", Key, tostring(Switches[Key]),
-            tostring(Got), tostring(Detail)))
+-- In case the callback after the roll never comes: put everything back at the next engine tick.
+local function RestoreSoon()
+    local function Later()
+        if Pending then Restore("at the next tick, without the callback after the roll") end
     end
-    local Table = FindTable(false)
-    if not Table then
-        Out(Ar, "trait table: not loaded")
+    local Ok = false
+    if EGameThreadMethod and EGameThreadMethod.EngineTick then
+        Ok = pcall(ExecuteInGameThread, Later, EGameThreadMethod.EngineTick)
+    end
+    if not Ok then
+        ExecuteWithDelay(100, function() ExecuteInGameThread(Later) end)
+    end
+end
+
+local function BeforeRoll(Weapon)
+    if Pending then Restore("before the next roll") end
+    local Row = NameOf(Weapon:GetClass()) or "?"
+    if State.off or not State.rules then
+        Rolls.off = Rolls.off + 1
+        Rolls.last = Core.WeaponName(Row) .. ": the game's own roll (rules off)"
         return
     end
-    local Fields = State.fields or DiscoverFields(Table)
-    Out(Ar, string.format("trait table: %s; field names from %s", FullName(Table), Fields.source))
-    local Live, Problems = ReadPools(Table, Fields)
-    for _, W in ipairs(Core.WEAPONS) do
-        local R = Live[W.row]
-        if R then
-            local Parts, RowChances = {}, {}
-            for _, Pool in ipairs(Core.POOLS) do
-                local Entries = R[Pool]
-                if Entries then
-                    local Chances = {}
-                    for i, E in ipairs(Entries) do Chances[i] = E.chance or 0 end
-                    RowChances[Pool] = Chances
-                    Parts[#Parts + 1] = Core.POOL_KEYS[Pool] .. ": " .. PoolText(W.row, Pool, Entries, Chances)
-                end
-            end
-            local Total = Core.Possible(RowChances)
-            Out(Ar, string.format("%s (%s), %d possible traits | %s", Core.WeaponName(W.row), W.short, Total,
-                table.concat(Parts, " | ")))
-        else
-            Out(Ar, Core.WeaponName(W.row) .. ": not in the table")
-        end
+    local Challenge = InChallenge(Weapon)
+    if ChallengeStarted then Challenge = true end
+    if Challenge ~= false then
+        if Challenge == true then Rolls.challenge = Rolls.challenge + 1 else Rolls.unchecked = Rolls.unchecked + 1 end
+        Rolls.last = Core.WeaponName(Row)
+            .. (Challenge and ": daily challenge, left alone" or ": challenge mode could not be checked, left alone")
+        return
     end
-    if not State.plan then
-        Out(Ar, "the rules have not been applied yet: type srk_apply")
-    else
-        local Differ = Differences(Live, State.plan)
-        Out(Ar, Differ == 0 and "the live table matches the rules" or (Differ .. " entries differ from the rules: type srk_apply"))
+    if TOWER_BIOMES[CurrentBiome() or -1] then
+        Rolls.tower = Rolls.tower + 1
+        Rolls.last = Core.WeaponName(Row) .. ": in the Tower, left alone"
+        return
     end
-    for _, W in ipairs(State.warnings or {}) do Out(Ar, "warning: " .. W) end
-    for _, P in ipairs(Problems) do Out(Ar, "problem: " .. P) end
+    local Table = FindTable(false)
+    if not EnsurePlan(Table, nil) then
+        Rolls.failed = Rolls.failed + 1
+        Rolls.last = Core.WeaponName(Row) .. ": the trait table could not be read, left alone"
+        return
+    end
+    local RowPlan = State.plan[Row]
+    if not RowPlan then
+        Rolls.unknown = Rolls.unknown + 1
+        Rolls.last = Core.WeaponName(Row) .. ": not in the trait table, left alone"
+        return
+    end
+    -- Keep what to put back before changing anything.
+    local Saved = ReadRowStruct(Table:FindRow(Row), State.fields)
+    local SavedChances = {}
+    for Pool, List in pairs(Saved) do
+        SavedChances[Pool] = {}
+        for i, E in ipairs(List) do SavedChances[Pool][i] = E.chance end
+    end
+    -- The game's shipped Tweakables.xml sets none of the three switches (RE-061), so between rolls
+    -- they are at their defaults, and that is what is put back.
+    local SavedSwitches = {}
+    for _, Key in ipairs(SWITCH_ORDER) do SavedSwitches[Key] = SWITCHES[Key].default end
+    Pending = { table = Table, row = Row, saved = SavedChances, switches = SavedSwitches }
+    RestoreSoon()
+    WriteRow(Table, State.fields, Row, RowPlan)
+    for _, Key in ipairs(SWITCH_ORDER) do SetSwitch(SWITCHES[Key], State.switches[Key]) end
+    Rolls.applied = Rolls.applied + 1
+    Rolls.last = Core.WeaponName(Row) .. ": rolled with the rules"
 end
 
 local TraitFields = nil
@@ -555,6 +555,113 @@ local function DescribeWeapon(Weapon)
     return DescribeWeaponWith(Weapon, Fields)
 end
 
+local function AfterRoll(Weapon)
+    if not Pending then return end
+    Restore("after the roll")
+    local Ok, Line = pcall(DescribeWeapon, Weapon)
+    Out(nil, "rolled " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
+end
+
+local HookDone = false
+
+local function RegisterRollHook()
+    if HookDone then return true end
+    local Ok, Err = pcall(RegisterHook, ROLL_FUNCTION,
+        function(Context)
+            local Okay, Problem = pcall(function() BeforeRoll(Context:get()) end)
+            if not Okay then
+                Rolls.failed = Rolls.failed + 1
+                Out(nil, "before a roll: " .. tostring(Problem))
+                Restore("after an error before the roll")
+            end
+        end,
+        function(Context)
+            local Okay, Problem = pcall(function() AfterRoll(Context:get()) end)
+            if not Okay then
+                Out(nil, "after a roll: " .. tostring(Problem))
+                Restore("after an error after the roll")
+            end
+        end)
+    HookDone = Ok
+    Out(nil, "hook " .. ROLL_FUNCTION .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+    if Ok then
+        local OkChallenge, ErrChallenge = pcall(RegisterHook, CHALLENGE_START, function(Context)
+            if not ChallengeStarted then
+                ChallengeStarted = true
+                if Pending then Restore("because a daily challenge starts") end
+                Out(nil, "a daily challenge starts: every roll is left alone until the game is restarted")
+            end
+        end)
+        Out(nil, "hook " .. CHALLENGE_START .. ": " .. tostring(OkChallenge) .. (OkChallenge and "" or (" " .. tostring(ErrChallenge))))
+    end
+    return Ok
+end
+
+-- Read-outs -------------------------------------------------------------------------------------
+
+local function PoolText(Row, Pool, Entries, Chances)
+    if Pool == "AltFire" then
+        local On, AllOnes = {}, true
+        for i, E in ipairs(Entries) do
+            local C = Chances[i] or 0
+            if C ~= 1 then AllOnes = false end
+            if C > 0 then On[#On + 1] = Core.NameOf(Row, E.type) .. " " .. string.format("%g", C) end
+        end
+        if AllOnes then return "the game's pool" end
+        return #On > 0 and table.concat(On, ", ") or "none"
+    end
+    return Core.Describe(Row, Pool, Entries, Chances)
+end
+
+local function Status(Ar)
+    Out(Ar, "SpeedrunKit " .. Core.VERSION .. ", rules: "
+        .. (State.off and "off (srk_off: the game's own rolls; srk_apply turns rules.lua back on)" or tostring(RulesPath))
+        .. (State.rulesError and (" (" .. State.rulesError .. ")") or ""))
+    Out(Ar, "roll hook: " .. (HookDone and "registered" or "not registered yet (it registers when you spawn)"))
+    local World = nil
+    pcall(function() World = UEHelpers.GetWorld() end)
+    local Biome = CurrentBiome()
+    Out(Ar, string.format("now: daily challenge %s%s, biome %s%s", tostring(InChallenge(World)),
+        ChallengeStarted and " (one was started this session: rolls are left alone until a restart)" or "",
+        tostring(Biome), TOWER_BIOMES[Biome or -1] and " (the Tower: rolls are left alone)" or ""))
+    local Switches = State.switches or Core.Switches(State.rules)
+    for _, Key in ipairs(SWITCH_ORDER) do
+        local Got, Detail = ReadSwitch(SWITCHES[Key])
+        Out(Ar, string.format("  switch %s: rolls get %s; between rolls the game reports %s %s", Key,
+            State.off and "the game's own" or tostring(Switches[Key]), tostring(Got), tostring(Detail)))
+    end
+    Out(Ar, string.format("rolls since start-up: %d with the rules, %d with rules off, %d in the daily challenge, %d in the Tower, %d unchecked, %d weapons not in the table, %d problems; last: %s",
+        Rolls.applied, Rolls.off, Rolls.challenge, Rolls.tower, Rolls.unchecked, Rolls.unknown, Rolls.failed, Rolls.last))
+    local Table = FindTable(false)
+    if not Table then
+        Out(Ar, "trait table: not loaded")
+        return
+    end
+    EnsurePlan(Table, Ar)
+    if not State.plan then return end
+    Out(Ar, string.format("trait table: %s; field names from %s", FullName(Table), State.fields.source))
+    for _, W in ipairs(Core.WEAPONS) do
+        local Entries, RowPlan = State.originals[W.row], State.plan[W.row]
+        if Entries and RowPlan then
+            local Parts = {}
+            for _, Pool in ipairs(Core.POOLS) do
+                if Entries[Pool] and RowPlan[Pool] then
+                    Parts[#Parts + 1] = Core.POOL_KEYS[Pool] .. ": " .. PoolText(W.row, Pool, Entries[Pool], RowPlan[Pool])
+                end
+            end
+            Out(Ar, string.format("%s (%s), %d possible traits | %s", Core.WeaponName(W.row), W.short,
+                (Core.Possible(RowPlan)), table.concat(Parts, " | ")))
+        else
+            Out(Ar, Core.WeaponName(W.row) .. ": not in the table")
+        end
+    end
+    local Live = ReadPools(Table, State.fields)
+    local Differ = Differences(Live, State.originals)
+    Out(Ar, Differ == 0 and "between rolls the table holds the game's own chances, as it should"
+        or (Differ .. " entries of the table differ from the game's own chances between rolls: report this"))
+    for _, W in ipairs(State.warnings or {}) do Out(Ar, "warning: " .. W) end
+end
+
 local function Weapons(Ar)
     local List = nil
     pcall(function() List = FindAllOf(WEAPON_CLASS) end)
@@ -589,50 +696,22 @@ local function Command(Name, Action)
 end
 
 Command("srk_status", function(Ar) Status(Ar) end)
-Command("srk_apply", function(Ar) Apply("srk_apply", Ar, true) end)
-Command("srk_off", function(Ar) Apply("srk_off", Ar, false, {}) end)
+Command("srk_apply", function(Ar) Prepare("srk_apply", Ar, nil) end)
+Command("srk_off", function(Ar) Prepare("srk_off", Ar, {}) end)
 Command("srk_weapons", function(Ar) Weapons(Ar) end)
 Command("srk_selftest", function(Ar) SelfTest(Ar) end)
 
--- Whether the live table already holds the plan (then there is nothing to do).
-local function LiveMatchesPlan(Table)
-    if not State.plan or not State.fields then return false end
-    local Live = ReadPools(Table, State.fields)
-    return Differences(Live, State.plan) == 0
-end
-
--- When the table appears (or appears again), apply once its rows are in. It is applied again even
--- at the same address, unless the live table already holds the plan.
-local function ScheduleApply(Reason, Tries)
-    ExecuteWithDelay(500, function()
-        ExecuteInGameThread(function()
-            local Table = FindTable(false)
-            if Table and State.tableAddress == Table:GetAddress() and LiveMatchesPlan(Table) then return end
-            local Ok, Result = pcall(Apply, Reason, nil, false, nil, true)
-            if not Ok then
-                Out(nil, "applying failed: " .. tostring(Result))
-            elseif Result == "no-table" or Result == "no-rows" then
-                if Tries > 1 then
-                    ScheduleApply(Reason, Tries - 1)
-                else
-                    Out(nil, "gave up waiting for the trait table; type srk_apply once you are in game")
-                end
-            end
-        end)
-    end)
-end
-
-NotifyOnNewObject("/Script/Engine.DataTable", function(Object)
-    if NameOf(Object) == TABLE_NAME then ScheduleApply("the trait table loaded", RETRIES) end
+-- The game's classes may not exist yet when UE4SS starts mods, and a failed RegisterHook stops the
+-- script, so the roll hook is tried now and again on every pawn restart until it is in, in pcall
+-- (as TheiaFight and CutRooms do).
+local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerController:ClientRestart", function(Context, NewPawn)
+    if not HookDone then RegisterRollHook() end
 end)
+if not OkRestart then Out(nil, "hook ClientRestart failed: " .. tostring(ErrRestart)) end
 
 Out(nil, "SpeedrunKit " .. Core.VERSION .. " loaded")
 ExecuteInGameThread(function()
-    local Ok, Result = pcall(Apply, "start-up", nil, true, nil, true)
-    if not Ok then
-        Out(nil, "applying failed: " .. tostring(Result))
-    elseif Result == "no-table" or Result == "no-rows" then
-        Out(nil, "the trait table is not loaded yet; the rules apply as soon as it loads")
-        ScheduleApply("start-up", RETRIES)
-    end
+    RegisterRollHook()
+    local Ok, Err = pcall(Prepare, "start-up", nil, nil)
+    if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
 end)

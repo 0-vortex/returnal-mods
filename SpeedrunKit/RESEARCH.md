@@ -103,12 +103,12 @@ Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [
 |---|---|---|---|---|---|
 | **1. Save edit:** unlearn bad traits in the profile | Less often, and only as a locked trait that does nothing until unlocked. Not never. | Only the weapon carried in a suspended cycle (rebuilt, not rolled) | No | Yes: a file | `read in code` (RE-066); untested |
 | **2. The game's switches** | No | Only the level (`force_trait_level`) | Yes | Yes | `read in code` (RE-068); untested |
-| **3a. A Lua mod that edits the trait table in memory** at start-up: `Chance` 0 means never, a lower `Chance` means rarer | Yes, per trait, within its tier | Yes: every other entry of each tier and the alt-fire at 0, plus `disable_locked_traits` and `force_trait_level` for unlearned traits and a fixed level. Both apply to every weapon. | Yes | The rules, yes. Drops stay random. | `hypothesis`: the Lua API exists (docs). Editing a row's nested entries, and the roll reading the edit, are untested. |
+| **3a. A Lua mod that edits the trait table in memory**, but only for the instant of each roll: `Chance` 0 means never, a lower `Chance` means rarer | Yes, per trait, within its tier | Yes: every other entry of each tier and the alt-fire at 0, plus `disable_locked_traits` and `force_trait_level` for unlearned traits and a fixed level. Both are set only during the roll. | Yes | The rules, yes. Drops stay random. | `hypothesis`: the Lua API exists (docs), and the hook is a native function (RE-074). The table is never left edited, because the daily challenge builds its loadout from it at moments of its own (RE-076). |
 | **3b. A Lua mod that fills the developers' override** before the chosen weapon sets up | Possible only by doing the whole roll in Lua | Exact: the listed alt-fire and traits, no roll | Yes | Yes, fully | `hypothesis`. The hook: the native `/Script/Returnal.PlayerWeapon:MulticastSetupWeaponForPlayer`, which every set-up goes through, with `self` the weapon (`read in code`, RE-074); by the docs a callback runs before native functions. The spawner needs one `ClearTraits()` after it is added, or the first list is read one place off (RE-074). Untested. |
 | **4. A pak** with the same `Chance` values | Yes | Like 3a | Yes | Yes | `hypothesis`. It redistributes game data, needs one pak per ruleset, and needs rebuilding after each game update. A fallback only. |
 
 **Recommendation:**
-- **Route 3a.** It is the smallest change that covers R3, R4 and R6: one mod, no hook, no file written, and the game's roll kept as it is.
+- **Route 3a.** It is the smallest change that covers R3, R4 and R6. It is one mod with one native hook. It writes no file, keeps the game's roll as it is, and leaves the table as shipped between rolls.
 - **Route 3b** comes later, if runners want exact traits without 3a's two global switches.
 - **Route 1** is for anyone who will not mod. It cannot deliver "never".
 
@@ -120,14 +120,19 @@ Sources: [UDataTable](https://docs.ue4ss.com/lua-api/classes/udatatable.html), [
 - **Alt-fires:** the game's pool, with one per weapon, a pool, or `disabled_altfires` available.
 
 How it works:
-- **The table:** at start-up it rewrites `GunTraitSpawnDataTable` in memory, and does it again whenever the table is loaded anew.
+- **Edits only during a roll.** The daily challenge builds its loadout from the same table at moments of its own (RE-076): when the game connects to its servers, on a refresh, and when a challenge period begins. So the table is never left edited.
+  - In the callback before the native `/Script/Returnal.PlayerWeapon:MulticastSetupWeaponForPlayer`, the mod writes the rules into that weapon's row and sets the three switches. Every roll runs inside that call, on the game thread (RE-074).
+  - In the callback after it, the mod puts the game's own chances and the default switches back. If that callback never came, the same happens at the next tick.
+- **Rolls it leaves alone:**
+  - in the daily challenge (`TouristGameplayStatics.IsChallengeMode`);
+  - in the Tower (the current biome is 13 or 14);
+  - every roll once `SocialChallengeManager.StartChallenge` has run in that game session (RE-076).
+- **The table:**
   - It uses the member names RE-073 read, and checks them against what the game reports.
-  - It reads the whole table back after writing.
-  - The game reads the row again at every roll, so the edit applies from the next roll (`read in code`, RE-074).
-- **The switches:** it sets the three through `/Script/Returnal.Default__HMQTweakableBlueprintLibrary`, with an FName and an out state (RE-073), and reads each one back.
+  - `srk_status` checks that between rolls the table holds the game's own chances.
 - **Mistakes in the rules:** keys are matched like names, and unknown keys, unknown names and empty pools are reported, not silently dropped.
 - **What it writes:** nothing. No files, saves or flags.
-- **`srk_off`** restores the game's own chances and switches, for the tests and for comparing.
+- **`srk_off`:** the game's own rolls, for the tests and for comparing.
 
 Review: one by reading, on 23 Dec 2026. Its three important findings are fixed:
 - the getters were called without their default value;
@@ -137,5 +142,5 @@ Review: one by reading, on 23 Dec 2026. Its three important findings are fixed:
 `srk_selftest` has 64 checks; from the command line, with the baseline, there are 106. The reviewer hand-traced the first 42 and I traced the rest. Nothing has run: there is no Lua runtime here.
 
 **Open:**
-- **The daily challenge** builds its weapon from the same table (RE-074), and the project rule is to leave challenge submissions alone. Until the mod can tell a challenge is starting (asked as F7), the README says to use `srk_off` before one.
+- **The daily challenge:** the checks above are read in code (RE-076), not tested. Whether a challenge can even be listed with Steam offline is not read, so being offline is not the guard. Until the checks are seen working, the README says to type `srk_off` before a daily challenge.
 - **In game:** whether the member names, the calls and the read-back behave as read. T1 and T2 will show, and until then everything above is `read in code` at best.
