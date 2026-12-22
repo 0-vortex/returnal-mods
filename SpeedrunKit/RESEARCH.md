@@ -123,10 +123,11 @@ How it works:
 - **Edits only during a roll.** The daily challenge builds its loadout from the same table at moments of its own (RE-076): when the game connects to its servers, on a refresh, and when a challenge period begins. So the table is never left edited.
   - In the callback before the native `/Script/Returnal.PlayerWeapon:MulticastSetupWeaponForPlayer`, the mod writes the rules into that weapon's row and sets the three switches. Every roll runs inside that call, on the game thread (RE-074).
   - In the callback after it, the mod puts the game's own chances and the default switches back. If that callback never came, the same happens at the next tick.
-- **Rolls it leaves alone:**
-  - in the daily challenge (`TouristGameplayStatics.IsChallengeMode`);
-  - in the Tower (the current biome is 13 or 14);
-  - every roll once `SocialChallengeManager.StartChallenge` has run in that game session (RE-076).
+- **Rolls it leaves alone, with the switches at their defaults:**
+  - in the daily challenge: `TouristGameplayStatics.IsChallengeMode` or `SocialChallengeManager.IsChallengeModeActive` is true;
+  - in the Tower: the current biome is 13 or 14;
+  - every roll once `SocialChallengeManager.StartChallenge` has run in that game session (RE-076);
+  - when either challenge check or the biome cannot be read.
 - **The table:**
   - It uses the member names RE-073 read, and checks them against what the game reports.
   - `srk_status` checks that between rolls the table holds the game's own chances.
@@ -139,7 +140,7 @@ Review: one by reading, on 23 Dec 2026. Its three important findings are fixed:
 - a typo in a key was silently ignored;
 - a table reloaded at the same address could be skipped.
 
-`srk_selftest` has 64 checks; from the command line, with the baseline, there are 106. The reviewer hand-traced the first 42 and I traced the rest. Nothing has run: there is no Lua runtime here.
+`srk_selftest` has 65 checks; from the command line, with the baseline, there are 107. The reviewer hand-traced the first 42 and I traced the rest. Nothing has run: there is no Lua runtime here.
 
 **Open:**
 - **The daily challenge:** the checks above are read in code (RE-076), not tested. Whether a challenge can even be listed with Steam offline is not read, so being offline is not the guard. Until the checks are seen working, the README says to type `srk_off` before a daily challenge.

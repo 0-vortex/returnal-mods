@@ -34,7 +34,8 @@ return {
     -- Every trait and alt-fire gets this level, 1 to 3. -1: the game's rules (your profile's levels,
     -- capped by the weapon level). 1 is the only level every weapon level allows.
     trait_level = 1,
-    -- true: a locked trait unlocks after one kill. Only matters with disable_locked_traits = false.
+    -- true: a locked trait unlocks after one kill. Only matters with disable_locked_traits = false,
+    -- and may do nothing: it is set only for the instant of a roll (untested).
     one_kill_level_up = false,
 
     -- Alt-fires that never roll, on any weapon, e.g. { "Killsight", "Proximity Mine" }. The pool:

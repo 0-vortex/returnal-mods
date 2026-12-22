@@ -312,6 +312,20 @@ local function InChallenge(WorldContext)
     return Result
 end
 
+-- SocialChallengeManager:IsChallengeModeActive(), which also covers a start in progress.
+-- true, false, or nil when it could not be asked. The manager always exists (RE-076).
+local ChallengeManager = nil
+local function ChallengeActive()
+    if not Valid(ChallengeManager) then
+        ChallengeManager = nil
+        pcall(function() ChallengeManager = FindFirstOf("SocialChallengeManager") end)
+    end
+    if not Valid(ChallengeManager) then return nil end
+    local Ok, Result = pcall(function() return ChallengeManager:IsChallengeModeActive() end)
+    if not Ok or type(Result) ~= "boolean" then return nil end
+    return Result
+end
+
 local function CurrentBiome()
     local Manager = nil
     pcall(function()
@@ -340,10 +354,70 @@ local ChallengeStarted = false
 -- What every roll counted since start-up.
 local Rolls = { applied = 0, off = 0, challenge = 0, tower = 0, unchecked = 0, unknown = 0, failed = 0, last = "none yet" }
 
+-- The row edited for the roll under way, with what to put back: { table, row, saved }.
+local Pending = nil
+
+-- Puts the three switches back to their defaults. The game's shipped Tweakables.xml sets none of
+-- them (RE-061), so between rolls they are at their defaults.
+local function ResetSwitches(Why)
+    for _, Key in ipairs(SWITCH_ORDER) do
+        local Ok, Detail = SetSwitch(SWITCHES[Key], SWITCHES[Key].default)
+        if not Ok then
+            Rolls.failed = Rolls.failed + 1
+            Out(nil, "could not put switch " .. Key .. " back to its default (" .. Why .. "): " .. tostring(Detail))
+        end
+    end
+end
+
+local function Restore(Why)
+    if not Pending then return end
+    local P = Pending
+    Pending = nil
+    local Ok, Err = pcall(WriteRow, P.table, State.fields, P.row, P.saved)
+    if Ok then
+        local Okay, Back = pcall(function() return ReadRowStruct(P.table:FindRow(P.row), State.fields) end)
+        if not Okay then
+            Ok, Err = false, "reading it back: " .. tostring(Back)
+        elseif Differences({ [P.row] = Back }, { [P.row] = P.saved }) > 0 then
+            Ok, Err = false, "the row read back differs from the game's chances"
+        end
+    end
+    ResetSwitches(Why)
+    if not Ok then
+        Rolls.failed = Rolls.failed + 1
+        Out(nil, "could not put the game's chances back for " .. Core.WeaponName(P.row) .. " (" .. Why .. "): " .. tostring(Err))
+    elseif Why ~= "after the roll" then
+        Out(nil, "put the game's chances back for " .. Core.WeaponName(P.row) .. " " .. Why)
+    end
+end
+
+-- In case the callback after the roll never comes: put this roll's edit back at the next engine
+-- tick. Only this roll's: a later roll keeps its own.
+local function RestoreSoon(Mine)
+    local function Later()
+        if Pending == Mine then Restore("at the next tick, without the callback after the roll") end
+    end
+    local Ok = false
+    if EGameThreadMethod and EGameThreadMethod.EngineTick then
+        Ok = pcall(ExecuteInGameThread, Later, EGameThreadMethod.EngineTick)
+    end
+    if not Ok then
+        ExecuteWithDelay(100, function() ExecuteInGameThread(Later) end)
+    end
+end
+
+-- A roll SpeedrunKit does not touch: the game's own chances, and the switches at their defaults.
+local function LeaveAlone(Counter, Text)
+    Rolls[Counter] = Rolls[Counter] + 1
+    Rolls.last = Text
+    ResetSwitches(Text)
+end
+
 -- Reads the game's own chances (the table is never left edited, so a read between rolls is the
 -- game's) and resolves the rules against them. Returns true when a plan is ready.
 local function EnsurePlan(Table, Ar)
     if not Table then return false end
+    if Pending then Restore("before reading the table") end
     local Address = Table:GetAddress()
     if State.plan and State.tableAddress == Address then return true end
     local Fields = DiscoverFields(Table)
@@ -377,6 +451,7 @@ end
 
 -- Loads rules.lua (or uses Override) and prepares the plan. Nothing is written to the game here.
 local function Prepare(Reason, Ar, Override)
+    if Pending then Restore("before reading the rules again") end
     if Override then
         State.rules, State.rulesError, State.off = Override, nil, true
     else
@@ -400,87 +475,54 @@ end
 
 -- Rolls -----------------------------------------------------------------------------------------
 
--- The row edited for the roll under way, with what to put back: { table, row, saved, switches }.
-local Pending = nil
-
-local function Restore(Why)
-    if not Pending then return end
-    local P = Pending
-    Pending = nil
-    local Ok, Err = pcall(WriteRow, P.table, State.fields, P.row, P.saved)
-    for Key, Value in pairs(P.switches) do SetSwitch(SWITCHES[Key], Value) end
-    if not Ok then
-        Rolls.failed = Rolls.failed + 1
-        Out(nil, "could not put the game's chances back for " .. tostring(P.row) .. " (" .. Why .. "): " .. tostring(Err))
-    elseif Why ~= "after the roll" then
-        Out(nil, "put the game's chances back for " .. Core.WeaponName(P.row) .. " " .. Why)
-    end
-end
-
--- In case the callback after the roll never comes: put everything back at the next engine tick.
-local function RestoreSoon()
-    local function Later()
-        if Pending then Restore("at the next tick, without the callback after the roll") end
-    end
-    local Ok = false
-    if EGameThreadMethod and EGameThreadMethod.EngineTick then
-        Ok = pcall(ExecuteInGameThread, Later, EGameThreadMethod.EngineTick)
-    end
-    if not Ok then
-        ExecuteWithDelay(100, function() ExecuteInGameThread(Later) end)
-    end
-end
-
 local function BeforeRoll(Weapon)
     if Pending then Restore("before the next roll") end
     local Row = NameOf(Weapon:GetClass()) or "?"
+    local Name = Core.WeaponName(Row)
     if State.off or not State.rules then
-        Rolls.off = Rolls.off + 1
-        Rolls.last = Core.WeaponName(Row) .. ": the game's own roll (rules off)"
-        return
+        return LeaveAlone("off", Name .. ": the game's own roll (rules off)")
     end
-    local Challenge = InChallenge(Weapon)
-    if ChallengeStarted then Challenge = true end
-    if Challenge ~= false then
-        if Challenge == true then Rolls.challenge = Rolls.challenge + 1 else Rolls.unchecked = Rolls.unchecked + 1 end
-        Rolls.last = Core.WeaponName(Row)
-            .. (Challenge and ": daily challenge, left alone" or ": challenge mode could not be checked, left alone")
-        return
+    local Mode, Active = InChallenge(Weapon), ChallengeActive()
+    if ChallengeStarted or Mode == true or Active == true then
+        return LeaveAlone("challenge", Name .. ": daily challenge, left alone")
     end
-    if TOWER_BIOMES[CurrentBiome() or -1] then
-        Rolls.tower = Rolls.tower + 1
-        Rolls.last = Core.WeaponName(Row) .. ": in the Tower, left alone"
-        return
+    if Mode == nil or Active == nil then
+        return LeaveAlone("unchecked", Name .. ": challenge mode could not be checked, left alone")
+    end
+    local Biome = CurrentBiome()
+    if Biome == nil then
+        return LeaveAlone("unchecked", Name .. ": the biome could not be read, left alone")
+    end
+    if TOWER_BIOMES[Biome] then
+        return LeaveAlone("tower", Name .. ": in the Tower, left alone")
     end
     local Table = FindTable(false)
     if not EnsurePlan(Table, nil) then
-        Rolls.failed = Rolls.failed + 1
-        Rolls.last = Core.WeaponName(Row) .. ": the trait table could not be read, left alone"
-        return
+        return LeaveAlone("failed", Name .. ": the trait table could not be read, left alone")
     end
-    local RowPlan = State.plan[Row]
-    if not RowPlan then
-        Rolls.unknown = Rolls.unknown + 1
-        Rolls.last = Core.WeaponName(Row) .. ": not in the trait table, left alone"
-        return
+    local RowPlan, Originals = State.plan[Row], State.originals[Row]
+    if not RowPlan or not Originals then
+        return LeaveAlone("unknown", Name .. ": not in the trait table, left alone")
     end
-    -- Keep what to put back before changing anything.
-    local Saved = ReadRowStruct(Table:FindRow(Row), State.fields)
-    local SavedChances = {}
-    for Pool, List in pairs(Saved) do
-        SavedChances[Pool] = {}
-        for i, E in ipairs(List) do SavedChances[Pool][i] = E.chance end
+    -- What to put back: the game's own chances, read between rolls. Kept before anything changes.
+    local Saved = {}
+    for Pool, List in pairs(Originals) do
+        Saved[Pool] = {}
+        for i, E in ipairs(List) do Saved[Pool][i] = E.chance end
     end
-    -- The game's shipped Tweakables.xml sets none of the three switches (RE-061), so between rolls
-    -- they are at their defaults, and that is what is put back.
-    local SavedSwitches = {}
-    for _, Key in ipairs(SWITCH_ORDER) do SavedSwitches[Key] = SWITCHES[Key].default end
-    Pending = { table = Table, row = Row, saved = SavedChances, switches = SavedSwitches }
-    RestoreSoon()
+    local Mine = { table = Table, row = Row, saved = Saved }
+    Pending = Mine
+    RestoreSoon(Mine)
     WriteRow(Table, State.fields, Row, RowPlan)
-    for _, Key in ipairs(SWITCH_ORDER) do SetSwitch(SWITCHES[Key], State.switches[Key]) end
+    for _, Key in ipairs(SWITCH_ORDER) do
+        local Ok, Detail = SetSwitch(SWITCHES[Key], State.switches[Key])
+        if not Ok then
+            Rolls.failed = Rolls.failed + 1
+            Out(nil, "could not set switch " .. Key .. " for " .. Name .. ": " .. tostring(Detail))
+        end
+    end
     Rolls.applied = Rolls.applied + 1
-    Rolls.last = Core.WeaponName(Row) .. ": rolled with the rules"
+    Rolls.last = Name .. ": rolled with the rules"
 end
 
 local TraitFields = nil
@@ -563,6 +605,7 @@ local function AfterRoll(Weapon)
 end
 
 local HookDone = false
+local ChallengeHookDone = false
 
 local function RegisterRollHook()
     if HookDone then return true end
@@ -589,9 +632,11 @@ local function RegisterRollHook()
             if not ChallengeStarted then
                 ChallengeStarted = true
                 if Pending then Restore("because a daily challenge starts") end
+                ResetSwitches("a daily challenge starts")
                 Out(nil, "a daily challenge starts: every roll is left alone until the game is restarted")
             end
         end)
+        ChallengeHookDone = OkChallenge
         Out(nil, "hook " .. CHALLENGE_START .. ": " .. tostring(OkChallenge) .. (OkChallenge and "" or (" " .. tostring(ErrChallenge))))
     end
     return Ok
@@ -617,11 +662,13 @@ local function Status(Ar)
     Out(Ar, "SpeedrunKit " .. Core.VERSION .. ", rules: "
         .. (State.off and "off (srk_off: the game's own rolls; srk_apply turns rules.lua back on)" or tostring(RulesPath))
         .. (State.rulesError and (" (" .. State.rulesError .. ")") or ""))
-    Out(Ar, "roll hook: " .. (HookDone and "registered" or "not registered yet (it registers when you spawn)"))
+    Out(Ar, "roll hook: " .. (HookDone and "registered" or "not registered yet (it registers when you spawn)")
+        .. "; challenge-start hook: " .. (ChallengeHookDone and "registered" or "not registered"))
     local World = nil
     pcall(function() World = UEHelpers.GetWorld() end)
     local Biome = CurrentBiome()
-    Out(Ar, string.format("now: daily challenge %s%s, biome %s%s", tostring(InChallenge(World)),
+    Out(Ar, string.format("now: challenge mode %s, challenge active %s%s, biome %s%s", tostring(InChallenge(World)),
+        tostring(ChallengeActive()),
         ChallengeStarted and " (one was started this session: rolls are left alone until a restart)" or "",
         tostring(Biome), TOWER_BIOMES[Biome or -1] and " (the Tower: rolls are left alone)" or ""))
     local Switches = State.switches or Core.Switches(State.rules)

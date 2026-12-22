@@ -94,7 +94,7 @@ One change at a time, from a backed-up save, with Steam offline. Before you star
 | Test | Do | Expected |
 |---|---|---|
 | T0 | `srk_selftest` | `self-test: N passed, 0 failed` |
-| T1 | In a cycle: `srk_off`, then `srk_status` and `srk_weapons` | `srk_status` shows "roll hook: registered", "daily challenge false", "field names from RE-073, confirmed by the game", the switches reported as false, -1 and false, and "between rolls the table holds the game's own chances". `srk_weapons` shows your weapon as the game's weapon screen does. |
+| T1 | In a cycle: `srk_off`, then `srk_status` and `srk_weapons` | `srk_status` shows "roll hook: registered", "challenge mode false, challenge active false", "field names from RE-073, confirmed by the game", the switches reported as false, -1 and false, and "between rolls the table holds the game's own chances". `srk_weapons` shows your weapon as the game's weapon screen does. |
 | T2 | `srk_apply`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled …` line for each new pickup. Each one carries only the baseline picks for the tiers its weapon level reaches, unlocked and at level 1, with any alt-fire from the pool. `srk_status` counts those rolls "with the rules", shows "4 possible traits" for each weapon, and still says the table holds the game's own chances between rolls. |
 | T3 | Change one pick in `rules.lua`, `srk_apply`, then wait for new pickups | New pickups of that weapon carry the new pick. |
 
@@ -110,7 +110,9 @@ Report what the commands print, including any warning.
 
   T1 and T2 check most of them. The daily-challenge check is not tested: until it is, type `srk_off` before a daily challenge, to be sure.
 - **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known.
-- **The switches apply to every weapon,** including weapons your rules leave out.
+- **The switches apply to every weapon your rules apply to,** including weapons whose pools your rules leave out.
+- **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Off in the baseline; untested.
+- **Rolls left alone when something can't be checked:** if the challenge mode or the biome can't be read, the roll is left alone and `srk_status` counts it as "unchecked".
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
 - **Other things that still roll:** stat blocks, and the weapon-level bonus of improved and shop weapons.
 
