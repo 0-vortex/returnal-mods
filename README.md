@@ -8,6 +8,8 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [CutRooms](CutRooms/) | 13 cut and test maps you can play in, and a free camera | F8 / Shift+F8 next or previous map, F9 back to base, F5 free camera |
 | [LayoutCheck](LayoutCheck/) | Shows the current biome and the layout and seed the game loaded, to check and reproduce a run | `biome_cache`, `biome_info`, `biome_enter` in the console |
 
+[BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
+
 ## Set up UE4SS for Returnal
 
 UE4SS's default settings don't work with Returnal: it hangs while starting up, then crashes. This setup works (Steam version, tested 20 to 22 Dec 2026):
