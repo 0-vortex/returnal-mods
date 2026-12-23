@@ -174,5 +174,29 @@ The run used the main save (backed up in `returnal-save-editor/saves/before-spee
 | The callbacks before and after a roll | each roll was logged after it finished, with its traits read from `TraitsRuntime` | `confirmed in game` |
 | Melee weapons | pass through the same hook, and are left alone as "not in the trait table" | `confirmed in game` |
 | The table between rolls | holds the game's own chances | `confirmed in game` |
-| A rules set changing a roll | not seen yet. A Spitmaw Blaster at weapon level 0 rolled Wide Maw and Doombringer, which either set allows, and the log does not say which set was in effect. The log now names it. | open |
+| A rules set changing a roll (first run) | not seen. A Spitmaw Blaster at weapon level 0 rolled Wide Maw and Doombringer, which either set allows, and the log did not name the set. | superseded by the second run |
+
+**Second run** (23 Dec 2026, 00:05 to 00:10, the mod as at a634359, same save):
+- The set was switched from `default` to `glitched` with `srk_use glitched`, and the log says "rules set "glitched" ready … 0 warnings".
+- `srk_status` showed the plan:
+  - each weapon's tier-1 pick;
+  - the Spitmaw Blaster's tier 2 limited to Rapid Spitter;
+  - six alt-fires.
+- It also showed `disable_locked_traits` "rolls get true; between rolls the game reports false", and the table holding the game's own chances between rolls.
+- A Spitmaw Blaster then rolled under `glitched`: Slug Shot and Blast Shell (log line and the user's screenshot). Under `default`, a Spitmaw Blaster had rolled Wide Maw and Doombringer.
+- The user confirmed in game that it worked.
+
+| What | Result | Status |
+|---|---|---|
+| `srk_use NAME` | switched to `glitched` and loaded it with no warnings | `confirmed in game` |
+| The switches during a roll | set for the roll, back to their defaults between rolls | `confirmed in game` |
+| A rules set changing a roll | the Spitmaw Blaster's tier 1 and alt-fire followed `glitched`, and the table was put back | `confirmed in game` (the user, one roll) |
+
+One roll is little evidence on its own: Slug Shot has 1 chance in 3 without the mod. Still to see:
+- **More rolls:** more weapons' tier 1 under `glitched`;
+- **Tier 2:** a Spitmaw Blaster of weapon level 5 or more, for its tier-2 pick;
+- **`glitchless`;**
+- **Challenge and Tower:** the daily-challenge and Tower checks.
+
+The equipped Sidearm's Shockstream had been rolled at 00:05:54, under `default`, before the switch.
 

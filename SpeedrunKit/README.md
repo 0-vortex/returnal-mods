@@ -3,8 +3,15 @@
 Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.1.0 does one thing: a rules set decides which weapon traits and alt-fires can roll. It ships with sets for the glitched and glitchless categories, and you can write your own.
 
 **Status: built 23 Dec 2026, partly tested in game on 23 Dec.**
-- **Seen working:** the self-test, the roll hook, reading the trait table, the switches, and the read-outs.
-- **Not seen yet:** a rules set changing a roll.
+- **Seen working:**
+  - the self-test, the roll hook, reading the trait table, the switches, and the read-outs;
+  - `srk_use`;
+  - the `glitched` set applied to a weapon's roll: a Spitmaw Blaster with Slug Shot and Blast Shell, with the table put back after the roll.
+- **Not seen yet:**
+  - a tier-2 pick (it needs weapon level 5 or more);
+  - `glitchless`;
+  - the other weapons' picks;
+  - the daily-challenge and Tower checks.
 
 See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been seen in game.
 
