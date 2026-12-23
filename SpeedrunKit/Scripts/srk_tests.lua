@@ -3,11 +3,12 @@
 --   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
 --     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 --
--- Returns function(Core, Print, Sets, Seeds, Layouts) -> passed, failed. Sets, when given, holds the tables the
+-- Returns function(Core, Print, Sets, Seeds, Layouts, Overlay) -> passed, failed. Sets, when given, holds the tables the
 -- shipped rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
+-- Overlay is srk_overlay; its tests run when it is given.
 
-return function(Core, Print, Sets, Seeds, Layouts)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -376,6 +377,48 @@ return function(Core, Print, Sets, Seeds, Layouts)
         O = Seeds.Outcome(F, "AlienForest_C/000000000000/x1x/2114882231", S1, nil)
         Check("outcome: not the forced seed", O ~= nil and O.count == "different"
             and O.line:find("different from the forced seed 1011824799", 1, true) ~= nil, O and O.line)
+    end
+
+    -- srk_overlay: the modes, times, fingerprint, levels, the lines, the timer's state and the settings.
+    if Overlay then
+        Check("overlay: modes", Overlay.NextMode("none") == "minimal" and Overlay.NextMode("minimal") == "extended"
+            and Overlay.NextMode("extended") == "none" and Overlay.NextMode("x") == "none")
+        Check("overlay: times", Overlay.FormatTime(0) == "00:00:00.0" and Overlay.FormatTime(59.95) == "00:00:59.9"
+            and Overlay.FormatTime(3600) == "01:00:00.0" and Overlay.FormatTime(90000) == "25:00:00.0"
+            and Overlay.FormatTime(nil) == "-" and Overlay.FormatTime(-1) == "-", Overlay.FormatTime(59.95))
+        Check("overlay: fingerprint", Overlay.Fingerprint("") == "811c9dc5" and Overlay.Fingerprint("a") == "e40c292c"
+            and Overlay.Fingerprint("foobar") == "bf9cf968", Overlay.Fingerprint("foobar"))
+        local Lv = Overlay.Levels(4, 30)
+        Check("overlay: levels at 4", Lv.next == 5 and Lv.improved[1] == 5 and Lv.improved[2] == 6 and Lv.shop == 7)
+        Check("overlay: levels at the edges", Overlay.Levels(5, 30).next == 15 and Overlay.Levels(14, 30).next == 15
+            and Overlay.Levels(15, 30).next == 25 and Overlay.Levels(25, 30).next == nil
+            and Overlay.Levels(29, 30).improved[2] == 30 and Overlay.Levels(29, 30).shop == 30)
+        local Full = { version = "0.3.0", set = "glitchless", fingerprint = "3fa9c1d2", state = "rules on",
+            layout = "Overgrown Ruins 000000000000/x2x/1011824799 (forced)", rta = 754.25,
+            split = { biome = "Crimson Wastes", at = 662.1 } }
+        local Min = Overlay.Compose("minimal", Full)
+        Check("overlay: minimal", Min == "SpeedrunKit 0.3.0 | glitchless | 3fa9c1\nrules on\n"
+            .. "layout Overgrown Ruins 000000000000/x2x/1011824799 (forced)\nrun 00:12:34.2 | Crimson Wastes 00:11:02.1", Min)
+        local Nothing = Overlay.Compose("minimal", {})
+        Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
+        Check("overlay: none", Overlay.Compose("none", Full) == "")
+        local Ext = Overlay.Compose("extended", Full)
+        local Count = select(2, Ext:gsub("\n", "\n")) + 1
+        Check("overlay: extended has seventeen lines", Count == 17, Count) -- line 5 is two lines
+        Check("overlay: extended keeps the order", Ext:find("^SpeedrunKit") ~= nil and Ext:find("\nhooks ", 1, true) ~= nil)
+        local T = { start = 1766500000.25, splits = { { biome = "Crimson Wastes", at = 662.1 } } }
+        local Back = Overlay.LoadTimer(Overlay.SaveTimer(T))
+        Check("overlay: timer round trip", Back ~= nil and Back.start == T.start and Back.splits[1].biome == "Crimson Wastes"
+            and Back.splits[1].at == 662.1)
+        local Empty = Overlay.LoadTimer(Overlay.SaveTimer({ start = 1, splits = {} }))
+        Check("overlay: timer without splits", Empty ~= nil and Empty.start == 1 and #Empty.splits == 0)
+        Check("overlay: timer, broken files", Overlay.LoadTimer("") == nil and Overlay.LoadTimer("return 5") == nil
+            and Overlay.LoadTimer("return {") == nil and Overlay.LoadTimer("os.exit()") == nil)
+        local St, Wn = Overlay.Settings({ refresh_ms = 0, size = "big", corner = "middle", start = "loud" })
+        Check("overlay: settings clamped", St.refresh_ms == 100 and St.size == 14 and St.corner == "top-left"
+            and St.start == "none" and St.key == "F6" and #Wn == 4, #Wn)
+        St, Wn = Overlay.Settings(nil)
+        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 14 and #Wn == 0)
     end
 
     -- The shipped rules sets, when given (from the command line; in game your files may differ).
