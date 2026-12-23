@@ -2,7 +2,7 @@
 
 Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.3.0 does three things. A rules set decides which weapon traits and alt-fires can roll, and it can fix the layouts of biomes 1 to 6. An on-screen overlay shows what you would otherwise check in the console. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
 
-**Status of 0.3.0's seeds: working in the speedrunners' play, 23 Dec 2026.**
+**Status of 0.3.0's seeds: confirmed working in game by the user, 23 Dec 2026.**
 
 **Status of 0.3.0's overlay: built 23 Dec 2026, not tested in game yet.**
 
