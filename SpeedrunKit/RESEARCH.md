@@ -254,7 +254,13 @@ All `read in code` (RE-001 to RE-006, RE-045 to RE-048) unless marked.
   2. the console variable `HMQ.LevelGenCacheForcedSeed`;
   3. `HMQ.ForceIdenticalLevelGen`.
 - With a forced seed, the template decks are skipped and the whole story-state folder is searched for the file holding the seed (RE-005, `confirmed in game`).
-- The variable is read at every biome load (RE-005). A seed left set would be searched for at the next biome, not found, and that load would never finish (`hypothesis`, RE-005).
+- The variable is read at every biome load (RE-005), so a seed left set is searched for at the next biome too.
+- **When:** entering a biome broadcasts `OnBiomeChanged` with the new biome. Then the generator is spawned, and its `BeginPlay` reads the forced seed (RE-079). The broadcast comes on every way in: doors, the boot menu, `-BootBiome`, restarts and resumes.
+- **Where it searches:** `Content/LevelGen/<generator>/<digits>`. There is one digit per field of the biome's `<Biome>LevelGenInfo`, 1 when that flag is set (RE-081). In a daily challenge it searches the `Challenge` folder instead. No reflected function lists a folder's files.
+- **A miss changes the profile** (RE-083, `read in code`, untested). With `HMQ.LevelGenFlagFallback` on, its default, a forced seed that isn't in the folder makes the game remove that biome's folder flags from the profile and search again.
+  - In Overgrown Ruins that removes ten story flags (`BladeIntro` to `HouseKeyFound`) and sets `FirstPlay` and `ChaserIntro`. In the other biomes it removes the biome's flags.
+  - If the second search misses too, the load never finishes.
+  - With the fallback off, a miss only fails the load.
 - In the daily challenge, the file and the layout come from the generator's own stream instead of `rand()` (RE-001, RE-002).
 
 ### What a forced seed fixes
@@ -263,22 +269,22 @@ All `read in code` (RE-001 to RE-006, RE-045 to RE-048) unless marked.
 |---|---|---|
 | The rooms and how they connect | Yes | `confirmed in game` in all six biomes (RE-012 F2, F3) |
 | Health and max-HP pickups | Yes: the layout file places them | `read in code` (the layout files; the editor's seed sheet) |
-| A room's sublevel variant, such as its hazards | Unknown: a new pick each run, and the source isn't read (RE-053) | open, question 4 |
-| Enemies | No: they aren't in the layout files | `read in code` (the files); their random source is open, question 4 |
-| The contents of reward rooms and chests, enemy drops, weapon drops | No: they aren't in the layout files | open, question 4 |
+| A room's sublevel dressing, such as its hazards | No: drawn with `rand()` as the room loads (RE-082) | `read in code` |
+| Enemies | No: the room's spawner choices and elite modifiers draw from `rand()` (RE-082) | `read in code` |
+| The contents of reward rooms and chests, enemy drops, weapon drops | No: they aren't in the layout files, and no chest, reward or item Blueprint draws from a seeded stream (RE-082). The loot pick itself isn't read | `read in code` |
 | Weapon traits | No: they draw from `rand()` (RE-067). SpeedrunKit's rules set their odds | `read in code`; the rules are `confirmed in game` |
 
 ### The ways, most useful first
 
 | Route | All six biomes in one run | Needs | Status |
 |---|---|---|---|
-| **1. SpeedrunKit sets the forced seed for each biome** just before the biome loads. It sets 0 for every load it doesn't seed: a challenge, the Tower, or a folder it has no seed for. | Yes | the mod | The variable: `confirmed in game` for all six biomes (F2, F3). It also works mid-cycle: a seed set before the doors' own call `EnterBiome_Async` (LayoutCheck's `biome_enter`) loaded exactly that layout, with a normal start and suspend (layout-newgame D2). The mod's own parts are untested:<br>- setting the variable with `ExecuteConsoleCommand`, the same path the console takes (`hypothesis`);<br>- a hook before every load that knows the biome (question 1);<br>- knowing the story-state folder, so it never sets a seed the folder lacks (question 2). |
-| **2. One `Engine.ini` line, no mod**: `[ConsoleVariables]` `HMQ.LevelGenCacheForcedSeed=<seed>` | No: one seed applies to every load while it is set, so one biome per launch | nothing | `confirmed in game` with `-BootBiome=<biome>`, one biome per launch (F2, F3). Only End Cycle is offered there, so the run is played in one go. Fits practice of one biome. |
-| **3. The UE4SS console, by hand, before each biome door** | Yes, if typed every time | the console | At the title: `confirmed in game` (test C). Before a biome switch through `biome_enter`: `confirmed in game` (D2). Before a door you walk through: planned (layout-newgame's door test), not run. Error-prone in a race. |
+| **1. SpeedrunKit sets the forced seed for each biome** just before the biome loads. It sets 0 for every load it doesn't seed: a challenge, the Tower, or a folder it has no seed for. | Yes | the mod | The variable: `confirmed in game` for all six biomes (F2, F3). It also works mid-cycle: a seed set before the doors' own call `EnterBiome_Async` (LayoutCheck's `biome_enter`) loaded exactly that layout, with a normal start and suspend (layout-newgame D2). The mod's parts are `read in code`, untested:<br>- a hook on a handler of `OnBiomeChanged`, which comes on every way in, names the biome, and comes before the generator spawns (RE-079);<br>- the story-state folder, rebuilt from reflected data (RE-081), and a shipped table of the seeds in each folder;<br>- `HMQ.LevelGenFlagFallback 0` while a seed is forced, so a miss can't rewrite the profile (RE-083);<br>- setting both variables with `ExecuteConsoleCommand`, the same path the console takes (`hypothesis`). |
+| **2. One `Engine.ini` line, no mod**: `[ConsoleVariables]` `HMQ.LevelGenCacheForcedSeed=<seed>` | No: one seed applies to every load while it is set, so one biome per launch | nothing | `confirmed in game` with `-BootBiome=<biome>`, one biome per launch (F2, F3). Only End Cycle is offered there, so the run is played in one go. Fits practice of one biome. **Hazard** (RE-083): if the line is still there at the next biome, after a death, or at the next launch, the seed is searched for in another folder, and the profile loses that biome's story flags. Quit before the next biome door, and remove the line before the next launch. |
+| **3. The UE4SS console, by hand, before each biome door** | Yes, if typed every time | the console | At the title: `confirmed in game` (test C). Before a biome switch through `biome_enter`: `confirmed in game` (D2). Before a door you walk through: planned (layout-newgame's door test), not run. Error-prone in a race. It has route 2's hazard unless the seed goes back to 0 after each load and `HMQ.LevelGenFlagFallback 0` is set while one is forced (RE-083). |
 | **4. Prepared saves**: a cycle suspended in a biome's start room, with that layout's `LayoutPath` and `LayoutSeed` | No: only the biome the cycle is suspended in | the editor | `confirmed in game` (RE-046; CF changed only those two fields). For practice saves. |
-| **5. The exact-file path**: the mod gives the generator a layout path and seed, the way a resume does | Yes | the mod | `hypothesis`. The resume path is confirmed (RE-046), and a loose file loads that way (RE-050). Whether a mod can set it on a new load, and whether the story flags still matter then, is question 3. It would remove route 1's folder risk and allow custom layouts (RE-044). |
-| **6. `-FixedSeed`** | Probably not | a launch option | `read in code`: it makes the start `srand(0)` (RE-003). A pick repeats only if the same number of `rand()` calls comes before it, which real-time play doesn't promise (`hypothesis`). Cheap to test: two launches, then compare `biome_cache`. |
-| **7. `HMQ.ForceIdenticalLevelGen 1`** | Maybe: layout 0 of one file per biome | an ini line | `read in code`. Which folder and file it uses isn't read (question 5), and it is untested. It gives one layout per biome, with no choice. |
+| **5. The exact-file path**: the mod gives the generator a layout path and seed, the way a resume does | Yes | the mod | **Out.** A resume hands its saved path and seed from the transition manager to the new generator. Neither side is a reflected property, so Lua can't reach it (RE-080, `read in code`). |
+| **6. `-FixedSeed`** | Probably not | a launch option | `read in code`: it makes the start `srand(0)` and `SRandInit(0)`, and nothing reseeds `rand()` later (RE-003, RE-082). Every draw before a load moves the state, so a pick repeats only if the same number of `rand()` calls comes before it, which real-time play doesn't promise (`hypothesis`). Cheap to test: two launches, then compare `biome_cache`. |
+| **7. `HMQ.ForceIdenticalLevelGen 1`** | Yes, one fixed layout per biome | an ini line | `read in code` (RE-081); untested. It searches the generator's whole folder, every story state and variant, and takes layout 0 of the last file listed. That is the same on every visit and profile, and on every machine if the listing order is the same (not checked). It ignores the story flags, so the rooms need not fit the story state, and there is no choice of layout. |
 | **8. The daily challenge's seeded stream, used offline** | (not checked) | the mod | Rejected: it means faking challenge mode, and the project leaves challenges untouched. |
 
 ### Where the seeds come from
@@ -292,18 +298,20 @@ All `read in code` (RE-001 to RE-006, RE-045 to RE-048) unless marked.
 
 ### Proposal (not built)
 
-**Route 1.** If question 3 says the exact-file path works on a new load, route 5 replaces the console variable.
+**Route 1.** Route 5 is out (RE-080).
 - Each rules set gets a `seeds` table: per biome, the seed for each story-state folder. `default` has none.
 - A seed set covers every shipped folder of each biome. The first-visit folders get hand-picked seeds from the seed sheet. Every other folder gets one chosen from the editor's catalog. So a cycle after a death, and a full-unlock save, get fixed layouts too, and the same story state always gets the same layout.
-- Before each biome load, the mod sets the variable to that biome's seed for the current folder. It sets 0 when it has no seed, in a challenge, and in the Tower.
-- `srk_status` shows which seed each biome will get. The log names the layout that loaded, from the status text LayoutCheck reads.
-- The same test run also tries `-FixedSeed`.
+- When `OnBiomeChanged` names the next biome (a `RegisterHook` on `/Script/Returnal.TouristGameState:OnBiomeChanged`, RE-079), the mod rebuilds that biome's folder from the live flags. The flags are `TouristGameState:GetLevelGenParameters()` → `GameState.GameplayFlags`, in the property order of the row struct of `BiomeConfig.LevelGenInfoTable` (RE-081).
+- If the seed set has a seed for that folder, the mod sets `HMQ.LevelGenFlagFallback 0` and then the seed (RE-083). With no seed, in a challenge, and in the Tower, it sets the seed to 0.
+- After the load it sets the seed back to 0 and the fallback back to 1. It logs `LevelGenCache:GetLastLoadStatus()`, which names the folder used or the error.
+- `srk_status` shows which seed each biome will get in the current story state.
+- Untested from a mod: the hook, setting both variables with `ExecuteConsoleCommand`, and whether the rebuilt folder matches the game's. The first test runs on a copy of a profile, since a miss would change it (RE-083).
 
-### Questions sent to the reverse-engineering session (23 Dec)
+### Questions to the reverse-engineering session (asked and answered 23 Dec)
 
-1. Which reflected function runs before the forced-seed read on every way into a biome, and knows the destination biome? The ways are a door, a restart after a death or after the Act 1 ending, the first cycle at launch, and `-BootBiome`. Is `UBiomeManager::SetCurrentBiome` one?
-2. Can a mod get the story-state folder the search will use, before the load? Or, to compute it as the editor does, where are the live `GameplayFlags`, and is the folder computed from the flags as they are at the load? Does `HMQ.LevelGenFlagFallback` change what a missing seed does?
-3. Are the generator's layout path and seed (actor `+0x340`, `+0x350`) reflected properties? Would setting them on a new load make `LoadSpecificLayout` load that file whatever the story flags?
-4. What random source draws a room's sublevel variant? (Narrowed on 23 Dec: only the rooms must repeat, so enemies, rewards, chests and drops were dropped.)
-5. Which folder and file does `HMQ.ForceIdenticalLevelGen` use?
-6. Does `-FixedSeed` fix anything besides `srand(0)`? Does anything reseed `rand()` at a biome load?
+1. **The hook:** a handler of `OnBiomeChanged`, such as `/Script/Returnal.TouristGameState:OnBiomeChanged`. It is reached through `ProcessEvent` on every way into a biome, with the biome as its one parameter, before the generator spawns. Expect a call with `NoBiome` first when a biome is left. `EnterBiome_Async` fires only when a Blueprint calls it (doors, the boot menu), and `SetCurrentBiome` is called natively, so neither covers restarts and resumes. The last moment is the generator's construction (`NotifyOnNewObject` on `/Script/Returnal.LevelGenBaseActor`). (RE-079)
+2. **The folder:** a mod can rebuild it from reflected data (RE-081, above). No reflected function lists its files, so the seeds per folder are a table the mod ships. A miss with the fallback on rewrites the profile (RE-083).
+3. **The exact-file path:** not reflected, so Lua can't use it (RE-080).
+4. **A room's sublevel dressing:** `rand()` as the room loads, like the spawner choices (RE-082).
+5. **`HMQ.ForceIdenticalLevelGen`:** the generator's whole folder, the last file listed, layout 0 (RE-081).
+6. **`-FixedSeed`:** only `srand(0)` and `SRandInit(0)` at start-up. Nothing reseeds `rand()` at a biome load (RE-082).
