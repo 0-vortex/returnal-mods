@@ -13,13 +13,7 @@ Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.1.0 does one thin
   - the other weapons' picks;
   - the daily-challenge and Tower checks.
 
-**To test a weapon quickly,** spawn its pickup next to you with the game's own cheat, for example:
-
-```
-SpawnActor /Game/Gameplay/Collectibles/Weapons/BP_ColWpn_BionicShotgun_WithTraits.BP_ColWpn_BionicShotgun_WithTraits_C
-```
-
-It rolls through the same hook as a dropped weapon. To get tier 2, raise your weapon level first with `ModifyProficiency 1000`.
+**To test a weapon quickly,** spawn its pickup in front of you: `srk_spawn spitmaw 3`. This uses the game's own `SpawnActor` cheat, and the pickup rolls through the same hook as a dropped weapon. To get tier 2, raise your weapon level first with `ModifyProficiency 1000`.
 
 See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been seen in game.
 
@@ -111,6 +105,7 @@ Type these in the console.
 | `srk_apply` | Reads the set's file again. The rules apply from the next roll. |
 | `srk_off` | The game's own rolls, until `srk_apply`, `srk_use` or a restart. |
 | `srk_weapons` | Lists every weapon that exists right now, in your hand and on pickups, with its alt-fire, traits, levels and locks. |
+| `srk_spawn WEAPON [COUNT]` | Spawns that weapon's pickup in front of you, up to 10 at once, with the game's own `SpawnActor` cheat, to test a rules set: `srk_spawn spitmaw 3`. A word of the in-game name is enough. Each pickup rolls with the rules set. Refused in a daily challenge or the Tower, or when that can't be checked. |
 | `srk_selftest` | Runs the tests of the rules logic. |
 
 ## Testing 0.1.0

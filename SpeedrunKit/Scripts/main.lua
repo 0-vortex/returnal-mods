@@ -16,6 +16,8 @@
 --   srk_apply      read the rules set's file again
 --   srk_off        the game's own rolls until srk_apply, srk_use or a restart
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
+--   srk_spawn WEAPON [COUNT]  spawns that weapon's pickup in front of you with the game's own SpawnActor
+--                  cheat (up to 10), to test the rules; refused in the daily challenge and the Tower
 --   srk_selftest   the tests of the rules logic
 --
 -- Status: built 23 Dec 2026, not tested in game. The names and calls below are read in the game's
@@ -806,6 +808,65 @@ RegisterConsoleCommandHandler("srk_use", function(FullCommand, Parameters, Ar)
 end)
 Command("srk_weapons", function(Ar) Weapons(Ar) end)
 Command("srk_selftest", function(Ar) SelfTest(Ar) end)
+
+-- srk_spawn WEAPON [COUNT]: that weapon's pickup, in front of you, through the game's own SpawnActor cheat,
+-- the way the console runs it (confirmed in game: such a pickup rolls through the same hook as a drop).
+-- Refused in a daily challenge or the Tower, or when that can't be checked.
+RegisterConsoleCommandHandler("srk_spawn", function(FullCommand, Parameters, Ar)
+    local Ok, Err = pcall(function()
+        local Args = {}
+        if type(Parameters) == "table" then
+            for _, P in ipairs(Parameters) do Args[#Args + 1] = tostring(P) end
+        end
+        if #Args == 0 and type(FullCommand) == "string" then
+            for P in FullCommand:gmatch("%S+") do Args[#Args + 1] = P end
+            table.remove(Args, 1)
+        end
+        local Names = {}
+        for i, W in ipairs(Core.WEAPONS) do Names[i] = Core.WeaponName(W.row) end
+        if #Args == 0 then
+            Out(Ar, "srk_spawn WEAPON [COUNT] spawns that weapon's pickup in front of you, rolled with the rules set. Weapons: "
+                .. table.concat(Names, ", ") .. " (a word of the name is enough, like spitmaw or carbine)")
+            return
+        end
+        local Count = 1
+        if #Args > 1 and tonumber(Args[#Args]) then
+            Count = math.max(1, math.min(10, math.floor(tonumber(Args[#Args]))))
+            table.remove(Args)
+        end
+        local Weapon, Fits = Core.FindWeaponLoose(table.concat(Args, " "))
+        if not Weapon then
+            local Options = {}
+            for i, W in ipairs((Fits and #Fits > 0) and Fits or Core.WEAPONS) do Options[i] = Core.WeaponName(W.row) end
+            Out(Ar, "which weapon? " .. table.concat(Options, ", "))
+            return
+        end
+        local World = nil
+        pcall(function() World = UEHelpers.GetWorld() end)
+        local Mode, Active = InChallenge(World), ChallengeActive()
+        if ChallengeStarted or Mode ~= false or Active ~= false then
+            Out(Ar, "not spawned: a daily challenge is on, or it could not be checked")
+            return
+        end
+        local Biome = CurrentBiome()
+        if Biome == nil or TOWER_BIOMES[Biome] then
+            Out(Ar, "not spawned: " .. (Biome == nil and "the biome could not be read (are you in a cycle?)" or "you are in the Tower"))
+            return
+        end
+        local Controller = UEHelpers.GetPlayerController()
+        local Kismet = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+        if not Valid(Controller) or not Valid(Kismet) then
+            Out(Ar, "not spawned: no player controller (are you in a cycle?)")
+            return
+        end
+        local Line = "SpawnActor " .. Core.PickupClass(Weapon.row)
+        for _ = 1, Count do Kismet:ExecuteConsoleCommand(Controller, Line, Controller) end
+        Out(Ar, string.format("spawned %d %s pickup%s; each rolls with the rules set \"%s\" (UE4SS.log has a rolled line for each)",
+            Count, Core.WeaponName(Weapon.row), Count > 1 and "s" or "", tostring(SetName)))
+    end)
+    if not Ok then Out(Ar, "srk_spawn failed: " .. tostring(Err)) end
+    return true
+end)
 
 -- The game's classes may not exist yet when UE4SS starts mods, and a failed RegisterHook stops the
 -- script, so the roll hook is tried now and again on every pawn restart until it is in, in pcall

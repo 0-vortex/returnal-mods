@@ -249,6 +249,23 @@ return function(Core, Print, Sets)
         Check("this weapon's name matches", Fmt(Plan[SHOTGUN].Tier4) == "1,0", Fmt(Plan[SHOTGUN].Tier4))
     end
 
+    -- srk_spawn's weapon names and pickup classes.
+    do
+        local function Row(Name)
+            local W = Core.FindWeaponLoose(Name)
+            return W and W.row or "none"
+        end
+        Check("spawn name: spitmaw", Row("spitmaw") == SHOTGUN, Row("spitmaw"))
+        Check("spawn name: carbine", Row("carbine") == RIFLE, Row("carbine"))
+        Check("spawn name: Modified Sidearm", Row("Modified Sidearm") == PISTOL, Row("Modified Sidearm"))
+        Check("spawn name: pistol", Row("pistol") == PISTOL, Row("pistol"))
+        Check("spawn name: start of a name", Row("thermo") == "BP_Player_RocketLauncher_WithTraits_C", Row("thermo"))
+        Check("spawn name: too short", Row("co") == "none", Row("co"))
+        Check("spawn name: unknown", Row("nope") == "none", Row("nope"))
+        Check("pickup class", Core.PickupClass(SHOTGUN) == "/Game/Gameplay/Collectibles/Weapons/BP_ColWpn_BionicShotgun_WithTraits.BP_ColWpn_BionicShotgun_WithTraits_C",
+            Core.PickupClass(SHOTGUN))
+    end
+
     -- How many traits a weapon can roll under a plan.
     do
         local Plan = Resolve({ weapons = { Pistol = { tier1 = "Ricochet", tier2 = "Piercing" } } })

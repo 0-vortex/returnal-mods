@@ -242,6 +242,35 @@ function Core.FindWeapon(Name)
     return nil
 end
 
+-- A weapon by any of its names (Core.FindWeapon), or else by one word of its in-game name ("spitmaw",
+-- "carbine") or the start of it (at least 3 letters), when that fits one weapon only.
+-- Returns the weapon, or nil and the weapons that fit.
+function Core.FindWeaponLoose(Name)
+    local Exact = Core.FindWeapon(Name)
+    if Exact then return Exact end
+    local K = Key(Name)
+    local Hits = {}
+    if K == "" then return nil, Hits end
+    for _, W in ipairs(Core.WEAPONS) do
+        local Display = Core.WEAPON_NAMES[W.row] or ""
+        local Fits = #K >= 3 and Key(Display):sub(1, #K) == K
+        for Word in Display:gmatch("%S+") do
+            if Key(Word) == K then Fits = true end
+        end
+        if Fits then Hits[#Hits + 1] = W end
+    end
+    if #Hits == 1 then return Hits[1] end
+    return nil, Hits
+end
+
+-- A weapon's pickup class, as the game's SpawnActor cheat takes it.
+function Core.PickupClass(Row)
+    local W = WeaponByRow(Row)
+    if not W then return nil end
+    local Name = "BP_ColWpn_" .. W.short .. "_WithTraits"
+    return "/Game/Gameplay/Collectibles/Weapons/" .. Name .. "." .. Name .. "_C"
+end
+
 -- The name a weapon is shown with.
 function Core.WeaponName(Row)
     local W = WeaponByRow(Row)
