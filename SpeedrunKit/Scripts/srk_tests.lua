@@ -478,7 +478,16 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
         local New, NewFresh = Overlay.CycleStarted(Kept, 0, 9000)
         Check("overlay: a fresh cycle replaces the timer", NewFresh == true and New ~= Kept and New.start == 9000
             and #New.splits == 0 and New.biome == nil)
-        Check("overlay: timer, values that are not times", Overlay.LoadTimer("return { start = 1/0, splits = {} }") == nil
+        local Tut = Overlay.CycleStarted(nil, 0, 100, "Overgrown Ruins", "the tutorial")
+        Check("overlay: a timer started in the tutorial says so", Tut.tutorial == true and Tut.start == 100
+            and Overlay.LoadTimer(Overlay.SaveTimer(Tut)).tutorial == true)
+        local Left, LeftFresh = Overlay.CycleStarted(Tut, 0.2, 400, "Overgrown Ruins", "after the tutorial")
+        Check("overlay: the restart that leaves the tutorial keeps the timer", Left == Tut and LeftFresh == true
+            and Tut.tutorial == nil and Tut.start == 100 and Tut.cycle == 0.2 and Tut.saved == 400)
+        local Later = Overlay.CycleStarted(Tut, 0, 900, "Overgrown Ruins", "after the tutorial")
+        Check("overlay: a later restart starts it over", Later ~= Tut and Later.start == 900 and Later.tutorial == nil)
+        Check("overlay: timer, values that are not times", Overlay.LoadTimer("return { start = 1, splits = {}, tutorial = 'yes' }") == nil
+            and Overlay.LoadTimer("return { start = 1/0, splits = {} }") == nil
             and Overlay.LoadTimer("return { start = 0/0, splits = {} }") == nil
             and Overlay.LoadTimer("return { start = 1, splits = { { biome = 'x', at = -1 } } }") == nil
             and Overlay.LoadTimer("return { start = 1, splits = {}, cycle = 'soon' }") == nil)
@@ -572,6 +581,12 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
             for _, Name in ipairs({ "default", "template" }) do
                 if Sets[Name] then Check(Name .. ": fixes no layout", Sets[Name].seeds == nil) end
             end
+            Check("the forest's flag order matches the layout table",
+                table.concat(Seeds.FOREST_ORDER, ",") == table.concat(Layouts.generators.AlienForest.order, ","))
+            Check("the tutorial's stages from the flags", Seeds.Stage({}) == "the tutorial"
+                and Seeds.Stage({ FirstPlay = true, ChaserIntro = true }) == "after the tutorial"
+                and Seeds.Stage({ FirstPlay = true, ChaserIntro = true, FirstTimeSecondPlay = true }) == nil
+                and Seeds.Stage(nil) == nil)
             Check("the tutorial's story states have names", Seeds.StateName("AlienForest", "000000000000") == "the tutorial"
                 and Seeds.StateName("AlienForest", "100100000000") == "after the tutorial"
                 and Seeds.StateName("AlienForest", "100110011000") == nil and Seeds.StateName("Swamp", "0") == nil)

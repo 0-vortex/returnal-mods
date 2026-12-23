@@ -921,7 +921,8 @@ end
 -- that sent the event is the world the cycle time is read in.
 local function OnGameplayStarted(Hud)
     local T = CycleTime(Hud, true)
-    local Timer, Fresh = Overlay.CycleStarted(Ov.timer or Ov.pending, T, WallNow(), Ov.biomeName)
+    local Stage = Seeds.Stage(Valid(Hud) and ReadFlags(Hud) or nil) -- the tutorial, or the restart that leaves it
+    local Timer, Fresh = Overlay.CycleStarted(Ov.timer or Ov.pending, T, WallNow(), Ov.biomeName, Stage)
     Ov.timer, Ov.pending = Timer, nil
     if Fresh then
         Ov.cycles = Ov.cycles + 1
@@ -1403,8 +1404,9 @@ local function OverlayStatus(Ar)
         View.mode, View.settings.key, Valid(View.widget) and "made" or "not made",
         OverlayHookDone and "registered" or "not all registered", View.settings.corner, View.settings.size, View.settings.refresh_ms))
     if Ov.timer then
-        Out(Ar, string.format("run timer: %s since its start, %d splits%s", Overlay.FormatTime(WallNow() - Ov.timer.start),
-            #Ov.timer.splits, Ov.ioWarned and " (not saved: no file access)" or ""))
+        Out(Ar, string.format("run timer: %s since its start, %d splits%s%s", Overlay.FormatTime(WallNow() - Ov.timer.start),
+            #Ov.timer.splits, Ov.timer.tutorial and " (started in the tutorial: the restart that leaves it keeps it)" or "",
+            Ov.ioWarned and " (not saved: no file access)" or ""))
     elseif Ov.pending then
         Out(Ar, "run timer: read from state/timer.lua; shown once a cycle's start says it is this cycle's")
     else

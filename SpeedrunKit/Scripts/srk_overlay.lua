@@ -145,7 +145,8 @@ end
 -- The run timer -------------------------------------------------------------------------------
 -- { start = wall time of the cycle's start, splits = { { biome, at = seconds after start } },
 --   biome = the last of the six biomes entered, cycle = the cycle time at the last save, saved = the
---   wall time of that save }. Wall times are in seconds; main.lua saves it to state/timer.lua.
+--   wall time of that save, tutorial = true while it was started in the tutorial and not yet past it }.
+--   Wall times are in seconds; main.lua saves it to state/timer.lua.
 
 local function ValidTimer(T)
     if type(T) ~= "table" or not Finite(T.start) or type(T.splits) ~= "table" then return false end
@@ -155,6 +156,7 @@ local function ValidTimer(T)
     if T.biome ~= nil and type(T.biome) ~= "string" then return false end
     if T.cycle ~= nil and (not Finite(T.cycle) or T.cycle < 0) then return false end
     if T.saved ~= nil and not Finite(T.saved) then return false end
+    if T.tutorial ~= nil and type(T.tutorial) ~= "boolean" then return false end
     return true
 end
 
@@ -169,6 +171,7 @@ function Overlay.SaveTimer(Timer)
     if Finite(Timer.cycle) and Finite(Timer.saved) then
         Fields[#Fields + 1] = string.format("cycle = %.17g, saved = %.17g", Timer.cycle, Timer.saved)
     end
+    if Timer.tutorial == true then Fields[#Fields + 1] = "tutorial = true" end
     Fields[#Fields + 1] = "splits = { " .. table.concat(Parts, ", ") .. " }"
     return "-- SpeedrunKit's run timer: written at a fresh cycle and at each split.\nreturn { "
         .. table.concat(Fields, ", ") .. " }\n"
@@ -199,13 +202,21 @@ function Overlay.TimerMatches(Timer, CycleTime, Now)
 end
 
 -- A cycle starting. A fresh one (the cycle time under 1 s, RE-104) starts a new timer, at the wall time
--- its clock started. Any other start (a resume, a continued cycle) keeps Timer if it can be this cycle's,
--- else there is none: "-" rather than a wrong time. Returns the timer and whether it is new.
-function Overlay.CycleStarted(Timer, CycleTime, Now, Biome)
+-- its clock started; Stage (Seeds.Stage) "the tutorial" marks it. The one exception: the restart that
+-- leaves the tutorial keeps a timer started in it, so a run from a new save is timed from its start
+-- (the user, 23 Dec 2026). Any other start (a resume, a continued cycle) keeps Timer if it can be this
+-- cycle's, else there is none: "-" rather than a wrong time. Returns the timer and whether a fresh
+-- cycle started (the timer is then saved).
+function Overlay.CycleStarted(Timer, CycleTime, Now, Biome, Stage)
     if not Finite(CycleTime) or not Finite(Now) then return nil, false end
     if CycleTime < 1 then
+        if Stage == "after the tutorial" and ValidTimer(Timer) and Timer.tutorial == true then
+            Timer.tutorial = nil
+            Timer.cycle, Timer.saved = CycleTime, Now
+            return Timer, true
+        end
         return { start = Now - math.max(CycleTime, 0), splits = {}, biome = type(Biome) == "string" and Biome or nil,
-            cycle = CycleTime, saved = Now }, true
+            cycle = CycleTime, saved = Now, tutorial = Stage == "the tutorial" or nil }, true
     end
     if Overlay.TimerMatches(Timer, CycleTime, Now) then return Timer, false end
     return nil, false

@@ -177,6 +177,17 @@ function Seeds.StateName(Generator, Folder)
     return Names and Names[Folder] or nil
 end
 
+-- Overgrown Ruins' story flags in the layout table's order (the self-test checks they match), so the
+-- run timer can tell the tutorial without loading the table.
+Seeds.FOREST_ORDER = { "FirstPlay", "BladeIntro", "ActComplete02", "ChaserIntro", "FirstTimeSecondPlay", "AltFireIntroduced",
+    "SeenMaterializer", "MistIntroduced", "ParasiteIntro", "MistGatePassed", "CitadelGateVO", "HouseKeyFound" }
+
+-- "the tutorial" or "after the tutorial" from the profile's story flags ({ [name] = true }), else nil.
+function Seeds.Stage(Flags)
+    if type(Flags) ~= "table" then return nil end
+    return Seeds.StateName("AlienForest", Seeds.Folder(Seeds.FOREST_ORDER, Flags))
+end
+
 function Seeds.Pick(Norm, Layouts, Generator, Folder)
     if Norm == nil then return nil, "off" end
     local F = Folders(Layouts, Generator)
