@@ -46,6 +46,12 @@ local FORCED_SEED = "HMQ.LevelGenCacheForcedSeed"
 local FALLBACK = "HMQ.LevelGenFlagFallback"
 local WATCH_MS, WATCH_TRIES = 500, 120 -- the check after a layout load: every 0.5 s, for up to 60 s
 
+-- The overlay (DESIGN-0.3.0.md, RE-101 to RE-104).
+local BIOME_STATE_CHANGED = "/Script/Returnal.TouristHUD:BiomeStateChanged"
+local GAMEPLAY_STARTED = "/Script/Returnal.TouristHUD:GameplayStarted"
+local DEATH_RECORDED = "/Script/Returnal.TouristPlayerState:MulticastRecordLastCharacterDeath"
+local MATH_CDO = "/Script/Engine.Default__KismetMathLibrary"
+
 -- The members of the game's Blueprint structs, with their number and GUID (RE-073).
 local ROW_FIELDS = {
     AltFire = "AltFire_54_E5FC4CA44A9A1C1F2479A3993B2BCB2D",
@@ -126,6 +132,7 @@ end
 
 local Core = Load("srk_core")
 local Seeds = Load("srk_seeds")
+local Overlay = Load("srk_overlay")
 
 local RulesPath = nil
 local SetName = nil
@@ -469,6 +476,7 @@ end
 local function LeaveAlone(Counter, Text)
     Rolls[Counter] = Rolls[Counter] + 1
     Rolls.last = Text
+    Rolls.reason = Text:match(": (.*)$") or Text -- the overlay's tag for this roll
     ResetSwitches(Text)
 end
 
@@ -677,6 +685,7 @@ local function OnGenerator(Object)
     local Why = Biome == nil and ("not a generator of biomes 1 to 6: " .. ClassName) or LeaveLayoutsAlone(Object, nil)
     if Why then
         CloseLayoutWatch("left to the game")
+        Layout.decision = { generator = Biome and Biome.generator, source = "left to the game" }
         Layout.counts.left = Layout.counts.left + 1
         Out(nil, "layouts: left to the game: " .. Why)
         return
@@ -720,6 +729,9 @@ local function OnGenerator(Object)
     end
     Layout.watch = Layout.watch + 1
     Layout.inFlight = { biome = Biome, folder = Folder, seed = Seed, source = Source, before = Before }
+    -- What the overlay names this load's source as (line 4).
+    Layout.decision = { generator = Biome.generator, seed = Seed,
+        source = Seed and (Source == "set" and "forced" or "default") or "random" }
     WatchLayoutLoad(Layout.watch, 1)
 end
 
@@ -745,6 +757,111 @@ local function LayoutLines(Ar, World)
     Out(Ar, string.format("layout loads since start-up: %d forced, %d default, %d random, %d not the forced seed, %d left to the game, %d problems; last: %s",
         C.forced, C.default, C.random, C.different, C.left, C.problems, Layout.last))
     for _, W in ipairs(Layout.warnings or {}) do Out(Ar, "seeds warning: " .. W) end
+end
+
+-- Overlay records: every load, roll, death and fresh cycle, and the run timer -----------------
+-- Light hooks that only store a line or a number, whatever the rules set (DESIGN-0.3.0.md).
+
+local Ov = {
+    lastLoad = nil, loadTime = nil, lastRoll = nil, deathsSession = 0, cycles = 0, loads = 0,
+    timer = nil, enteredAt = {}, ioWarned = false,
+}
+
+-- Wall time in seconds, to the millisecond (KismetMathLibrary), or in whole seconds (os.time).
+local function WallNow()
+    local Value = nil
+    pcall(function()
+        local M = StaticFindObject(MATH_CDO)
+        if Valid(M) then
+            local D = M:UtcNow()
+            local Unix, Ms = tonumber(M:ToUnixTimestamp(D)), tonumber(M:GetMillisecond(D))
+            if Unix and Ms then Value = Unix + Ms / 1000 end
+        end
+    end)
+    return Value or os.time()
+end
+
+local function TimerPath()
+    local Folder, Sep = ModFolder()
+    if not Folder then return nil end
+    return Folder .. Sep .. "state" .. Sep .. "timer.lua"
+end
+
+-- state/timer.lua, the only file SpeedrunKit writes: at a fresh cycle and at each split.
+local function SaveTimerFile()
+    if not Ov.timer then return end
+    local Path = TimerPath()
+    local F = nil
+    if Path and type(io) == "table" and io.open then F = io.open(Path, "w") end
+    if not F then
+        if not Ov.ioWarned then
+            Ov.ioWarned = true
+            Out(nil, "overlay: the run timer can't be saved to " .. tostring(Path) .. ", so it starts over after a relaunch")
+        end
+        return
+    end
+    F:write(Overlay.SaveTimer(Ov.timer))
+    F:close()
+end
+
+local function LoadTimerFile()
+    local Path = TimerPath()
+    if not Path or type(io) ~= "table" or not io.open then return nil end
+    local F = io.open(Path, "r")
+    if not F then return nil end
+    local Text = F:read("a")
+    F:close()
+    return Overlay.LoadTimer(Text)
+end
+
+-- Every biome entry: its time, and a split for one of the six, but not twice in a row for the
+-- same biome, since a resume enters it again.
+local function OverlayOnBiomeChanged(Id)
+    local Biome = tonumber(Id)
+    if not Biome or Biome == 0 then return end
+    Layout.decision = nil
+    Ov.enteredAt[Biome] = WallNow()
+    local B = Seeds.BiomeOfId(Biome)
+    if B and Ov.timer then
+        local Last = Ov.timer.splits[#Ov.timer.splits]
+        if not (Last and Last.biome == B.name) then
+            Ov.timer.splits[#Ov.timer.splits + 1] = { biome = B.name, at = WallNow() - Ov.timer.start }
+            SaveTimerFile()
+        end
+    end
+end
+
+-- A biome reaching Running (2): the layout it loaded, its source, and how long it took.
+local function OnBiomeStateChanged(Id, NewState)
+    if tonumber(NewState) ~= 2 then return end
+    local Biome = tonumber(Id)
+    local B = Seeds.BiomeOfId(Biome)
+    local Text = LayoutStatus()
+    local P = Seeds.ParseStatus(Text)
+    local Where = (P and not P.error) and (P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "") .. "/" .. tostring(P.seed))
+        or tostring(Text or "-")
+    local Source = "the game's own"
+    local D = Layout.decision
+    if D and B and D.generator == B.generator then
+        Source = D.source
+        if D.seed and P and not P.error and P.seed ~= D.seed then Source = "not the forced seed: a resumed cycle keeps its layout" end
+    end
+    Ov.lastLoad = (B and B.name or ("biome " .. tostring(Biome))) .. " " .. Where .. " (" .. Source .. ")"
+    local Entered = Biome and Ov.enteredAt[Biome]
+    Ov.loadTime = Entered and (WallNow() - Entered) or nil
+    Ov.loads = Ov.loads + 1
+end
+
+-- A cycle starting. The cycle time near 0 marks a fresh cycle (RE-104): the run timer starts over.
+-- Any other start (a resume, a continued cycle) keeps the timer, from the file after a relaunch.
+local function OnGameplayStarted()
+    local T = nil
+    pcall(function() T = tonumber(StaticFindObject(STATICS_CDO):GetGameplayTime(UEHelpers.GetPlayerController())) end)
+    if T and T < 1 then
+        Ov.cycles = Ov.cycles + 1
+        Ov.timer = { start = WallNow(), splits = {} }
+        SaveTimerFile()
+    end
 end
 
 -- Loads rules.lua (or uses Override) and prepares the plan. Nothing is written to the game here.
@@ -775,6 +892,7 @@ end
 -- Rolls -----------------------------------------------------------------------------------------
 
 local function BeforeRoll(Weapon)
+    Rolls.reason = nil
     if Pending then Restore("before the next roll") end
     local Row = NameOf(Weapon:GetClass()) or "?"
     local Name = Core.WeaponName(Row)
@@ -896,11 +1014,14 @@ local function DescribeWeapon(Weapon)
     return DescribeWeaponWith(Weapon, Fields)
 end
 
+-- Every roll is described for the overlay (line 8); only the ones the rules applied are logged.
 local function AfterRoll(Weapon)
-    if not Pending then return end
-    Restore("after the roll")
+    local Applied = Pending ~= nil
+    if Applied then Restore("after the roll") end
     local Ok, Line = pcall(DescribeWeapon, Weapon)
-    Out(nil, "rolled with set \"" .. tostring(SetName) .. "\": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
+    local Text = Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")
+    Ov.lastRoll = Text .. " (" .. (Applied and "rules" or (Rolls.reason or "the game's own")) .. ")"
+    if Applied then Out(nil, "rolled with set \"" .. tostring(SetName) .. "\": " .. Text) end
 end
 
 local HookDone = false
@@ -954,10 +1075,41 @@ local function RegisterLayoutHooks()
             OnBiomeChanged(Context:get(), Id)
         end)
         if not Okay then Out(nil, "on a biome change: " .. tostring(Problem)) end
+        local OkOverlay, ProblemOverlay = pcall(function()
+            local Id = nil
+            pcall(function() Id = NewBiome:get() end)
+            OverlayOnBiomeChanged(Id)
+        end)
+        if not OkOverlay then Out(nil, "overlay, on a biome change: " .. tostring(ProblemOverlay)) end
     end)
     LayoutHookDone = Ok
     Out(nil, "hook " .. BIOME_CHANGED .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
     return Ok
+end
+
+local OverlayHookDone = false
+
+-- The overlay's records: a biome's state, a cycle's start, a death. Tried like the roll hook.
+local function RegisterOverlayHooks()
+    if OverlayHookDone then return true end
+    local function Hook(Path, Handler)
+        local Ok, Err = pcall(RegisterHook, Path, function(Context, A, B)
+            local Okay, Problem = pcall(Handler, A, B)
+            if not Okay then Out(nil, "overlay, " .. Path .. ": " .. tostring(Problem)) end
+        end)
+        Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+        return Ok
+    end
+    local A = Hook(BIOME_STATE_CHANGED, function(Biome, NewState)
+        local Id, State = nil, nil
+        pcall(function() Id = Biome:get() end)
+        pcall(function() State = NewState:get() end)
+        OnBiomeStateChanged(Id, State)
+    end)
+    local B = Hook(GAMEPLAY_STARTED, function() OnGameplayStarted() end)
+    local C = Hook(DEATH_RECORDED, function() Ov.deathsSession = Ov.deathsSession + 1 end)
+    OverlayHookDone = A and B and C
+    return OverlayHookDone
 end
 
 -- Read-outs -------------------------------------------------------------------------------------
@@ -1175,6 +1327,7 @@ end)
 local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerController:ClientRestart", function(Context, NewPawn)
     if not HookDone then RegisterRollHook() end
     if not LayoutHookDone then RegisterLayoutHooks() end
+    if not OverlayHookDone then RegisterOverlayHooks() end
 end)
 if not OkRestart then Out(nil, "hook ClientRestart failed: " .. tostring(ErrRestart)) end
 
@@ -1189,11 +1342,15 @@ local OkNotify, ErrNotify = pcall(NotifyOnNewObject, GENERATOR_CLASS, function(O
 end)
 Out(nil, "NotifyOnNewObject " .. GENERATOR_CLASS .. ": " .. tostring(OkNotify) .. (OkNotify and "" or (" " .. tostring(ErrNotify))))
 
+-- The run timer as it was saved: after a relaunch it keeps counting (the user, 23 Dec).
+Ov.timer = LoadTimerFile()
+
 SetName = StartSet()
 Out(nil, "SpeedrunKit " .. Core.VERSION .. " loaded, rules set \"" .. SetName .. "\"")
 ExecuteInGameThread(function()
     RegisterRollHook()
     RegisterLayoutHooks()
+    RegisterOverlayHooks()
     local Ok, Err = pcall(Prepare, "start-up", nil, nil)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
 end)
