@@ -273,13 +273,13 @@ return function(Core, Print, Sets)
         end
         -- Each weapon's tier-1 pick in glitched and glitchless, as positions in its tier-1 pool.
         local T1 = {
-            BP_Player_Pistol_WithTraits_C = "1,0,0",          -- Homing Missile
+            BP_Player_Pistol_WithTraits_C = "0,1,0",          -- Snubnose Barrel
             BP_Player_BionicShotgun_WithTraits_C = "0,1,0",   -- Slug Shot
             BP_Player_GooGun_WithTraits_C = "0,1,0",          -- Trailing Rot
             BP_Player_KineticRifle_WithTraits_C = "0,1,0",    -- Critical Hit
             BP_Player_PinPointer_WithTraits_C = "0,0,1",      -- Waves
             BP_Player_ShellCaster_WithTraits_C = "0,1,0",     -- Secondary Explosion
-            BP_Player_PylonLauncher_WithTraits_C = "0,0,1",   -- Pylon Web
+            BP_Player_PylonLauncher_WithTraits_C = "1,0,0",   -- Silphium Extractor
             BP_Player_RocketLauncher_WithTraits_C = "0,0,1",  -- Critical Rockets
             BP_Player_DiscLauncher_WithTraits_C = "0,1,0",    -- Shattering Discs
             BP_Player_CrystalGun_WithTraits_C = "1,0,0",      -- Fourth Shard

@@ -11,10 +11,10 @@ return {
     -- Blast Shell is then the only alt-fire; each biome's first visit adds its own for good (RE-077).
     disabled_altfires = { "Shockstream", "Trackerswarm", "Horizontal Barrage", "Shieldbreaker", "Killsight" },
 
-    -- Tier 1 of every weapon is its best trait (the user, 23 Dec 2026), so it never rolls by chance.
+    -- Tier 1 of every weapon is its best trait (the user's picks, 23 Dec 2026), so it never rolls by chance.
     weapons = {
         ["Modified Sidearm SD-M8"] = {
-            tier1 = "Homing Missile",           -- not: Snubnose Barrel, Ricochet
+            tier1 = "Snubnose Barrel",          -- not: Homing Missile, Ricochet
         },
         ["Spitmaw Blaster"] = {
             tier1 = "Slug Shot",                -- not: Narrow Maw, Wide Maw
@@ -33,7 +33,7 @@ return {
             tier1 = "Secondary Explosion",      -- not: Streamlined Chamber, Bouncy Projectiles
         },
         ["Electropylon Driver"] = {
-            tier1 = "Pylon Web",                -- not: Silphium Extractor, Obolite Extractor
+            tier1 = "Silphium Extractor",       -- not: Obolite Extractor, Pylon Web
         },
         ["Thermogenic Launcher"] = {
             tier1 = "Critical Rockets",         -- not: Obolite Magnet, Easy to Use

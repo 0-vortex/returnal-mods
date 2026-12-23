@@ -22,7 +22,7 @@ Every claim has a status:
 | R7 | The baseline rules (23 Dec) | Every weapon has at most 4 possible traits (one per tier), so nothing rolls unpredictably. *Replaced by R10.* |
 | R8 | Locks and trait levels in the baseline (23 Dec) | Fixed (no locked traits, one level), but configurable; the level is configurable. *Replaced by R10; still a setting.* |
 | R9 | Alt-fires (23 Dec) | Configurable: one per weapon or a pool, with some alt-fires disabled everywhere. |
-| R11 | Tier 1 in glitched and glitchless (23 Dec) | Every weapon's tier 1 is limited to its best trait. The picks are this session's proposal of 23 Dec, which the user has not corrected. |
+| R11 | Tier 1 in glitched and glitchless (23 Dec) | Every weapon's tier 1 is limited to its best trait.<br>- **Modified Sidearm SD-M8:** Snubnose Barrel.<br>- **Spitmaw Blaster:** Slug Shot.<br>- **Rotgland Lobber:** Trailing Rot.<br>- **Tachyomatic Carbine:** Critical Hit.<br>- **Hollowseeker:** Waves.<br>- **Pyroshell Caster:** Secondary Explosion.<br>- **Electropylon Driver:** Silphium Extractor.<br>- **Thermogenic Launcher:** Critical Rockets.<br>- **Coilspine Shredder:** Shattering Discs.<br>- **Dreadbound:** Fourth Shard.<br><br>The user corrected the session's proposal for the Sidearm and the Electropylon Driver, and kept the rest. |
 | R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled, and no locked traits (`disable_locked_traits = true`), so the Spitmaw pick appears on a fresh save too. |
 
 What follows from the answers:
