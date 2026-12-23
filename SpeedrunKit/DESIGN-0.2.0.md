@@ -145,11 +145,11 @@ The facts behind every decision below are in [RESEARCH.md](RESEARCH.md), "Predic
 
 The module split, the log wording, the exact delay loop, the table's encoding if a faster-loading form exists, and how loosely biome names match (follow 0.1.0).
 
-## To settle in the first test
+## Settled in the first tests (23 Dec)
 
-- That `NotifyOnNewObject` on `LevelGenBaseActor` fires for the Blueprint generators. The UE4SS docs say "Inheritance is taken into account" (`read in code`, the docs).
-- Whether `HMQ.LevelGenFlagFallback` can be set from the console in this build. The read-back exists: the game's own `WBP_BootMenu` calls `GetConsoleVariableIntValue` (`read in code`). If the fallback can't be set to 0, no seed is forced.
-- Whether a flag can change between the generator's construction and `KickoffGeneration`. The doors that work (`BP_BiomeEnterTrigger`) write no flags (layout-newgame §D). With the fallback off, a wrong guess only fails that load (RE-083), and the after-load check reports it.
+- `NotifyOnNewObject` on `LevelGenBaseActor` fires for the Blueprint generators: every forced load went through it (`confirmed in game`).
+- `HMQ.LevelGenFlagFallback` can be set from the console: every forced load passed the read-back (`confirmed in game`).
+- The story state SpeedrunKit works out at the generator's construction matched the game's in every load of the tests, through a biome switch and six deaths (`confirmed in game`). With the fallback off, a wrong guess would only fail that load (RE-083), and the log line would warn.
 
 ## Review
 

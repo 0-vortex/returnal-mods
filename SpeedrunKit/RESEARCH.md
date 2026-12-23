@@ -311,6 +311,26 @@ All `read in code` (RE-001 to RE-006, RE-045 to RE-048) unless marked.
 - `srk_status` shows which seed each biome will get in the current story state.
 - Untested from a mod: the hook, setting both variables with `ExecuteConsoleCommand`, and whether the rebuilt folder matches the game's. The first test runs on a copy of a profile, since a miss would change it (RE-083).
 
+### Tested in game: SpeedrunKit 0.2.0 (the user's runs, 23 Dec 2026)
+
+Both runs used `Saved_SRKTest`, the fresh baseline profile, and the `glitchless` set, with Steam offline. In the second run the profile also had the user's QGMLWY keys. Read in `UE4SS.log`, LayoutCheck's `biome_cache`, the suspend file and the profile.
+
+| What | Result | Status |
+|---|---|---|
+| Start-up | `NotifyOnNewObject` and the `OnBiomeChanged` hook registered; the seeds read with 0 warnings; the title's `DummyAngenLevelGenActor` was left to the game | `confirmed in game` |
+| `srk_selftest` | 184 passed, 0 failed, including 0.1.0's checks of the shipped sets, which ran for the first time | `confirmed in game` (run 1; the checks added after it are not run yet) |
+| A fresh save's first visit | Overgrown Ruins loaded the forced `1011824799`: the suspended cycle's `LayoutPath` is `…/AlienForest_C/000000000000/x2x/2055692206-50.biolayout` with `LayoutSeed` 1011824799 | `confirmed in game` (run 2) |
+| A biome switch (`biome_enter BC_CrimsonDesert`, the doors' own call) | `layout Crimson Wastes: 000/xx0/2513707001 (forced)`, and `biome_cache` agreed | `confirmed in game` |
+| The cycles after deaths | Overgrown Ruins `100100000000/x0x/3447476755 (default)` after the first death, then `100110011000/x23/398916269 (default)` four times; `biome_cache` agreed each time | `confirmed in game` |
+| The folder rebuild | The story state SpeedrunKit worked out matched the game's in every load: no "expected the story state" warning | `confirmed in game` |
+| The fallback off from the console | Every forced load passed the read-back, which needs `HMQ.LevelGenFlagFallback` to read 0 | `confirmed in game` |
+| The profile | Run 1: 26 flags added by play and 0 removed, also after a force quit. Run 2: unchanged | `confirmed in game` |
+| `Engine.ini` | No `HMQ.` line after the game closed: the console variables are not saved | `confirmed in game` |
+| A resumed cycle | It resumed without a hang. It was logged `(forced)`, since its saved layout is the one SpeedrunKit picks for that story state | `confirmed in game` (the "different from the forced seed" case is not seen yet) |
+| A mid-load status | Run 1's first load logged "could not be read: Loading Generator" and stopped watching too early. Fixed in 688b699; run 2 logged the finished layout | found and fixed in game |
+
+Not tested yet: `srk_use` switching layouts off and on, the "same layout as the last load" note, and the shipped seeds of Derelict Citadel, Echoing Ruins, Fractured Wastes and Abyssal Scar. Other seeds of those biomes' first-visit folders loaded in the research runs (F3). The daily-challenge and Tower checks remain a code reading.
+
 ### Questions to the reverse-engineering session (asked and answered 23 Dec)
 
 1. **The hook:** a handler of `OnBiomeChanged`, such as `/Script/Returnal.TouristGameState:OnBiomeChanged`. It is reached through `ProcessEvent` on every way into a biome, with the biome as its one parameter, before the generator spawns. Expect a call with `NoBiome` first when a biome is left. `EnterBiome_Async` fires only when a Blueprint calls it (doors, the boot menu), and `SetCurrentBiome` is called natively, so neither covers restarts and resumes. The last moment is the generator's construction (`NotifyOnNewObject` on `/Script/Returnal.LevelGenBaseActor`). (RE-079)

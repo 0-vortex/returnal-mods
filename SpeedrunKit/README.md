@@ -2,7 +2,9 @@
 
 Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.2.0 does two things. A rules set decides which weapon traits and alt-fires can roll, and it can fix the layouts of biomes 1 to 6. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
 
-**Status of 0.2.0's fixed layouts: built 23 Dec 2026, not tested in game yet.** Play your first runs with them on a copy of your profile.
+**Status of 0.2.0's fixed layouts: tested in game on 23 Dec 2026.**
+- **Seen working:** a fresh save's first Overgrown Ruins got the forced seed, and so did Crimson Wastes after a biome switch. The cycles after six deaths got their story states' defaults, a suspended cycle resumed, and no story flag was lost.
+- **Not seen yet:** `srk_use` turning layouts off and on, and the shipped seeds of Derelict Citadel, Echoing Ruins, Fractured Wastes and Abyssal Scar.
 
 **Status of the weapon rules: built 23 Dec 2026, partly tested in game on 23 Dec.**
 - **Seen working:**
