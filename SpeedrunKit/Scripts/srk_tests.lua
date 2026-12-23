@@ -559,7 +559,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
         end
         -- The layouts: glitched and glitchless fix the six first visits, default and the template nothing.
         if Seeds and Layouts then
-            local SHIPPED = { AlienForest = 1011824799, CrimsonDesert_TE = 2513707001, Citadel = 1890367152,
+            local SHIPPED = { CrimsonDesert_TE = 2513707001, Citadel = 1890367152,
                 Swamp = 11503626, IceComplex = 1108192972, UnderwaterRuins = 116114111 }
             for _, Name in ipairs({ "glitched", "glitchless" }) do
                 local Set = Sets[Name]
@@ -569,8 +569,13 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
                     for _, B in ipairs(Seeds.BIOMES) do
                         local First = string.rep("0", #Layouts.generators[B.generator].order)
                         local S, Src = Seeds.Pick(N, Layouts, B.generator, First)
-                        Check(Name .. ": first visit of " .. B.name, S == SHIPPED[B.generator] and Src == "set",
-                            tostring(S) .. " " .. tostring(Src))
+                        if B.generator == "AlienForest" then
+                            -- The tutorial: left to the table's default, since every run restarts at the first brute.
+                            Check(Name .. ": the tutorial gets the table's default", Src == "default", tostring(S) .. " " .. tostring(Src))
+                        else
+                            Check(Name .. ": first visit of " .. B.name, S == SHIPPED[B.generator] and Src == "set",
+                                tostring(S) .. " " .. tostring(Src))
+                        end
                     end
                     -- The run's first map: Overgrown Ruins after the tutorial, left by a restart at the first brute.
                     local After, AfterSrc = Seeds.Pick(N, Layouts, "AlienForest", "100100000000")
