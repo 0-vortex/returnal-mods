@@ -44,7 +44,7 @@ Steam version, 21 Dec 2026, from the write-up named above. Some of the Nightmare
 
 ## Install
 
-Only to repeat those tests. Set up UE4SS as in the [repo README](../README.md#set-up-ue4ss-for-returnal) and back up your save folder. Then:
+Only to repeat those tests. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal) and back up your save folder. Then:
 
 1. Copy the `BiomeSwitchMod` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 2. Switch off LayoutCheck and TheiaFight if they are installed, by renaming their `enabled.txt` to `enabled.txt.off`. LayoutCheck registers the same `biome_cache`, `biome_info` and `biome_enter`, and TheiaFight also reloads the arena on death.

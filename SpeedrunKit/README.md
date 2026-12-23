@@ -48,11 +48,11 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 ## What you need
 
 - Returnal on PC (written for the Steam version).
-- UE4SS 4.0.0, set up for Returnal as in the [repo README](../README.md#set-up-ue4ss-for-returnal). Its bundled ConsoleEnablerMod gives you the console for the commands below.
+- UE4SS 4.0.0, set up for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal). Its bundled ConsoleEnablerMod gives you the console for the commands below.
 
 ## Install
 
-1. Back up your save folder ([where it is](../README.md#save-folders)).
+1. Back up your save folder ([where it is](https://github.com/0-vortex/returnal-mods#save-folders)).
 2. Copy the `SpeedrunKit` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, the folder that holds `mods.txt`. The `enabled.txt` file inside makes UE4SS start it with the game.
 3. Put Steam in offline mode, as for every mod here.
 4. Pick the set in `Mods/SpeedrunKit/settings.lua` (`rules = "glitched"`, for example), or use `srk_use` in game.

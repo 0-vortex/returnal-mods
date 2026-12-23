@@ -20,7 +20,7 @@ They use terms the released game doesn't, such as Iridic Keys and Salvage.
 ## What you need
 
 - Returnal on PC (tested with the Steam version).
-- UE4SS 4.0.0, set up for Returnal as in the [repo README](../README.md#set-up-ue4ss-for-returnal); its default settings don't work with Returnal. Its bundled ConsoleEnablerMod gives you the console, which you only need for the `theia` command.
+- UE4SS 4.0.0, set up for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal); its default settings don't work with Returnal. Its bundled ConsoleEnablerMod gives you the console, which you only need for the `theia` command.
 
 ## Install
 

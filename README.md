@@ -7,19 +7,18 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [TheiaFight](TheiaFight/) | The cut boss fight against Theia | F7, or `theia` in the console |
 | [CutRooms](CutRooms/) | 13 cut and test maps you can play in, and a free camera | F8 / Shift+F8 next or previous map, F9 back to base, F5 free camera |
 | [LayoutCheck](LayoutCheck/) | Shows the current biome and the layout and seed the game loaded, to check and reproduce a run | `biome_cache`, `biome_info`, `biome_enter` in the console |
+| [SpeedrunKit](SpeedrunKit/) | Speedrun tools: rules sets for which weapon traits and alt-fires can roll, with sets for the glitched and glitchless categories | `srk_status`, `srk_use`, `srk_spawn` and more in the console |
 
 [BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
 
 ## Set up UE4SS for Returnal
 
-UE4SS's default settings don't work with Returnal: it hangs while starting up, then crashes. This setup works (Steam version, tested 20 to 22 Dec 2026):
+UE4SS's default settings don't work with Returnal: it hangs while starting up, then crashes. Do this once (tested with the Steam version, 20 to 23 Dec 2026):
 
-1. Download UE4SS **v4.0.0**, the basic zip, from [its release page](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). Unzip it into `Returnal/Binaries/Win64/`, so `dwmapi.dll` and a `ue4ss` folder sit next to `Returnal-Win64-Shipping.exe`, not next to the top-level `Returnal.exe`.
-2. Copy UE4SS's [Returnal config](https://github.com/UE4SS-RE/RE-UE4SS/tree/v4.0.0/assets/CustomGameConfigs/Returnal), `UE4SS-settings.ini` and the `UE4SS_Signatures` folder, into `Win64/ue4ss/`, replacing the default settings file.
-3. Copy [`ue4ss-setup/UE4SS_Signatures/GameEngineTick.lua`](ue4ss-setup/UE4SS_Signatures/GameEngineTick.lua) from this repo into `Win64/ue4ss/UE4SS_Signatures/`. Without it UE4SS loops at start-up on "UGameEngine::Tick is a requirement".
-4. In `Win64/ue4ss/UE4SS-settings.ini`, set `HookLoadMap = 0`, `HookInitGameState = 0` and `HookAActorTick = 0`. These three hooks land on the wrong functions in Returnal's engine and crash the game.
-5. **Steam Deck, Linux and Mac (CrossOver) only:** add `WINEDLLOVERRIDES="dwmapi=n,b" %command%` to Returnal's launch options in Steam. Windows loads the `dwmapi.dll` next to the game by itself.
-6. Put Steam in offline mode and launch. The mods use the game's cheat functions, and the Tower of Sisyphus feeds online leaderboards. UE4SS needs about 2 minutes after start-up before mods work; `Win64/ue4ss/UE4SS.log` shows its progress.
+1. Download UE4SS **v4.0.0**, the file `UE4SS_v4.0.0.zip` (not the `zDEV` one), from [its release page](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). Unzip it into `Returnal/Binaries/Win64/`, so `dwmapi.dll` and a `ue4ss` folder sit next to `Returnal-Win64-Shipping.exe`. That's the inner `Win64` folder, not the one with the top-level `Returnal.exe`.
+2. Copy everything in this repo's [`ue4ss-setup`](ue4ss-setup/) folder into `Win64/ue4ss/`, and replace the files when asked. That's the whole Returnal configuration: UE4SS's own Returnal settings with the three hooks that crash the game turned off, plus the engine signature UE4SS's config is missing. Nothing else needs editing. [`ue4ss-setup/README.md`](ue4ss-setup/README.md) says what each file is.
+3. **Steam Deck, Linux and Mac (CrossOver) only:** add `WINEDLLOVERRIDES="dwmapi=n,b" %command%` to Returnal's launch options in Steam. Windows loads the `dwmapi.dll` next to the game by itself.
+4. Put Steam in offline mode and launch. Some mods use the game's cheat functions, and the daily challenge and the Tower of Sisyphus feed online leaderboards. UE4SS needs about 2 minutes after start-up before mods work; `Win64/ue4ss/UE4SS.log` shows its progress.
 
 To remove UE4SS, delete `Win64/dwmapi.dll` and `Win64/ue4ss/`.
 

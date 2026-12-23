@@ -12,7 +12,7 @@ Type these in the UE4SS console. The output goes to the console and to `ue4ss/UE
 
 ## Install
 
-Set up UE4SS as in the [repo README](../README.md#set-up-ue4ss-for-returnal), then copy the `LayoutCheck` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`. It adds no keys or hooks and writes no files. Don't run it together with the older BiomeSwitchMod, which registers the same commands.
+Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal), then copy the `LayoutCheck` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`. It adds no keys or hooks and writes no files. Don't run it together with the older BiomeSwitchMod, which registers the same commands.
 
 ## Reproducing a layout
 

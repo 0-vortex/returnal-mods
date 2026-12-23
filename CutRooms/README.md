@@ -30,7 +30,7 @@ Left out:
 
 ## Use
 
-- Set up UE4SS 4.0.0 for Returnal as in the [repo README](../README.md#set-up-ue4ss-for-returnal), then copy the `CutRooms` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`. To uninstall, delete the folder.
+- Set up UE4SS 4.0.0 for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal), then copy the `CutRooms` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`. To uninstall, delete the folder.
 - During a run:
   - **F8** opens the next map and **Shift+F8** the previous one.
   - **F9** takes you back to base from one of these maps.
