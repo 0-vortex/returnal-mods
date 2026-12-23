@@ -83,6 +83,15 @@ return function(Core, Print, Sets)
         Check("disabled alt-fire: no warnings", #Warnings == 0, Warnings[1])
     end
 
+    -- A weapon's own alt-fire rule wins over disabled_altfires; other weapons keep the global list.
+    do
+        local Plan, Warnings = Resolve({ disabled_altfires = { "Horizontal Barrage" },
+            weapons = { BionicShotgun = { altfire = "Horizontal Barrage" } } })
+        Check("own alt-fire wins over disabled_altfires", Fmt(Plan[SHOTGUN].AltFire) == "0,0,0,0,0,0,0,0,0,1,0", Fmt(Plan[SHOTGUN].AltFire))
+        Check("others keep disabled_altfires", Fmt(Plan[PISTOL].AltFire) == "1,1,1,1,1,1,1,1,1,0,1", Fmt(Plan[PISTOL].AltFire))
+        Check("own alt-fire: no warnings", #Warnings == 0, Warnings[1])
+    end
+
     -- Alt-fires by full and by short name; names ignore case and spaces.
     do
         local Plan, Warnings = Resolve({ weapons = {
@@ -293,7 +302,9 @@ return function(Core, Print, Sets)
                 Check(Name .. ": Spitmaw Blaster tier 2", Fmt(Plan[SHOTGUN].Tier2) == Tier2, Fmt(Plan[SHOTGUN].Tier2))
                 local Others = 0
                 for _, W in ipairs(Core.WEAPONS) do
-                    Check(Name .. ": alt-fires of " .. W.short, Fmt(Plan[W.row].AltFire) == ALT, Fmt(Plan[W.row].AltFire))
+                    -- The Spitmaw Blaster's own rule: Horizontal Barrage, even though the others may not roll it.
+                    local WantAlt = W.row == SHOTGUN and "0,0,0,0,0,0,0,0,0,1,0" or ALT
+                    Check(Name .. ": alt-fires of " .. W.short, Fmt(Plan[W.row].AltFire) == WantAlt, Fmt(Plan[W.row].AltFire))
                     Check(Name .. ": tier 1 of " .. W.short, Fmt(Plan[W.row].Tier1) == T1[W.row], Fmt(Plan[W.row].Tier1))
                     for _, Pool in ipairs({ "Tier2", "Tier3", "Tier4" }) do
                         if not (W.row == SHOTGUN and Pool == "Tier2") then

@@ -539,12 +539,13 @@ function Core.Resolve(Rules, Pools)
                         NeverMatched[N] = true
                     end
                 end
+                -- disabled_altfires, unless the weapon names its own alt-fires: the weapon's rule wins.
                 if Pool == "AltFire" then
                     for _, N in ipairs(Disabled) do
                         local i = IndexOf(Entries, N, Row)
                         if i then
-                            Chances[i] = 0
                             DisabledMatched[N] = true
+                            if Spec == nil then Chances[i] = 0 end
                         end
                     end
                 end

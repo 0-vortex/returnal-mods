@@ -35,8 +35,8 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible. This is the set used from start-up. |
-| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll. No trait comes locked. |
-| `glitchless` | The same tier-1 picks. The Spitmaw Blaster's tier 2 is always Explosive Spit. The same five alt-fires never roll. No trait comes locked. |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Horizontal Barrage. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. No trait comes locked. |
+| `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
 In `glitched` and `glitchless`, everything else rolls as in the shipped game, with one exception: "no locked traits" (`disable_locked_traits = true`). It applies to every weapon:
@@ -86,6 +86,7 @@ trait_level = 1,                          -- every trait and alt-fire at this le
 - **Names:**
   - Weapons and traits go by their in-game names, without regard to case or spaces. The game's internal names work too.
   - A trait's name is the one it has on that weapon: the same trait can be called something else on another weapon.
+- **Which rule wins:** a weapon's own `altfire` rule wins over `disabled_altfires`. That is how the Spitmaw Blaster gets Horizontal Barrage in `glitched` and `glitchless` while the other weapons never roll it.
 - **Mistakes:**
   - Names that are not in the pool are ignored, and `srk_status` shows a warning.
   - If none of a pool's names match, that pool keeps the game's chances.

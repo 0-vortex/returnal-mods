@@ -19,6 +19,10 @@ return {
         ["Spitmaw Blaster"] = {
             tier1 = "Slug Shot",                -- not: Narrow Maw, Wide Maw
             tier2 = "Rapid Spitter",            -- not: Explosive Spit
+            -- The speedrunner's first shotgun (23 Dec 2026). Every Spitmaw Blaster gets it: a weapon
+            -- rolls when its pickup appears, so "the first one" can't be told apart. This weapon's own
+            -- rule wins over disabled_altfires above.
+            altfire = "Horizontal Barrage",
         },
         ["Rotgland Lobber"] = {
             tier1 = "Trailing Rot",             -- not: Bouncing Rot, Durable Rot

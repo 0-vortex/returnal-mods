@@ -37,6 +37,7 @@ return {
     -- Horizontal Barrage; and, once their biome has been entered, Shieldbreaker and Voidbeam (Crimson
     -- Wastes), Killsight and Vertical Barrage (Derelict Citadel), Tendrilpod (Echoing Ruins),
     -- Doombringer (Abyssal Scar), Proximity Mine (Fractured Wastes).
+    -- A weapon's own altfire rule (below) wins over this list.
     -- disabled_altfires = { "Proximity Mine" },
 
     weapons = {
