@@ -68,10 +68,13 @@ function Seeds.BiomeOfId(Id)
     return nil
 end
 
--- The story-state folder: one digit per flag of Order, 1 when Flags has it (RE-081).
+-- The story-state folder: one digit per flag of Order, 1 when Flags has it (RE-081). Names are
+-- compared without regard to case, as the game compares them.
 function Seeds.Folder(Order, Flags)
+    local Lower = {}
+    for Name in pairs(Flags) do Lower[string.lower(tostring(Name))] = true end
     local Digits = {}
-    for i, Name in ipairs(Order) do Digits[i] = Flags[Name] and "1" or "0" end
+    for i, Name in ipairs(Order) do Digits[i] = Lower[string.lower(Name)] and "1" or "0" end
     return table.concat(Digits)
 end
 
@@ -187,6 +190,43 @@ function Seeds.ParseStatus(Text)
     local Seed = math.tointeger(tonumber(Parts[#Parts]))
     if not Generator or not Seed then return nil end
     return { generator = Generator, folder = Parts[2], variant = #Parts == 4 and Parts[3] or "", seed = Seed }
+end
+
+-- The outcome of a layout load the mod decided. F is { biome, folder, seed, source } from the
+-- generator's construction, Before the layout cache's status then, Status the status now, and Now
+-- the biome manager now: { biome = EBiome, state = EBiomeState }.
+-- nil while the load is under way; else { line = the log line, count = "forced" | "default" |
+-- "random" | "different" | "problems" }. A load is over when the status changed, or when its biome
+-- is Running (2, RE-079): a load of the same layout as the last one leaves the status as it was.
+function Seeds.Outcome(F, Status, Before, Now)
+    local Changed = Status ~= nil and Status ~= Before
+    local Running = type(Now) == "table" and Now.biome == F.biome.ebiome and Now.state == 2
+    if not Changed and not Running then return nil end
+    local P = Seeds.ParseStatus(Status)
+    if P and P.error then
+        return { count = "problems", line = string.format(
+            "layout %s: THE LOAD FAILED (%s). The loading screen will not finish: quit the game. %s",
+            F.biome.name, P.error, F.seed and "Your profile is unchanged, since the fallback was off." or "This load was the game's own.") }
+    end
+    if not P then
+        return { count = "problems", line = string.format("layout %s: the load status could not be read: %s", F.biome.name, tostring(Status)) }
+    end
+    if P.generator ~= F.biome.generator then return nil end -- not this load's status
+    local Where = P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "") .. "/" .. tostring(P.seed)
+    local How, Count
+    if F.seed and P.seed ~= F.seed then
+        How = "different from the forced seed " .. tostring(F.seed) .. ": a resumed cycle keeps its own layout, or the seed was not applied"
+        Count = "different"
+    elseif F.seed then
+        Count = F.source == "set" and "forced" or "default"
+        How = Count
+    else
+        How = F.source == "unknown folder" and "random: this story state is not in the layout table" or "random"
+        Count = "random"
+    end
+    if not Changed then How = How .. ", the same layout as the last load" end
+    local Note = P.folder ~= F.folder and (" WARNING: SpeedrunKit expected the story state " .. F.folder) or ""
+    return { count = Count, line = string.format("layout %s: %s (%s)%s", F.biome.name, Where, How, Note) }
 end
 
 return Seeds

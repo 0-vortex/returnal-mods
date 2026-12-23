@@ -344,6 +344,33 @@ return function(Core, Print, Sets, Seeds, Layouts)
         local E = Seeds.ParseStatus("Error-F:no file")
         Check("seeds: status error", E ~= nil and E.error == "Error-F:no file")
         Check("seeds: status none", Seeds.ParseStatus("") == nil and Seeds.ParseStatus(nil) == nil)
+
+        -- The game compares flag names without regard to case (review, finding 7).
+        Check("seeds: folder ignores case", Seeds.Folder({ "CitadelFirstplay" }, { CitadelFirstPlay = true }) == "1")
+
+        -- Outcome: when a load is over, and its log line (review, findings 1 to 4).
+        local AF = Seeds.BiomeOfId(1)
+        local F = { biome = AF, folder = "000000000000", seed = 1011824799, source = "set" }
+        local S1 = "AlienForest_C/000000000000/x2x/1011824799"
+        Check("outcome: under way", Seeds.Outcome(F, S1, S1, { biome = 1, state = 1 }) == nil)
+        local O = Seeds.Outcome(F, S1, "AlienForest_C/000000000000/x0x/913796526", { biome = 1, state = 1 })
+        Check("outcome: forced", O ~= nil and O.count == "forced"
+            and O.line == "layout Overgrown Ruins: 000000000000/x2x/1011824799 (forced)", O and O.line)
+        O = Seeds.Outcome(F, S1, S1, { biome = 1, state = 2 })
+        Check("outcome: the same layout as the last load", O ~= nil and O.count == "forced"
+            and O.line:find("the same layout as the last load", 1, true) ~= nil, O and O.line)
+        Check("outcome: another biome running", Seeds.Outcome(F, S1, S1, { biome = 3, state = 2 }) == nil)
+        O = Seeds.Outcome(F, "Error-F:no file", S1, nil)
+        Check("outcome: a failed load", O ~= nil and O.count == "problems" and O.line:find("THE LOAD FAILED", 1, true) ~= nil
+            and O.line:find("unchanged", 1, true) ~= nil, O and O.line)
+        Check("outcome: another generator's status", Seeds.Outcome(F, "Citadel_C/0/1890367152", S1, nil) == nil)
+        O = Seeds.Outcome({ biome = AF, folder = "000000000000", seed = nil, source = "random" },
+            "AlienForest_C/000100000000/x0x/123", S1, nil)
+        Check("outcome: another story state than expected", O ~= nil and O.count == "random"
+            and O.line:find("expected the story state 000000000000", 1, true) ~= nil, O and O.line)
+        O = Seeds.Outcome(F, "AlienForest_C/000000000000/x1x/2114882231", S1, nil)
+        Check("outcome: not the forced seed", O ~= nil and O.count == "different"
+            and O.line:find("different from the forced seed 1011824799", 1, true) ~= nil, O and O.line)
     end
 
     -- The shipped rules sets, when given (from the command line; in game your files may differ).

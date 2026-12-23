@@ -328,7 +328,7 @@
 
   The game must be closed, Steam offline, and the launch option `-saveddirsuffix=SRKTest` set by the user. Do nothing until the user says go.
 - [ ] **Step 2: Copy, then check the copy** with `diff -r`. Expected: only the left-out files differ.
-- [ ] **Step 3: The user runs `srk_selftest` at the title.** Expected: 0 failed, and the count includes the `seeds` and `Sets` blocks.
+- [ ] **Step 3: The user runs `srk_selftest` at the title.** Expected: 0 failed, and the count includes the `seeds` and `Sets` blocks. 0.1.0's weapon checks of the shipped sets run in game for the first time here, so check any FAIL against the shipped files before calling it a 0.2.0 bug (review).
 - [ ] **Step 4: The user plays T1 to T7. Read `UE4SS.log` after each run.**
   - **Start-up:** no `layout` line, and no variable set, before the first biome loads (Review Focus 1).
   - **T1:** New Game, and Overgrown Ruins gives `layout Overgrown Ruins: 000000000000/x2x/1011824799 (forced)`.
@@ -338,6 +338,7 @@
   - **T5:** `srk_use default`, and the next load gives `(random)` with no variable touched. Then `srk_use glitched`: the next load is forced.
   - **T6:** compare `GameplayFlags` in the profile before and after with the editor: no flag removed. After quitting, the user `Engine.ini` has no `HMQ.` line.
   - **T7:** quit with Suspend Cycle, then relaunch. The resume line says "different from the forced seed", and the game plays on (Review Focus 2).
+  - **T8:** the same layout twice in a row. Die in Overgrown Ruins once its story flags have stopped changing, or start two runs from a full-unlock save. The second line says `(…, the same layout as the last load)` (review, finding 1).
 - [ ] **Step 5: Record the results** in `RESEARCH.md` and `DESIGN-0.2.0.md`, marking what the user confirmed `confirmed in game`. Commit.
 - [ ] **Step 6: The release zip**, after the user's OK:
 

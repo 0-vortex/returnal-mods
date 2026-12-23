@@ -52,7 +52,7 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 `glitched` and `glitchless` fix the layout of biomes 1 to 6: which rooms there are and how they connect, the same on every run and every machine. `default` leaves the game's own layouts.
 
 - **How it works.** Just before a biome's layout is picked, SpeedrunKit sets the game's own forced seed, `HMQ.LevelGenCacheForcedSeed`, to that biome's seed.
-  - It turns the game's flag fallback, `HMQ.LevelGenFlagFallback`, off first. So a seed that doesn't fit your save fails that one load instead of stripping story flags from your profile (RE-083).
+  - It turns the game's flag fallback, `HMQ.LevelGenFlagFallback`, off first. So if a seed doesn't fit your save, that load fails instead of stripping story flags from your profile (RE-083): the loading screen never finishes, `UE4SS.log` says `THE LOAD FAILED`, and you quit the game. Your profile is unchanged.
   - After the load it puts both back.
 - **The seeds,** the same in both sets, one per biome for its first visit on a fresh save. They are the shortest route to the boss in SpeedrunKit's layout table:
 
@@ -65,14 +65,14 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
   | Fractured Wastes | `1108192972` | no boss: the most max-HP pickups (11), and 37 health |
   | Abyssal Scar | `116114111` | 16 rooms, 3,589 m, via the Eye of Truth platform |
 
-- **Every other story state** gets one fixed layout too: the cycle after a death, or a save with more progress. It comes from SpeedrunKit's layout table (`others = "default"`). `others = "random"` leaves those to the game.
+- **Every other story state** gets one fixed layout too: the cycle after a death, or a save with more progress. It comes from SpeedrunKit's layout table (`others = "default"`, which is also what leaving `others` out means). `others = "random"` leaves those to the game.
 - **To change a biome's layout,** replace its seed in your own copy of a set.
   - A biome can take a list of seeds, one per story state: `["Overgrown Ruins"] = { 1011824799, 3520016752 }`.
-  - Each seed belongs to exactly one story state, and SpeedrunKit finds which.
+  - Each seed belongs to one story state, and SpeedrunKit finds which. A single Overgrown Ruins seed belongs to two, and works in both.
   - A seed that isn't a layout of that biome is ignored, with a warning in `srk_status`.
   - The editor's Layout section lists every layout with its seed.
 - **What stays random:** each room's dressing (hazards, props), the enemies and the loot. The game draws them as each room loads (RE-082), and no seed fixes them.
-- **What you see.** After each biome load, `UE4SS.log` has a line such as `layout Overgrown Ruins: 000000000000/x2x/1011824799 (forced)`. `srk_status` lists the seed each biome will get in your current story state.
+- **What you see.** After each biome load, `UE4SS.log` has a line such as `layout Overgrown Ruins: 000000000000/x2x/1011824799 (forced)`. A second load of the same layout says `(forced, the same layout as the last load)`. `srk_status` lists the seed each biome will get in your current story state.
 - **Left alone:** the daily challenge and the Tower. A resumed cycle keeps the layout it was suspended with.
 - **Don't also put `HMQ.LevelGenCacheForcedSeed` in your `Engine.ini`.** A seed left there applies at every load. With the fallback on, a load whose story state lacks that seed strips that biome's story flags from your profile (RE-083).
 
@@ -87,7 +87,8 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 2. Copy the `SpeedrunKit` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, the folder that holds `mods.txt`. The `enabled.txt` file inside makes UE4SS start it with the game.
 3. Put Steam in offline mode, as for every mod here.
 4. Pick the set in `Mods/SpeedrunKit/settings.lua` (`rules = "glitched"`, for example), or use `srk_use` in game.
-5. Launch the game. **Wait at the title screen** until `ue4ss/UE4SS.log`, or UE4SS's own console window, shows `[SpeedrunKit] SpeedrunKit 0.1.0 loaded, rules set "…"` and `[SpeedrunKit] rules ready for the next rolls`.
+5. Launch the game. **Wait at the title screen** until `ue4ss/UE4SS.log`, or UE4SS's own console window, shows `[SpeedrunKit] SpeedrunKit 0.2.0 loaded, rules set "…"` and `[SpeedrunKit] rules ready for the next rolls`.
+   - With a set that fixes layouts, it also shows `NotifyOnNewObject /Script/Returnal.LevelGenBaseActor: true`, `hook /Script/Returnal.TouristGameState:OnBiomeChanged: true` and `layouts fixed by the set "…": 0 warnings`.
    - UE4SS takes about 2 minutes.
    - `hook /Script/Returnal.PlayerWeapon:MulticastSetupWeaponForPlayer: true` may come then, or when you spawn.
    - In the game's console, `srk_status` tells you all of it.

@@ -126,7 +126,7 @@ return {
     -- The layouts of biomes 1 to 6, through the game's own forced seed. Leave seeds out to keep the
     -- game's own layouts (the default set does). A biome takes one seed, or a list of seeds, one for
     -- each story state you want fixed (for example a fresh save's first visit and a full-unlock save):
-    -- a seed belongs to exactly one story state, and SpeedrunKit finds which. The editor's Layout
+    -- a seed belongs to one story state (one Overgrown Ruins seed to two), and SpeedrunKit finds which. The editor's Layout
     -- section lists every layout with its seed. A seed that is no layout of its biome is ignored with
     -- a warning. Room dressing, enemies and loot stay random whatever the seed.
     -- seeds = {
@@ -136,6 +136,6 @@ return {
     --     ["Echoing Ruins"]    = 11503626,
     --     ["Fractured Wastes"] = 1108192972,
     --     ["Abyssal Scar"]     = 116114111,
-    --     others = "default",                              -- or "random": the story states not named above
+    --     others = "default",                              -- the story states not named above; or "random". Left out: "default"
     -- },
 }

@@ -1,4 +1,5 @@
--- SpeedrunKit: weapon traits and alt-fires from your own rules file, on PC. UE4SS Lua mod, 0.1.0.
+-- SpeedrunKit: weapon traits and alt-fires from your own rules file, and fixed layouts for biomes 1 to 6,
+-- on PC. UE4SS Lua mod, 0.2.0. The layouts are the "Layouts" section below (DESIGN-0.2.0.md).
 --
 -- Every weapon rolls its alt-fire and traits once, when its pickup appears. Each draw picks from a
 -- short pool in the game's table GunTraitSpawnDataTable, weighted by each entry's Chance; a Chance
@@ -370,7 +371,7 @@ local function ChallengeActive()
     return Result
 end
 
-local function CurrentBiome()
+local function BiomeManager()
     local Manager = nil
     pcall(function()
         local Controller = UEHelpers.GetPlayerController()
@@ -378,10 +379,24 @@ local function CurrentBiome()
         if Valid(Helpers) and Valid(Controller) then Manager = Helpers:GetBiomeManager(Controller) end
     end)
     if not Valid(Manager) then pcall(function() Manager = FindFirstOf("BiomeManager") end) end
-    if not Valid(Manager) then return nil end
+    return Valid(Manager) and Manager or nil
+end
+
+local function CurrentBiome()
+    local Manager = BiomeManager()
+    if not Manager then return nil end
     local Biome = nil
     pcall(function() Biome = tonumber(Manager:GetCurrentBiome()) end)
     return Biome
+end
+
+-- EBiomeState: 0 Incomplete, 1 Booting, 2 Running, 3 Shutdown (RE-079). nil if it can't be read.
+local function CurrentBiomeState()
+    local Manager = BiomeManager()
+    if not Manager then return nil end
+    local Value = nil
+    pcall(function() Value = tonumber(Manager:GetCurrentBiomeState()) end)
+    return Value
 end
 
 -- The rules and the plan ------------------------------------------------------------------------
@@ -504,7 +519,7 @@ end
 
 local Layout = {
     norm = nil, warnings = {}, layouts = nil, touched = false, inFlight = nil, watch = 0, last = "none yet",
-    counts = { forced = 0, default = 0, random = 0, left = 0, problems = 0 },
+    counts = { forced = 0, default = 0, random = 0, different = 0, left = 0, problems = 0 },
 }
 
 -- The layout cache's last load status, as LayoutCheck's biome_cache reads it; nil if unreadable.
@@ -513,9 +528,9 @@ local function LayoutStatus()
     pcall(function()
         local Cache = StaticFindObject(LEVELGEN_CACHE)
         if Valid(Cache) then
-            local Status = Cache:GetLastLoadStatus()
-            if type(Status) ~= "string" and Status ~= nil and Status.ToString then Status = Status:ToString() end
-            Text = Status
+            local Raw = Cache:GetLastLoadStatus()
+            if type(Raw) ~= "string" and Raw ~= nil and Raw.ToString then Raw = Raw:ToString() end
+            Text = Raw
         end
     end)
     return type(Text) == "string" and Text or nil
@@ -556,6 +571,14 @@ local function ResetLayoutVars(Why)
     end
 end
 
+-- Ends the watch of the load under way, if any, and puts both variables back: every load the mod
+-- leaves to the game gets the game's own settings.
+local function CloseLayoutWatch(Why)
+    Layout.watch = Layout.watch + 1
+    Layout.inFlight = nil
+    ResetLayoutVars(Why)
+end
+
 -- The profile's story flags as { [name] = true }, read live (RE-081); nil if they can't be read.
 local function ReadFlags(WorldContext)
     local Flags, Ok = {}, false
@@ -586,7 +609,7 @@ local function PrepareSeeds(Ar)
     if not State.off and State.rules then Raw = Core.Normalize(State.rules).seeds end
     if Raw == nil then
         Layout.norm, Layout.warnings = nil, {}
-        ResetLayoutVars("this rules set fixes no layout")
+        CloseLayoutWatch("this rules set fixes no layout")
         return
     end
     if not Layout.layouts then
@@ -594,67 +617,36 @@ local function PrepareSeeds(Ar)
         if not Ok or type(Table) ~= "table" then
             Layout.norm, Layout.warnings = nil, { "the layout table could not be loaded: " .. tostring(Table) }
             Out(Ar, "layouts: the game's own, since the layout table could not be loaded: " .. tostring(Table))
-            ResetLayoutVars("no layout table")
+            CloseLayoutWatch("no layout table")
             return
         end
         Layout.layouts = Table
     end
     local Norm, Warnings = Seeds.Normalize(Raw, Layout.layouts)
     Layout.norm, Layout.warnings = Norm, Warnings
-    if Norm == nil then ResetLayoutVars("the seeds could not be read") end
+    if Norm == nil then CloseLayoutWatch("the seeds could not be read") end
     Out(Ar, string.format("layouts %s: %d warnings%s",
         Norm and ("fixed by the set \"" .. tostring(SetName) .. "\"") or "the game's own", #Warnings,
         #Warnings > 0 and " (srk_status lists them)" or ""))
     for i = 1, math.min(#Warnings, 5) do Out(Ar, "  " .. Warnings[i]) end
 end
 
--- The log line for the load that just finished, then both variables back.
-local function FinishLayoutLoad(Status)
-    local F = Layout.inFlight
-    Layout.inFlight = nil
-    if not F then return end
-    local P = Seeds.ParseStatus(Status)
-    local Line
-    if P and P.error then
-        Layout.counts.problems = Layout.counts.problems + 1
-        Line = string.format("layout %s: (error: %s)", F.biome.name, P.error)
-    elseif P then
-        local Where = P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "") .. "/" .. tostring(P.seed)
-        local How
-        if F.seed and P.seed ~= F.seed then
-            How = "different from the forced seed " .. tostring(F.seed) .. "; a resumed cycle keeps its own layout"
-        elseif F.seed and F.source == "set" then
-            How = "forced"
-            Layout.counts.forced = Layout.counts.forced + 1
-        elseif F.seed then
-            How = "default"
-            Layout.counts.default = Layout.counts.default + 1
-        else
-            How = F.source == "unknown folder" and "random: this story state is not in the layout table" or "random"
-            Layout.counts.random = Layout.counts.random + 1
-        end
-        Line = string.format("layout %s: %s (%s)", F.biome.name, Where, How)
-    else
-        Line = string.format("layout %s: the load status could not be read: %s", F.biome.name, tostring(Status))
-    end
-    Layout.last = Line
-    Out(nil, Line)
-    ResetLayoutVars("after the load")
-end
-
--- Waits for the layout cache's status to change after a generator's construction.
+-- Waits until the load under way is over (Seeds.Outcome), logs it, then puts both variables back.
 local function WatchLayoutLoad(Mine, Try)
     ExecuteWithDelay(WATCH_MS, function()
         ExecuteInGameThread(function()
-            if Layout.watch ~= Mine or not Layout.inFlight then return end
-            local Now = LayoutStatus()
-            if Now ~= nil and Now ~= Layout.inFlight.before then
-                FinishLayoutLoad(Now)
+            local F = Layout.inFlight
+            if Layout.watch ~= Mine or not F then return end
+            local Result = Seeds.Outcome(F, LayoutStatus(), F.before, { biome = CurrentBiome(), state = CurrentBiomeState() })
+            if Result then
+                Layout.counts[Result.count] = (Layout.counts[Result.count] or 0) + 1
+                Layout.last = Result.line
+                Out(nil, Result.line)
+                CloseLayoutWatch("after the load")
             elseif Try >= WATCH_TRIES then
-                Layout.inFlight = nil
                 Layout.counts.problems = Layout.counts.problems + 1
-                Out(nil, "layouts: no new layout status after 60 s")
-                ResetLayoutVars("no new layout status")
+                Out(nil, "layouts: " .. F.biome.name .. ": after 60 s, no new layout status and the biome is not running")
+                CloseLayoutWatch("no end of the load seen")
             else
                 WatchLayoutLoad(Mine, Try + 1)
             end
@@ -668,7 +660,7 @@ local function OnBiomeChanged(Context, Id)
     if Layout.norm == nil then return end
     local Biome = tonumber(Id)
     if Biome == nil or Biome == 0 then return end -- 0 (NoBiome) is sent when a biome is left
-    if Seeds.BiomeOfId(Biome) == nil or LeaveLayoutsAlone(Context, Biome) then SetLayoutVar(FORCED_SEED, 0) end
+    if Seeds.BiomeOfId(Biome) == nil or LeaveLayoutsAlone(Context, Biome) then CloseLayoutWatch("a biome left to the game") end
 end
 
 -- A layout generator's construction: the story-state folder from the live flags, then its seed.
@@ -680,7 +672,7 @@ local function OnGenerator(Object)
     local Biome = Seeds.BiomeOfClass(ClassName)
     local Why = Biome == nil and ("not a generator of biomes 1 to 6: " .. ClassName) or LeaveLayoutsAlone(Object, nil)
     if Why then
-        SetLayoutVar(FORCED_SEED, 0)
+        CloseLayoutWatch("left to the game")
         Layout.counts.left = Layout.counts.left + 1
         Out(nil, "layouts: left to the game: " .. Why)
         return
@@ -688,7 +680,7 @@ local function OnGenerator(Object)
     local Flags = ReadFlags(Object)
     local Entry = Layout.layouts.generators[Biome.generator]
     if not Flags or not Entry then
-        SetLayoutVar(FORCED_SEED, 0)
+        CloseLayoutWatch("no story state")
         Layout.counts.problems = Layout.counts.problems + 1
         Out(nil, "layouts: random for " .. Biome.name .. ": " .. (Flags and "no layout table entry" or "the profile's story flags could not be read"))
         return
@@ -698,13 +690,14 @@ local function OnGenerator(Object)
     local Before = LayoutStatus()
     if Seed then
         if not SetLayoutVar(FALLBACK, 0) then
+            CloseLayoutWatch("no player controller")
             Layout.counts.problems = Layout.counts.problems + 1
             Out(nil, "layouts: random for " .. Biome.name .. ": no player controller")
             return
         end
         if ReadLayoutVar(FALLBACK) ~= 0 then
-            SetLayoutVar(FALLBACK, 1)
             SetLayoutVar(FORCED_SEED, 0)
+            SetLayoutVar(FALLBACK, 1)
             Layout.counts.problems = Layout.counts.problems + 1
             Out(nil, "layouts: random for " .. Biome.name .. ": the fallback could not be turned off")
             Seed, Source = nil, "random"
@@ -712,6 +705,7 @@ local function OnGenerator(Object)
             SetLayoutVar(FORCED_SEED, Seed)
         end
     elseif not SetLayoutVar(FORCED_SEED, 0) then
+        CloseLayoutWatch("no player controller")
         Layout.counts.problems = Layout.counts.problems + 1
         Out(nil, "layouts: random for " .. Biome.name .. ": no player controller")
         return
@@ -740,8 +734,8 @@ local function LayoutLines(Ar, World)
         end
     end
     local C = Layout.counts
-    Out(Ar, string.format("layout loads since start-up: %d forced, %d default, %d random, %d left to the game, %d problems; last: %s",
-        C.forced, C.default, C.random, C.left, C.problems, Layout.last))
+    Out(Ar, string.format("layout loads since start-up: %d forced, %d default, %d random, %d not the forced seed, %d left to the game, %d problems; last: %s",
+        C.forced, C.default, C.random, C.different, C.left, C.problems, Layout.last))
     for _, W in ipairs(Layout.warnings or {}) do Out(Ar, "seeds warning: " .. W) end
 end
 
@@ -930,7 +924,7 @@ local function RegisterRollHook()
                 ChallengeStarted = true
                 if Pending then Restore("because a daily challenge starts") end
                 ResetSwitches("a daily challenge starts")
-                ResetLayoutVars("a daily challenge starts")
+                CloseLayoutWatch("a daily challenge starts")
                 Out(nil, "a daily challenge starts: every roll is left alone until the game is restarted")
             end
         end)
@@ -1182,7 +1176,7 @@ local OkNotify, ErrNotify = pcall(NotifyOnNewObject, GENERATOR_CLASS, function(O
     if not Okay then
         Layout.counts.problems = Layout.counts.problems + 1
         Out(nil, "layouts: at a generator's construction: " .. tostring(Problem))
-        ResetLayoutVars("after an error")
+        CloseLayoutWatch("after an error")
     end
 end)
 Out(nil, "NotifyOnNewObject " .. GENERATOR_CLASS .. ": " .. tostring(OkNotify) .. (OkNotify and "" or (" " .. tostring(ErrNotify))))
