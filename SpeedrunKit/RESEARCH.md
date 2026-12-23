@@ -27,7 +27,7 @@ Every claim has a status:
 | R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled, and no locked traits (`disable_locked_traits = true`), so the Spitmaw pick appears on a fresh save too. |
 | R13 | Predictable seeds (23 Dec) | A predictable seed for biomes 1 to 6: the ways to get one, backed by facts. **Only the rooms must repeat**, not what is in them (the user's answer). |
 | R14 | Categories (23 Dec) | SpeedrunKit runs sit in a new "Modded" category, with glitched and glitchless variants like the other categories, at least at first. So layouts come in seed sets per variant, inside the `glitched` and `glitchless` rules sets, the same pattern as the weapon rules. The design is in [`DESIGN-0.2.0.md`](DESIGN-0.2.0.md). |
-| R15 | On-screen overlay (23 Dec) | Everything we check in the console, on screen like a performance HUD: all sixteen proposed lines. F6 cycles none, minimal, extended. The result and its performance matter, not the method: the user assumed UE4SS's ImGui, but its GUI is a separate window and is open only to C++ mods (the UE4SS docs), so the overlay draws through the game's own UI; RE is asked which route works. |
+| R15 | On-screen overlay (23 Dec) | Everything we check in the console, on screen like a performance HUD: all sixteen proposed lines. F6 cycles none, minimal, extended. The result and its performance matter, not the method: the user assumed UE4SS's ImGui, but its GUI is a separate window and is open only to C++ mods (the UE4SS docs), so the overlay draws through the game's own UI; RE is asked which route works. **Minimal:** lines 1, 2, 4 and 12; **extended:** all sixteen (the user, 23 Dec). The lines are listed under "On-screen overlay" below. |
 
 What follows from the answers:
 - **R1:** a UE4SS mod is acceptable for every runner.
@@ -340,3 +340,28 @@ Not tested yet: `srk_use` switching layouts off and on, the "same layout as the 
 4. **A room's sublevel dressing:** `rand()` as the room loads, like the spawner choices (RE-082).
 5. **`HMQ.ForceIdenticalLevelGen`:** the generator's whole folder, the last file listed, layout 0 (RE-081).
 6. **`-FixedSeed`:** only `srand(0)` and `SRandInit(0)` at start-up. Nothing reseeds `rand()` at a biome load (RE-082).
+
+## On-screen overlay (R15, research, 23 Dec 2026)
+
+Nothing is built. F6 cycles none, minimal, extended. Minimal shows lines 1, 2, 4 and 12; extended shows all sixteen.
+
+| # | Line | Source |
+|---|---|---|
+| 1 | Verification: version, rules set, a short fingerprint of the rules file | new: a hash of the file |
+| 2 | State: rules on, off, or left to the game (daily challenge, Tower) | already read (0.1.0) |
+| 3 | Rules and seed warnings, counted | already read |
+| 4 | This biome's layout: story state, seed, forced, default or random | already read (0.2.0's log line) |
+| 5 | The seed each of the six biomes would get in the current story state | already read (`srk_status`) |
+| 6 | How long the last biome took to load | new: the watch's start and end |
+| 7 | The weapon in hand: name, level, alt-fire, tier 1 to 4 traits with locks | already read (`srk_weapons`) |
+| 8 | The last pickup rolled: weapon, level, traits, whether the rules applied | already read |
+| 9 | The weapon level the next pickup rolls at, and the next tier threshold (5, 15, 25) | asked of RE |
+| 10 | Integrity (HP) now and max, Obolites | asked of RE |
+| 11 | The room the player is in | asked of RE |
+| 12 | A run timer (real time since the cycle started) and biome splits | new: SpeedrunKit's own clock and the `OnBiomeChanged` hook; not an official timer |
+| 13 | The game's own cycle time, if it keeps one | asked of RE |
+| 14 | FPS or frame time | new |
+| 15 | Deaths and cycles this session, layout loads, rolls applied | mostly already read; deaths through `HandlePlayerDeath`, as CutRooms hooks it |
+| 16 | Hooks registered (roll, challenge, biome, generator), and the problem count | already read |
+
+**How to draw it** (`read in code`, the UE4SS 4.0.0 docs): UE4SS's ImGui GUI opens as a separate window ("it appears as a separate window (rendered with OpenGL by default)") and is open only to C++ mods ("Expose IMGui to C++ mods"). Lua gets no GUI or drawing API. A C++ mod would need a Windows toolchain we don't install. So the overlay draws through the game's own UI: a UMG text widget, or text on the HUD canvas. Which of them works in this shipping build was asked of the RE session (23 Dec), along with lines 9, 10, 11 and 13. Key binding is settled: `RegisterKeyBind` works in game (CutRooms, TheiaFight).
