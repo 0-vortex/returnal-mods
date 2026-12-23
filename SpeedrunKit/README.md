@@ -4,7 +4,7 @@ Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.3.0 does three th
 
 **Status of 0.3.0's seeds: confirmed working in game by the user, 23 Dec 2026.**
 
-**Status of the overlay:** first seen in game on 23 Dec 2026, drawn centred and hard to read over the scene. Since then it is left-justified and outlined, with shorter lines and a new default place; that is not seen in game yet.
+**Status of the overlay:** first seen in game on 23 Dec 2026, drawn centred and hard to read over the scene. Since then it is left-justified and outlined, with shorter lines. Seen again on 24 Dec: better, but still too big and badly placed, so it is smaller now (size 10) and sits on the right, where the game's Performance HUD was; that is not seen in game yet.
 
 **Status of 0.2.0's fixed layouts: tested in game on 23 Dec 2026.**
 - **Seen working:** a fresh save's first Overgrown Ruins got the forced seed, and so did Crimson Wastes after a biome switch. The cycles after six deaths got their story states' defaults, a suspended cycle resumed, and no story flag was lost.
@@ -97,7 +97,7 @@ With `random_lockdowns = false` in a set, as in `glitched` and `glitchless`, onl
 
 ## Overlay
 
-F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, left-justified and outlined in black, in the middle of the left edge by default: the game's own HUD fills the four corners. It takes no input. While it is off, only a few light hooks run, each keeping a line or a number for when it is shown.
+F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, left-justified and outlined in black, on the right edge a fifth of the way down by default, where the game's own Performance HUD sits: the game's own HUD fills the four corners. It takes no input. While it is off, only a few light hooks run, each keeping a line or a number for when it is shown.
 
 - **Minimal**, four lines for a recording:
   - the version, the rules set and the rules file's fingerprint;
@@ -124,7 +124,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
 - **The run timer** is SpeedrunKit's own clock, not an official one. It starts at each fresh cycle, except the restart that leaves the tutorial: a run from a new save is timed from its start. It splits at each of the six biomes, and keeps counting across Suspend Cycle and a relaunch, the time the game was closed included. For that it saves `state/timer.lua` at a fresh cycle and at each split. After a relaunch, the saved timer shows once the resumed cycle's time fits it; otherwise the timer shows `-` until the next fresh cycle. If you restore a profile backup or play without SpeedrunKit, delete the file: a cycle whose time happens to fit could take the old timer.
-- **Settings,** in `settings.lua`'s `overlay` table: the key, the mode at start-up, the place (`left` or `right` for the middle of that edge, or a corner), the font size (12 by default) and the refresh rate. A wrong value gets its default, with a warning in `srk_status`. `srk_status` also says whether the text came out left-justified and outlined.
+- **Settings,** in `settings.lua`'s `overlay` table: the key, the mode at start-up, the place (`upper-right` or `upper-left` for that edge a fifth of the way down, `right` or `left` for its middle, or a corner), the font size (10 by default) and the refresh rate. A wrong value gets its default, with a warning in `srk_status`. `srk_status` also says whether the text came out left-justified and outlined.
 - **The FPS and timings at the top right** are the game's own Performance HUD, a game setting (`PerformanceHUDSettings` in `GameUserSettings.ini`), not SpeedrunKit's.
 - `srk_overlay [none|minimal|extended]` does the same from the console.
 

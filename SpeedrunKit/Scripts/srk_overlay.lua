@@ -5,9 +5,12 @@
 local Overlay = {}
 
 Overlay.MODES = { "none", "minimal", "extended" }
--- left and right are the middle of that edge: the game's own HUD fills the four corners (23 Dec, in game).
-Overlay.CORNERS = { "left", "right", "top-left", "top-right", "bottom-left", "bottom-right" }
-Overlay.DEFAULTS = { key = "F6", start = "none", corner = "left", size = 12, refresh_ms = 250 }
+-- The places. upper-right and upper-left are that edge a fifth of the way down, below the game's
+-- own HUD in the corner; upper-right is where the game's Performance HUD sits, the user's choice
+-- (24 Dec, in game). left and right are the middle of that edge.
+Overlay.CORNERS = { "upper-right", "upper-left", "right", "left", "top-right", "top-left", "bottom-right", "bottom-left" }
+Overlay.DEFAULTS = { key = "F6", start = "none", corner = "upper-right", size = 10, refresh_ms = 250 }
+Overlay.UPPER = 0.2 -- where upper-right and upper-left start, as a share of the screen's height
 
 local SEP = " | "
 local TIERS = { 5, 15, 25 } -- the weapon levels at which tiers 2, 3 and 4 start (RE-064)
@@ -299,7 +302,7 @@ function Overlay.Settings(Raw)
     end
     if Raw.corner ~= nil then
         if IndexOf(Overlay.CORNERS, Raw.corner) then S.corner = Raw.corner
-        else Warn("overlay.corner must be left, right, top-left, top-right, bottom-left or bottom-right, not %s; left is used",
+        else Warn("overlay.corner must be %s, not %s; upper-right is used", table.concat(Overlay.CORNERS, ", "),
             tostring(Raw.corner)) end
     end
     if Raw.size ~= nil then

@@ -429,12 +429,14 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         Check("overlay: timer, broken files", Overlay.LoadTimer("") == nil and Overlay.LoadTimer("return 5") == nil
             and Overlay.LoadTimer("return {") == nil and Overlay.LoadTimer("os.exit()") == nil)
         local St, Wn = Overlay.Settings({ refresh_ms = 0, size = "big", corner = "middle", start = "loud" })
-        Check("overlay: settings clamped", St.refresh_ms == 100 and St.size == 12 and St.corner == "left"
+        Check("overlay: settings clamped", St.refresh_ms == 100 and St.size == 10 and St.corner == "upper-right"
             and St.start == "none" and St.key == "F6" and #Wn == 4, #Wn)
         St, Wn = Overlay.Settings(nil)
-        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 12 and St.corner == "left" and #Wn == 0)
+        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 10 and St.corner == "upper-right" and #Wn == 0)
         St, Wn = Overlay.Settings({ corner = "right" })
         Check("overlay: the middle of an edge", St.corner == "right" and #Wn == 0)
+        St, Wn = Overlay.Settings({ corner = "upper-left" })
+        Check("overlay: the upper part of an edge", St.corner == "upper-left" and #Wn == 0)
         Check("overlay: wrap", Overlay.Wrap("abc def", 10) == "abc def"
             and Overlay.Wrap("aaaa bbbb cccc", 9) == "aaaa bbbb\n  cccc"
             and Overlay.Wrap("aaaa | bbbb", 6) == "aaaa\n  bbbb" and Overlay.Wrap("aaaa | bbbb", 5) == "aaaa\n  bbbb"

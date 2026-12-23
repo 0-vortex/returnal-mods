@@ -1528,10 +1528,11 @@ local function EnsureWidget(MayLook)
     end)
     local Corner = View.settings.corner
     local Right, Bottom = Corner:find("right", 1, true) ~= nil, Corner:find("bottom", 1, true) ~= nil
-    local Middle = Corner:find("-", 1, true) == nil -- left or right: the middle of that edge
+    local Upper = Corner:find("upper", 1, true) ~= nil -- upper-right, upper-left: that edge, a fifth of the way down
+    local Middle = not Upper and Corner:find("-", 1, true) == nil -- right, left: the middle of that edge
     pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Middle and 0.5 or (Bottom and 1 or 0) }) end)
     pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16,
-        Y = Middle and (Height / 2) or (Bottom and (Height - 16) or 16) }, true) end)
+        Y = Middle and (Height / 2) or (Upper and (Height * Overlay.UPPER)) or (Bottom and (Height - 16)) or 16 }, true) end)
     pcall(function() W:SetVisibility(3) end) -- HitTestInvisible: no input
     local Font = StaticFindObject(FONT_PATH)
     if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
@@ -1547,8 +1548,8 @@ local function EnsureWidget(MayLook)
         if Valid(FontObject) then
             View.outlined = pcall(function()
                 Text:SetFont({ FontObject = FontObject, Size = View.settings.size,
-                    OutlineSettings = { OutlineSize = 2, OutlineColor = { R = 0, G = 0, B = 0, A = 1 } } })
-            end) and Attempt(function() return Text.Font.OutlineSettings.OutlineSize end) == 2
+                    OutlineSettings = { OutlineSize = 1, OutlineColor = { R = 0, G = 0, B = 0, A = 1 } } })
+            end) and Attempt(function() return Text.Font.OutlineSettings.OutlineSize end) == 1
             -- A font the call could not set in full goes back to the widget's own.
             if not (Attempt(function() return Text.Font.Size end) == View.settings.size
                 and Valid(Attempt(function() return Text.Font.FontObject end))) then
