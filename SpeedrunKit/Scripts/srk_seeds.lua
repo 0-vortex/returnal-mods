@@ -196,13 +196,15 @@ end
 -- generator's construction, Before the layout cache's status then, Status the status now, and Now
 -- the biome manager now: { biome = EBiome, state = EBiomeState }.
 -- nil while the load is under way; else { line = the log line, count = "forced" | "default" |
--- "random" | "different" | "problems" }. A load is over when the status changed, or when its biome
--- is Running (2, RE-079): a load of the same layout as the last one leaves the status as it was.
+-- "random" | "different" | "problems" }. A load is over when the status became a new layout or an
+-- error, or when its biome is Running (2, RE-079): a load of the same layout as the last one leaves
+-- the status as it was, and a status in between, such as "Loading Generator" (seen in game on
+-- 23 Dec), is neither.
 function Seeds.Outcome(F, Status, Before, Now)
-    local Changed = Status ~= nil and Status ~= Before
+    local P = Seeds.ParseStatus(Status)
+    local Changed = P ~= nil and Status ~= Before
     local Running = type(Now) == "table" and Now.biome == F.biome.ebiome and Now.state == 2
     if not Changed and not Running then return nil end
-    local P = Seeds.ParseStatus(Status)
     if P and P.error then
         return { count = "problems", line = string.format(
             "layout %s: THE LOAD FAILED (%s). The loading screen will not finish: quit the game. %s",

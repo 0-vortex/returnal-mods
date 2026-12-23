@@ -353,6 +353,11 @@ return function(Core, Print, Sets, Seeds, Layouts)
         local F = { biome = AF, folder = "000000000000", seed = 1011824799, source = "set" }
         local S1 = "AlienForest_C/000000000000/x2x/1011824799"
         Check("outcome: under way", Seeds.Outcome(F, S1, S1, { biome = 1, state = 1 }) == nil)
+        -- In game (23 Dec, the first load of a fresh profile): "Loading Generator" while the layout loads.
+        Check("outcome: a loading status is under way", Seeds.Outcome(F, "Loading Generator", "", { biome = 1, state = 1 }) == nil)
+        local OL = Seeds.Outcome(F, "Loading Generator", "", { biome = 1, state = 2 })
+        Check("outcome: a loading status once running", OL ~= nil and OL.count == "problems"
+            and OL.line:find("could not be read", 1, true) ~= nil, OL and OL.line)
         local O = Seeds.Outcome(F, S1, "AlienForest_C/000000000000/x0x/913796526", { biome = 1, state = 1 })
         Check("outcome: forced", O ~= nil and O.count == "forced"
             and O.line == "layout Overgrown Ruins: 000000000000/x2x/1011824799 (forced)", O and O.line)

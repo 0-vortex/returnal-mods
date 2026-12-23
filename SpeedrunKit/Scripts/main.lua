@@ -519,6 +519,7 @@ end
 
 local Layout = {
     norm = nil, warnings = {}, layouts = nil, touched = false, inFlight = nil, watch = 0, last = "none yet",
+    lastFinal = nil, -- the last layout status a load ended with: the "before" of the next load
     counts = { forced = 0, default = 0, random = 0, different = 0, left = 0, problems = 0 },
 }
 
@@ -637,8 +638,11 @@ local function WatchLayoutLoad(Mine, Try)
         ExecuteInGameThread(function()
             local F = Layout.inFlight
             if Layout.watch ~= Mine or not F then return end
-            local Result = Seeds.Outcome(F, LayoutStatus(), F.before, { biome = CurrentBiome(), state = CurrentBiomeState() })
+            local Text = LayoutStatus()
+            local Result = Seeds.Outcome(F, Text, F.before, { biome = CurrentBiome(), state = CurrentBiomeState() })
             if Result then
+                local P = Seeds.ParseStatus(Text)
+                if P and not P.error then Layout.lastFinal = Text end
                 Layout.counts[Result.count] = (Layout.counts[Result.count] or 0) + 1
                 Layout.last = Result.line
                 Out(nil, Result.line)
@@ -687,7 +691,11 @@ local function OnGenerator(Object)
     end
     local Folder = Seeds.Folder(Entry.order, Flags)
     local Seed, Source = Seeds.Pick(Layout.norm, Layout.layouts, Biome.generator, Folder)
-    local Before = LayoutStatus()
+    -- The status now, if it is a finished layout; a status in between ("Loading Generator") says
+    -- nothing, so then the last one a load ended with.
+    local Now = LayoutStatus()
+    local Parsed = Seeds.ParseStatus(Now)
+    local Before = (Parsed and not Parsed.error) and Now or Layout.lastFinal
     if Seed then
         if not SetLayoutVar(FALLBACK, 0) then
             CloseLayoutWatch("no player controller")
