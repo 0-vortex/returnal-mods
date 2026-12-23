@@ -451,7 +451,7 @@ local State = {
 local ChallengeStarted = false
 
 -- What every roll counted since start-up.
-local Rolls = { applied = 0, off = 0, challenge = 0, tower = 0, unchecked = 0, unknown = 0, failed = 0, last = "none yet" }
+local Rolls = { applied = 0, off = 0, challenge = 0, tower = 0, unchecked = 0, unknown = 0, failed = 0, kept = 0, last = "none yet" }
 
 -- The row edited for the roll under way, with what to put back: { table, row, saved }.
 local Pending = nil
@@ -983,6 +983,16 @@ local function BeforeRoll(Weapon)
     if Pending then Restore("before the next roll") end
     local Row = NameOf(Weapon:GetClass()) or "?"
     local Name = Core.WeaponName(Row)
+    -- A weapon that already has its traits, such as one restored from a suspended cycle or a room's
+    -- saved pickup, runs this call too, but the game doesn't roll it: FindTraits leaves at once on
+    -- TraitsFound (RE-151). So the table is left alone, and the log doesn't call it a roll.
+    local Found = nil
+    pcall(function() Found = Weapon.TraitsFound end)
+    if Found == true then
+        Rolls.kept, Rolls.reason = Rolls.kept + 1, "kept"
+        Rolls.last = Name .. ": set up with the traits it already had (no roll)"
+        return
+    end
     if State.off or not State.rules then
         return LeaveAlone("off", Name .. ": the game's own roll (rules off)")
     end
@@ -1112,6 +1122,10 @@ local function AfterRoll(Weapon)
     if Applied then
         Out(nil, "rolled with set \"" .. tostring(SetName) .. "\"" .. (State.levelOverride and (" at srk_level " .. State.levelOverride) or "")
             .. ": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
+    elseif Rolls.reason == "kept" then
+        -- Not a roll, so the overlay's last roll stays as it was.
+        Out(nil, "set up with the traits it already had (no roll): " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
+        return
     end
     local Traits = nil
     pcall(function() Traits = Weapon.TraitsRuntime:GetArrayNum() end)
@@ -1668,8 +1682,8 @@ local function Status(Ar)
     LayoutLines(Ar, World)
     OverlayStatus(Ar)
     LockdownLines(Ar)
-    Out(Ar, string.format("rolls since start-up: %d with the rules, %d with rules off, %d in the daily challenge, %d in the Tower, %d unchecked, %d weapons not in the table, %d problems; last: %s",
-        Rolls.applied, Rolls.off, Rolls.challenge, Rolls.tower, Rolls.unchecked, Rolls.unknown, Rolls.failed, Rolls.last))
+    Out(Ar, string.format("rolls since start-up: %d with the rules, %d with rules off, %d in the daily challenge, %d in the Tower, %d unchecked, %d weapons not in the table, %d problems; %d weapons set up with the traits they already had (no roll); last: %s",
+        Rolls.applied, Rolls.off, Rolls.challenge, Rolls.tower, Rolls.unchecked, Rolls.unknown, Rolls.failed, Rolls.kept, Rolls.last))
     local Table = FindTable(false)
     if not Table then
         Out(Ar, "trait table: not loaded")

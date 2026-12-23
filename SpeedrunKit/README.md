@@ -229,7 +229,7 @@ Report what the commands print, including any warning.
 - **Alt-fires:** seven join the pool only once your profile has entered their biome, and they stay for good (`read in code`, RE-077). "No locked traits" doesn't change that.
   - With the five that `glitched` and `glitchless` turn off, a profile that has never entered another biome gets only Blast Shell.
   - A save that has visited them all gets every allowed alt-fire from the first weapon.
-- **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known. In a resumed cycle, `UE4SS.log` can still show a `rolled with set` line for such a weapon, with its old traits, even ones the set turns off (seen 24 Dec).
+- **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known. Such a weapon keeps its old traits, even ones the set turns off (seen 24 Dec in a resumed cycle). SpeedrunKit leaves the table alone for it and logs `set up with the traits it already had (no roll)`, since the game doesn't roll it (RE-151); before 0.4.1 the log called it a roll.
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
 - **`trait_level` is not seen in game yet.** Like the other switches it is set only for the instant of a roll, and the game reads it while it gives the traits (RE-068, read in code).
 - **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Untested.
