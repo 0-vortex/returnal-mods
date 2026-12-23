@@ -7,9 +7,8 @@ Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.1.0 does one thin
   - the self-test, the roll hook, reading the trait table, the switches, and the read-outs;
   - `srk_use`;
   - the `glitched` set applied to a weapon's roll: a Spitmaw Blaster with Slug Shot and Blast Shell, with the table put back after the roll;
-  - `glitchless`, on three Spitmaw Blasters in a row: each had Slug Shot and Horizontal Barrage, the Spitmaw's own alt-fire winning over the disabled list. The Sidearm never got a disabled alt-fire.
+  - `glitchless`, on eight Spitmaw Blasters: each had Slug Shot and Horizontal Barrage, the Spitmaw's own alt-fire winning over the disabled list. At weapon level 15, tier 2 was Explosive Spit three times out of three. The Sidearm never got a disabled alt-fire.
 - **Not seen yet:**
-  - a tier-2 pick (it needs weapon level 5 or more);
   - the other weapons' picks;
   - the daily-challenge and Tower checks.
 

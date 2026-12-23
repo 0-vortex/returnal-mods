@@ -223,3 +223,13 @@ The equipped Sidearm's Shockstream had been rolled at 00:05:54, under `default`,
 - the other weapons' tier-1 picks;
 - the daily-challenge and Tower checks.
 
+**Fourth run** (23 Dec 2026, 01:11 to 01:14, the mod as at 36d2084, `glitchless`):
+- **Spitmaw Blasters:** five spawned ones rolled Horizontal Barrage and Slug Shot every time.
+- **Tier 2 at weapon level 15:** the three spawned at that level rolled Explosive Spit in tier 2 every time.
+- **Tier 3:** it varied (Critical Stagger, Backsplash), as it should, since the set leaves it alone.
+- **The Sidearm:** it rolled Vertical Barrage, then Doombringer; neither is disabled.
+
+So the tier-2 pick is `confirmed in game` (three rolls; 1 chance in 8 by luck).
+
+`srk_spawn`'s own "spawned …" line is not in `UE4SS.log`, so the log does not show whether those pickups came from `srk_spawn` or from `SpawnActor` typed directly. The user reported the command as good.
+
