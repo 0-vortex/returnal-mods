@@ -1,10 +1,12 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.3.0 does three things. A rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time. An on-screen overlay shows what you would otherwise check in the console. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.0 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.4.0, 24 Dec 2026:** the runners' `glitched` and `glitchless`, with their fixed layouts switched off. The overlay is seen in game, on the right, left-justified and outlined. Forced lockdowns only: its hooks register and the room switch reads each room and its class in game, but a random room with its doors open isn't seen yet.
 
 **Status of 0.3.0's seeds: confirmed working in game by the user, 23 Dec 2026.**
 
-**Status of the overlay:** first seen in game on 23 Dec 2026, drawn centred and hard to read over the scene. Since then it is left-justified and outlined, with shorter lines. Seen again on 24 Dec: better, but still too big and badly placed, so it is smaller now (size 10) and sits on the right, where the game's Performance HUD was; that is not seen in game yet.
+**Status of the overlay:** first seen in game on 23 Dec 2026, drawn centred and hard to read over the scene. Since then it is left-justified and outlined, with shorter lines. Seen again on 24 Dec: better, but still too big and badly placed, so it is smaller now (size 10) and sits on the right, where the game's Performance HUD was. Seen so on 24 Dec; the log confirms it is left-justified and outlined.
 
 **Status of 0.2.0's fixed layouts: tested in game on 23 Dec 2026.**
 - **Seen working:** a fresh save's first Overgrown Ruins got the forced seed, and so did Crimson Wastes after a biome switch. The cycles after six deaths got their story states' defaults, a suspended cycle resumed, and no story flag was lost.
@@ -212,7 +214,7 @@ Report what the commands print, including any warning.
 ## Limits and what is not known yet
 
 - **Forced lockdowns only:**
-  - Not checked in game: the hooks and the switch, read in the game's code (RE-143 to RE-147).
+  - Seen in game (24 Dec): the hooks register, and at each room entry the switch reads the room and its class. Not seen yet: a random room with its doors open.
   - In co-op the switch is global, and SpeedrunKit follows your own room. So while you are in a random room, a partner's forced room doesn't lock either. Lockdowns are the host's, so on a guest's game the option does nothing.
   - The game's cheat commands `SetManualRoomLockdownEnabled` and `ResetManualRoomLockdown` write the same switch; SpeedrunKit sets it again at the next room.
 - **Not checked in game:**
@@ -227,7 +229,7 @@ Report what the commands print, including any warning.
 - **Alt-fires:** seven join the pool only once your profile has entered their biome, and they stay for good (`read in code`, RE-077). "No locked traits" doesn't change that.
   - With the five that `glitched` and `glitchless` turn off, a profile that has never entered another biome gets only Blast Shell.
   - A save that has visited them all gets every allowed alt-fire from the first weapon.
-- **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known.
+- **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known. In a resumed cycle, `UE4SS.log` can still show a `rolled with set` line for such a weapon, with its old traits, even ones the set turns off (seen 24 Dec).
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
 - **`trait_level` is not seen in game yet.** Like the other switches it is set only for the instant of a roll, and the game reads it while it gives the traits (RE-068, read in code).
 - **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Untested.

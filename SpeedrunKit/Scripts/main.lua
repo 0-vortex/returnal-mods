@@ -1,6 +1,7 @@
--- SpeedrunKit: weapon traits and alt-fires from your own rules file, and fixed layouts for biomes 1 to 6,
--- on PC, and an on-screen overlay. UE4SS Lua mod, 0.3.0. The layouts are the "Layouts" section below
--- (DESIGN-0.2.0.md), the overlay the "Overlay records" and "The overlay" sections (DESIGN-0.3.0.md).
+-- SpeedrunKit: weapon traits and alt-fires from your own rules file, fixed layouts for biomes 1 to 6,
+-- forced lockdowns only, and an on-screen overlay, on PC. UE4SS Lua mod, 0.4.0. The layouts are the
+-- "Layouts" section below (DESIGN-0.2.0.md), the overlay the "Overlay records" and "The overlay"
+-- sections (DESIGN-0.3.0.md), the lockdowns "Forced lockdowns only" (RESEARCH.md, R25 to R33).
 --
 -- Every weapon rolls its alt-fire and traits once, when its pickup appears. Each draw picks from a
 -- short pool in the game's table GunTraitSpawnDataTable, weighted by each entry's Chance; a Chance
@@ -27,8 +28,9 @@
 --   srk_selftest   the tests of the rules, layout, overlay and lockdown logic
 --
 -- Status: the rolls (0.1.0) and the layouts (0.2.0) tested in game on 23 Dec 2026; the overlay (0.3.0)
--- seen in game once and fixed since; forced lockdowns only built, not tested in game. Their names and
--- calls are read in the game's code (RE-101 to RE-104, RE-143 to RE-147) and UE4SS's docs, not seen working.
+-- seen in game on 24 Dec, left-justified and outlined; forced lockdowns only (0.4.0): its hooks and the
+-- room switch seen running on 24 Dec, a random room not seen yet. Their names and calls are read in the
+-- game's code (RE-101 to RE-104, RE-143 to RE-147) and UE4SS's docs.
 -- Research: returnal-mods/SpeedrunKit/RESEARCH.md; returnal-save-editor research/reverse-engineering.
 
 local UEHelpers = require("UEHelpers")

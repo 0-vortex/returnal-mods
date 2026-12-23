@@ -7,7 +7,7 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [TheiaFight](TheiaFight/) | The cut boss fight against Theia | F7, or `theia` in the console |
 | [CutRooms](CutRooms/) | 13 cut and test maps you can play in, and a free camera | F8 / Shift+F8 next or previous map, F9 back to base, F5 free camera |
 | [LayoutCheck](LayoutCheck/) | Shows the current biome and the layout and seed the game loaded, to check and reproduce a run | `biome_cache`, `biome_info`, `biome_enter` in the console |
-| [SpeedrunKit](SpeedrunKit/) | Speedrun tools: rules sets for which weapon traits and alt-fires can roll, with sets for the glitched and glitchless categories | `srk_status`, `srk_use`, `srk_spawn` and more in the console |
+| [SpeedrunKit](SpeedrunKit/) | Speedrun tools: rules sets for which weapon traits and alt-fires can roll, fixed layouts and forced lockdowns only, with sets for the glitched and glitchless categories, and an on-screen overlay (F6) | `srk_status`, `srk_use`, `srk_lockdowns` and more in the console |
 
 [BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
 
