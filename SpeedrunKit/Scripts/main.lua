@@ -20,6 +20,7 @@
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
 --   srk_spawn WEAPON [COUNT]  spawns that weapon's pickup in front of you with the game's own SpawnActor
 --                  cheat (up to 10), to test the rules; refused in the daily challenge and the Tower
+--   srk_level 1|2|3|off  every trait and alt-fire that rolls next at that level, to test each; off: the set's own
 --   srk_overlay [none|minimal|extended]  the overlay's mode; without a name it cycles, like its key (F6)
 --   srk_selftest   the tests of the rules, layout and overlay logic
 --
@@ -437,6 +438,7 @@ local State = {
     rules = nil, rulesError = nil, off = false, plan = nil, warnings = {}, switches = nil,
     tableAddress = nil, originals = nil, fields = nil,
     fingerprint = nil, -- of the rules file in effect, for the overlay; nil when the rules are off
+    levelOverride = nil, -- srk_level: 1 to 3 for every roll until srk_level off; nil: the set's own level
 }
 
 -- Set when a daily challenge has been started in this game session: from then on every roll is
@@ -995,14 +997,16 @@ local function BeforeRoll(Weapon)
     RestoreSoon(Mine)
     WriteRow(Table, State.fields, Row, RowPlan)
     for _, Key in ipairs(SWITCH_ORDER) do
-        local Ok, Detail = SetSwitch(SWITCHES[Key], State.switches[Key])
+        local Value = State.switches[Key]
+        if Key == "force_trait_level" and State.levelOverride then Value = State.levelOverride end -- srk_level
+        local Ok, Detail = SetSwitch(SWITCHES[Key], Value)
         if not Ok then
             Rolls.failed = Rolls.failed + 1
             Out(nil, "could not set switch " .. Key .. " for " .. Name .. ": " .. tostring(Detail))
         end
     end
     Rolls.applied = Rolls.applied + 1
-    Rolls.last = Name .. ": rolled with the rules"
+    Rolls.last = Name .. ": rolled with the rules" .. (State.levelOverride and (", srk_level " .. State.levelOverride) or "")
 end
 
 local TraitFields = nil
@@ -1084,7 +1088,8 @@ local function AfterRoll(Weapon)
     if Applied then Restore("after the roll") end
     local Ok, Line = pcall(DescribeWeapon, Weapon)
     if Applied then
-        Out(nil, "rolled with set \"" .. tostring(SetName) .. "\": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
+        Out(nil, "rolled with set \"" .. tostring(SetName) .. "\"" .. (State.levelOverride and (" at srk_level " .. State.levelOverride) or "")
+            .. ": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
     end
     local Traits = nil
     pcall(function() Traits = Weapon.TraitsRuntime:GetArrayNum() end)
@@ -1230,7 +1235,7 @@ local function OverlayState(PC)
     if State.off or not State.rules then return "rules off" end
     if ChallengeStarted or (PC and InChallenge(PC) == true) then return "left to the game (daily challenge)" end
     if Ov.biome and TOWER_BIOMES[Ov.biome] then return "left to the game (Tower)" end
-    return "rules on"
+    return "rules on" .. (State.levelOverride and (", srk_level " .. State.levelOverride) or "")
 end
 
 -- Line 7: the gun in the player's hand (RE-073), as srk_weapons describes it.
@@ -1438,8 +1443,12 @@ local function Status(Ar)
     local Switches = State.switches or Core.Switches(State.rules)
     for _, Key in ipairs(SWITCH_ORDER) do
         local Got, Detail = ReadSwitch(SWITCHES[Key])
+        local Value = State.off and "the game's own" or tostring(Switches[Key])
+        if Key == "force_trait_level" and State.levelOverride and not State.off then
+            Value = State.levelOverride .. " (srk_level; the set says " .. tostring(Switches[Key]) .. ")"
+        end
         Out(Ar, string.format("  switch %s: rolls get %s; between rolls the game reports %s %s", Key,
-            State.off and "the game's own" or tostring(Switches[Key]), tostring(Got), tostring(Detail)))
+            Value, tostring(Got), tostring(Detail)))
     end
     LayoutLines(Ar, World)
     OverlayStatus(Ar)
@@ -1551,6 +1560,31 @@ RegisterConsoleCommandHandler("srk_use", function(FullCommand, Parameters, Ar)
         end
     end)
     if not Ok then Out(Ar, "srk_use failed: " .. tostring(Err)) end
+    return true
+end)
+-- srk_level 1|2|3|off: every trait and alt-fire that rolls next at that level, whatever the rules set
+-- says, until srk_level off or a restart; to test each level with srk_spawn. Nothing is written.
+RegisterConsoleCommandHandler("srk_level", function(FullCommand, Parameters, Ar)
+    local Ok, Err = pcall(function()
+        local Name = type(Parameters) == "table" and Parameters[1] or nil
+        if Name == nil and type(FullCommand) == "string" then Name = FullCommand:match("^%S+%s+(%S+)") end
+        local Level = Core.ParseLevel(Name ~= nil and tostring(Name) or nil)
+        local Own = State.rules and Core.Switches(State.rules).force_trait_level or -1
+        local OwnText = Own == -1 and "the game's own levels" or ("level " .. tostring(Own))
+        if Level == nil then
+            Out(Ar, "srk_level 1|2|3: every trait and alt-fire that rolls next at that level; srk_level off: the set's own ("
+                .. OwnText .. "). Now: " .. (State.levelOverride and ("level " .. State.levelOverride) or "the set's own"))
+            return
+        end
+        State.levelOverride = Level ~= "off" and Level or nil
+        if State.levelOverride then
+            Out(Ar, "every roll from now on: traits and alt-fire at level " .. State.levelOverride .. ", until srk_level off"
+                .. (State.off and " (the rules are off, so rolls stay the game's own until srk_apply or srk_use)" or ""))
+        else
+            Out(Ar, "trait levels: the set's own again (" .. OwnText .. ")")
+        end
+    end)
+    if not Ok then Out(Ar, "srk_level failed: " .. tostring(Err)) end
     return true
 end)
 Command("srk_weapons", function(Ar) Weapons(Ar) end)

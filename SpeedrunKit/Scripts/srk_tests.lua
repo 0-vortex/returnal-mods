@@ -179,6 +179,9 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
         S, W = Core.Switches({ trait_level = 7, disable_locked_traits = "yes" })
         Check("bad level falls back to -1", S.force_trait_level == -1)
         Check("bad switches warn", AnyWarning(W, "trait_level") and AnyWarning(W, "disable_locked_traits"), table.concat(W, " | "))
+        Check("srk_level's argument", Core.ParseLevel("1") == 1 and Core.ParseLevel("3") == 3 and Core.ParseLevel("OFF") == "off"
+            and Core.ParseLevel("0") == nil and Core.ParseLevel("4") == nil and Core.ParseLevel("2.5") == nil
+            and Core.ParseLevel("") == nil and Core.ParseLevel(nil) == nil)
     end
 
     -- The live table compared with the copy in srk_core.

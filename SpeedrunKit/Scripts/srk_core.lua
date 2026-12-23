@@ -650,4 +650,14 @@ function Core.CompareShipped(Pools)
     return Warnings
 end
 
+-- srk_level's argument: 1, 2 or 3 (the level of every trait and alt-fire that rolls next), "off" (the
+-- rules set's own level again), or nil for anything else.
+function Core.ParseLevel(Text)
+    if type(Text) ~= "string" then return nil end
+    local T = Text:lower()
+    if T == "off" then return "off" end
+    if T == "1" or T == "2" or T == "3" then return tonumber(T) end
+    return nil
+end
+
 return Core

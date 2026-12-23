@@ -85,7 +85,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
 - **Minimal**, four lines for a recording:
   - the version, the rules set and the rules file's fingerprint;
-  - the state: rules on, off, or left to the game in a daily challenge or the Tower;
+  - the state: rules on (with `srk_level` when it is set), off, or left to the game in a daily challenge or the Tower;
   - this biome's layout and its source;
   - the run timer and the last biome split.
 - **Extended** adds:
@@ -171,6 +171,7 @@ Type these in the console.
 | `srk_off` | The game's own rolls, until `srk_apply`, `srk_use` or a restart. |
 | `srk_weapons` | Lists every weapon that exists right now, in your hand and on pickups, with its alt-fire, traits, levels and locks. |
 | `srk_spawn WEAPON [COUNT]` | Spawns that weapon's pickup in front of you, up to 10 at once, with the game's own `SpawnActor` cheat, to test a rules set: `srk_spawn spitmaw 3`. A word of the in-game name is enough. Each pickup rolls with the rules set. Refused in a daily challenge or the Tower, or when that can't be checked. |
+| `srk_level 1\|2\|3\|off` | Every trait and alt-fire that rolls from now on comes at that level, whatever the set says, until `srk_level off` or a restart. It is for testing each level with `srk_spawn`; the overlay's line 2 shows it while it is set. Rolls left alone (rules off, the daily challenge, the Tower) stay the game's own. |
 | `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |
 | `srk_selftest` | Runs the tests of the rules, layout and overlay logic, and checks the rules sets in your `rules` folder. |
 
@@ -184,6 +185,7 @@ One change at a time, from a backed-up save, with Steam offline. Before you star
 | T1 | In a cycle, with the `default` set: `srk_status` and `srk_weapons` | `srk_status` shows these lines:<br>- "roll hook: registered"<br>- "challenge mode false, challenge active false"<br>- "field names from RE-073, confirmed by the game"<br>- the switches reported as false, -1 and false<br>- "between rolls the table holds the game's own chances"<br><br>`srk_weapons` shows your weapon as the game's weapon screen does. |
 | T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled with set "glitched": …` line for each new pickup. Each pickup:<br>- has its weapon's tier-1 pick from `rules/glitched.lua`, at any weapon level;<br>- has no locked trait, and every trait and alt-fire at level 3;<br>- has no alt-fire from the five turned off, except Trackerswarm before the alt-fire tutorial (see Limits).<br><br>A Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
 | T3 | `srk_use glitchless`, then wait for a new Spitmaw Blaster of weapon level 5 or more | Slug Shot in tier 1 and Explosive Spit in tier 2. |
+| T4 | With `glitched` or `glitchless`: `srk_level 1`, then `srk_spawn spitmaw 2`; the same with `srk_level 2`, `srk_level 3` and `srk_level off` | Each pair of pickups has its traits and alt-fire at level 1, then 2, then 3, then 3 again, the set's own. `UE4SS.log` has `rolled with set "…" at srk_level N` for the first three pairs. |
 
 Report what the commands print, including any warning.
 
