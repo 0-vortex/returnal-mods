@@ -184,4 +184,4 @@ lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipai
 
 `srk_selftest` runs the same checks in game, on the sets in your `rules` folder.
 
-`Scripts/srk_layouts.lua` is generated. `tools/make-layouts.py` writes it from the editor's decoded catalog of the game's shipped layout files, and records both inputs' SHA-256. Its tests: `python3 -I tools/test_make_layouts.py`.
+`Scripts/srk_layouts.lua` is generated. `tools/make-layouts.py` writes it from the editor's decoded catalog of the game's shipped layout files, and records both inputs' SHA-256. Local copies of the inputs live in `tools/inputs/`, which git ignores: the catalog is 328 MB of the game's room data. Its tests: `python3 -I -B tools/test_make_layouts.py`.

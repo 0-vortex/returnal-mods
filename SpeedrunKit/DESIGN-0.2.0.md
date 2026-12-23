@@ -88,7 +88,7 @@ The facts behind every decision below are in [RESEARCH.md](RESEARCH.md), "Predic
 
 - It covers the story-state folders of the six generators: `AlienForest`, `CrimsonDesert_TE`, `Citadel`, `Swamp`, `IceComplex`, `UnderwaterRuins`. Each generator's `Challenge` folder (600 layouts) is left out, since the mod never forces a seed in a challenge. That is 295,659 layouts in 99 folders.
 - Per generator: the folder's flag names in order, from the reflected `<Biome>LevelGenInfo` structs (RE-047, RE-081). Per folder: the default seed, and every seed as one sorted string of fixed-width hex, searched by halving. That is about 2.4 MB.
-- `tools/make-layouts.py` writes it from the editor's decoded catalog (`catalog-shipped.tsv`, 327,172 layouts) and the reflected structs (`levelgen-structs.json`). Both are in `returnal-save-editor/.claude/tmp/2026-12-21-layouts/`. The script also prints the rule's picks for the shipped seed sets, and records the inputs' SHA-256 and the date.
+- `tools/make-layouts.py` writes it from the editor's decoded catalog (`catalog-shipped.tsv`, 327,172 layouts) and the reflected structs (`levelgen-structs.json`). Both are in `returnal-save-editor/.claude/tmp/2026-12-21-layouts/`, with local, git-ignored copies in `tools/inputs/`. The script also prints the rule's picks for the shipped seed sets, and records the inputs' SHA-256 and the date.
 - The mod loads the table once, and only when the active rules set has `seeds`.
 
 ### At each biome load

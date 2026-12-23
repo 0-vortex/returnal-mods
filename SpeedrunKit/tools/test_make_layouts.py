@@ -2,7 +2,8 @@
 
     python3 -I tools/test_make_layouts.py -v
 
-The RealCatalog tests read the editor's decoded layout catalog and are skipped where it is missing.
+The RealCatalog tests read the inputs from SRK_LAYOUT_INPUTS, else tools/inputs/ (git-ignored local copies),
+else the editor's own folder; they are skipped where none has them.
 """
 import importlib.util
 import os
@@ -15,7 +16,10 @@ assert _SPEC is not None and _SPEC.loader is not None
 mk = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(mk)
 
-DATA = "/Users/vortex/WebstormProjectsPersonal/returnal-save-editor/.claude/tmp/2026-12-21-layouts"
+LOCAL_INPUTS = os.path.join(HERE, "inputs")
+EDITOR_INPUTS = "/Users/vortex/WebstormProjectsPersonal/returnal-save-editor/.claude/tmp/2026-12-21-layouts"
+DATA = os.environ.get("SRK_LAYOUT_INPUTS") or (
+    LOCAL_INPUTS if os.path.exists(os.path.join(LOCAL_INPUTS, "catalog-shipped.tsv")) else EDITOR_INPUTS)
 CATALOG = os.path.join(DATA, "catalog-shipped.tsv")
 STRUCTS = os.path.join(DATA, "levelgen-structs.json")
 

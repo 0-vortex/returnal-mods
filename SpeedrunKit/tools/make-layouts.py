@@ -4,7 +4,9 @@ returnal-save-editor's decoded catalog of the game's shipped layout files.
     python3 -I tools/make-layouts.py --catalog catalog-shipped.tsv --structs levelgen-structs.json \
         --out Scripts/srk_layouts.lua
 
-Both inputs are in returnal-save-editor/.claude/tmp/2026-12-21-layouts/. The table holds, for the
+Both inputs come from returnal-save-editor/.claude/tmp/2026-12-21-layouts/, made by the editor's layout
+tooling. Copies are kept in tools/inputs/, git-ignored: the catalog is 328 MB of the game's room data.
+srk_layouts.lua records both inputs' SHA-256. The table holds, for the
 story-state folders of biomes 1 to 6 (each generator's Challenge folder is left out), every
 layout's seed and one default per folder, plus each biome's story flags in folder order.
 See DESIGN-0.2.0.md.
