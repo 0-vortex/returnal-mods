@@ -26,6 +26,7 @@ The facts behind the decisions are in [RESEARCH.md](RESEARCH.md), "On-screen ove
 - **A lost frame.** No per-frame Lua. Everything runs on the refresh timer, and nothing at all with the overlay off.
 - **A crash or an error where there is no player:** at the title, in menus and in cinematics. A value that can't be read shows `-`.
 - **Changing the game.** The overlay only reads, apart from adding its own widget.
+- **Writing more than the timer's state.** The only file SpeedrunKit writes is `Mods/SpeedrunKit/state/timer.lua`, and only at a fresh cycle and at each split: never on a timer, and never a save or a story flag.
 
 ## Constraints
 
@@ -58,7 +59,7 @@ The facts behind the decisions are in [RESEARCH.md](RESEARCH.md), "On-screen ove
 | 9 | Weapon level L, the next tier at 5, 15 or 25, and the levels of the next pickups: L, Improved L+1 or L+2, shop L+3, up to the maximum | `ProficiencyComponent:GetLevel()`, `GetMaxLevel()` (RE-103, RE-064) | fast |
 | 10 | Integrity now and max, and Obolites | `HealthComponent:GetHealth()`, `GetMaxHealth()`, `Inventory:GetMoney()` (RE-103) | fast |
 | 11 | The room: its index and name | `GetLocalPlayerRoomIndex`, `GetRoomNameByIndex` (RE-103) | fast |
-| 12 | Run timer, real time since the cycle started, and the last biome split (the biome and its time) | `os.clock()` from a fresh `GameplayStarted`; a split at each `OnBiomeChanged` into one of the six | fast |
+| 12 | Run timer, real time since the cycle started, and the last biome split (the biome and its time). It keeps counting across Suspend Cycle and a relaunch, the time the game was closed included (the user, 23 Dec) | a wall clock in milliseconds, anchored at a fresh `GameplayStarted`, with a split at each `OnBiomeChanged` into one of the six. The anchor and the splits are saved to `state/timer.lua` | fast |
 | 13 | The game's cycle time, as `HH:MM:SS.t` | `GetGameplayTime` (RE-102) | fast |
 | 14 | FPS, averaged over the last refresh | the frame time between refreshes (to settle in game) | fast |
 | 15 | Deaths this session and in the profile, cycles this session, layout loads (all of them), rolls applied | a hook on `MulticastRecordLastCharacterDeath`, `GetPlayerDeathCount(…, 0)`, fresh `GameplayStarted` calls, the load hook of line 4, and 0.2.0's counters | fast |
@@ -80,7 +81,12 @@ The facts behind the decisions are in [RESEARCH.md](RESEARCH.md), "On-screen ove
 - **The text.** One string, the lines joined with line breaks, through `SetText(FText(…))`, and only when it differs from the last one. If a TextBlock shows only the first line (`hypothesis`), the fallback is one widget per line, stacked.
 - **The loop.** `ExecuteWithDelay(refresh_ms)` then `ExecuteInGameThread`, the pattern 0.2.0's watch uses. It runs only while the mode isn't none.
 - **The key.** `RegisterKeyBind(Key[settings.overlay.key])` cycles the mode on the game thread, then shows `HUDShowOverlayNotification` for 1.5 s. With none, the widget is removed from its parent and the loop stops.
-- **The run timer.** A `GameplayStarted` with `GetGameplayTime` under 1 s starts a cycle: the clock is reset and the splits cleared. Each `OnBiomeChanged` into one of the six adds a split. Resumes and continued cycles keep the clock running.
+- **The run timer.**
+  - **The clock:** wall time in milliseconds from `KismetMathLibrary:UtcNow()`, through `ToUnixTimestamp` plus `GetMillisecond`. If those don't read in game, it falls back to `os.time()`, in whole seconds.
+  - **A fresh cycle,** a `GameplayStarted` with `GetGameplayTime` under 1 s, sets the start to now, clears the splits, and writes `state/timer.lua`.
+  - **Each `OnBiomeChanged` into one of the six** adds a split, the biome and its time since the start, and writes the file.
+  - **Any other `GameplayStarted`** (a resume, a continued cycle, or the first one after a relaunch) keeps the start from the file. So the timer goes on across Suspend Cycle and a relaunch, the time the game was closed included.
+  - **The file** is a Lua table, written with `io.open`. A missing or unreadable file means no start: the timer shows `-` until the next fresh cycle.
 - **Values that can't be read** show `-`, and never stop the loop: every read is in `pcall`.
 - **Settings:**
 
@@ -115,12 +121,13 @@ The facts behind the decisions are in [RESEARCH.md](RESEARCH.md), "On-screen ove
   - times: 0, 59.95 s, 3,600 s, and over a day;
   - the fingerprint of a fixed string (a known FNV-1a vector);
   - the thresholds at levels 0, 4, 5, 14, 15, 25 and the maximum;
-  - minimal and extended from a full snapshot, from an empty one (all `-`), and with a missing player.
+  - minimal and extended from a full snapshot, from an empty one (all `-`), and with a missing player;
+  - the timer: its state file written and read back, a fresh cycle resetting it, a resume keeping it, and the time across a gap.
 - **In game,** on the test profile:
   - T1: F6 cycles none, minimal, extended, none, and the notice shows each time.
   - T2: minimal shows lines 1, 2, 4 and 12, and extended shows all sixteen.
   - T3: the values move: integrity on damage, the room on a door, the timer and FPS all the time.
-  - T4: the overlay survives a biome change, a death, and a resume.
+  - T4: the overlay survives a biome change, a death, and a resume. After Suspend Cycle, a wait, and a relaunch, the run timer has gone on by the time the game was closed, and line 13 has not.
   - T5: it takes no input: aim, shoot, menus.
   - T6: the FPS line with the overlay on is the same as the game's own FPS reading with it off, within noise.
 
@@ -132,9 +139,11 @@ The facts behind the decisions are in [RESEARCH.md](RESEARCH.md), "On-screen ove
 - Whether `GetGameplayTime` runs on in the pause menu.
 - Room names: `GetRoomNameByIndex` gives readable names.
 - The FPS source: the frame time between refreshes.
-- `io.open` is available for the fingerprint. Otherwise hash the rules table, normalized.
+- `io.open` is available, for reading the fingerprint and for writing `state/timer.lua`. Without it, the fingerprint hashes the rules table, normalized, and the timer can't survive a relaunch: it then starts over, labeled "since relaunch".
+- The millisecond wall clock: `UtcNow`, `ToUnixTimestamp` and `GetMillisecond`, read from Lua.
 
 ## Release
 
 - Version 0.3.0. The README gets an "Overlay" section, with the official fingerprints of `glitched` and `glitchless` so a moderator can compare.
+- The README and the Nexus page stop saying SpeedrunKit writes no files: it writes `state/timer.lua`, and nothing else.
 - The Nexus page is updated as for 0.2.0.
