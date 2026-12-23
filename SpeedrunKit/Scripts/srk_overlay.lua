@@ -10,12 +10,18 @@ Overlay.DEFAULTS = { key = "F6", start = "none", corner = "top-left", size = 14,
 
 local SEP = " | "
 local TIERS = { 5, 15, 25 } -- the weapon levels at which tiers 2, 3 and 4 start (RE-064)
+local SLACK = 2 -- seconds the timer checks allow: the wall clock may be whole seconds (os.time)
 
 local function IndexOf(List, Value)
     for i, Item in ipairs(List) do
         if Item == Value then return i end
     end
     return nil
+end
+
+-- A number that is neither infinite nor NaN.
+local function Finite(X)
+    return type(X) == "number" and X == X and X ~= math.huge and X ~= -math.huge
 end
 
 -- A value as text; "-" for one that is not known.
@@ -26,7 +32,7 @@ end
 
 -- A number as a whole number; "-" for one that is not known.
 local function Whole(X)
-    if type(X) ~= "number" then return "-" end
+    if not Finite(X) or math.abs(X) > 2 ^ 53 then return "-" end
     return string.format("%d", math.floor(X + 0.5))
 end
 
@@ -37,9 +43,9 @@ function Overlay.NextMode(Mode)
     return Overlay.MODES[i % #Overlay.MODES + 1]
 end
 
--- HH:MM:SS.t, tenths cut, hours not capped; "-" for no time or a negative one.
+-- HH:MM:SS.t, tenths cut, hours not capped; "-" for no time, a negative one, or one that is not a number.
 function Overlay.FormatTime(Seconds)
-    if type(Seconds) ~= "number" or Seconds < 0 then return "-" end
+    if not Finite(Seconds) or Seconds < 0 or Seconds >= 1e9 then return "-" end
     local Tenths = math.floor(Seconds * 10 + 1e-6)
     return string.format("%02d:%02d:%02d.%d", Tenths // 36000, (Tenths // 600) % 60, (Tenths // 10) % 60, Tenths % 10)
 end
@@ -51,6 +57,13 @@ function Overlay.Fingerprint(Text)
         H = ((H ~ string.byte(Text, i)) * 0x01000193) & 0xffffffff
     end
     return string.format("%08x", H)
+end
+
+-- The fingerprint of a rules file's text, its Windows line endings read as Unix ones, so a copy whose
+-- line endings an editor or an unzip changed still matches the shipped file's. nil for no text.
+function Overlay.RulesFingerprint(Text)
+    if type(Text) ~= "string" then return nil end
+    return Overlay.Fingerprint((Text:gsub("\r\n", "\n")))
 end
 
 -- The next tier's weapon level, and the levels the next pickups come at: an Improved one at +1 or +2,
@@ -115,14 +128,34 @@ local SETS = {
     extended = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 },
 }
 
--- The overlay's text for a mode: its lines joined with line breaks; "" for none.
+-- The overlay's text for a mode: its lines joined with line breaks; "" for none. A line that can't be
+-- shown is "-", and the others are still shown.
 function Overlay.Compose(Mode, Snap)
     local Set = SETS[Mode]
     if not Set then return "" end
     local S = type(Snap) == "table" and Snap or {}
     local Out = {}
-    for _, N in ipairs(Set) do Out[#Out + 1] = LINES[N](S) end
+    for _, N in ipairs(Set) do
+        local Ok, Line = pcall(LINES[N], S)
+        Out[#Out + 1] = (Ok and type(Line) == "string") and Line or "-"
+    end
     return table.concat(Out, "\n")
+end
+
+-- The run timer -------------------------------------------------------------------------------
+-- { start = wall time of the cycle's start, splits = { { biome, at = seconds after start } },
+--   biome = the last of the six biomes entered, cycle = the cycle time at the last save, saved = the
+--   wall time of that save }. Wall times are in seconds; main.lua saves it to state/timer.lua.
+
+local function ValidTimer(T)
+    if type(T) ~= "table" or not Finite(T.start) or type(T.splits) ~= "table" then return false end
+    for _, Sp in ipairs(T.splits) do
+        if type(Sp) ~= "table" or type(Sp.biome) ~= "string" or not Finite(Sp.at) or Sp.at < 0 then return false end
+    end
+    if T.biome ~= nil and type(T.biome) ~= "string" then return false end
+    if T.cycle ~= nil and (not Finite(T.cycle) or T.cycle < 0) then return false end
+    if T.saved ~= nil and not Finite(T.saved) then return false end
+    return true
 end
 
 -- The run timer's state as Lua source, for state/timer.lua.
@@ -131,21 +164,63 @@ function Overlay.SaveTimer(Timer)
     for _, Sp in ipairs(Timer.splits or {}) do
         Parts[#Parts + 1] = string.format("{ biome = %q, at = %.17g }", tostring(Sp.biome), Sp.at)
     end
-    return string.format("-- SpeedrunKit's run timer: written at a fresh cycle and at each split.\nreturn { start = %.17g, splits = { %s } }\n",
-        Timer.start, table.concat(Parts, ", "))
+    local Fields = { string.format("start = %.17g", Timer.start) }
+    if type(Timer.biome) == "string" then Fields[#Fields + 1] = string.format("biome = %q", Timer.biome) end
+    if Finite(Timer.cycle) and Finite(Timer.saved) then
+        Fields[#Fields + 1] = string.format("cycle = %.17g, saved = %.17g", Timer.cycle, Timer.saved)
+    end
+    Fields[#Fields + 1] = "splits = { " .. table.concat(Parts, ", ") .. " }"
+    return "-- SpeedrunKit's run timer: written at a fresh cycle and at each split.\nreturn { "
+        .. table.concat(Fields, ", ") .. " }\n"
 end
 
--- The run timer's state from state/timer.lua's text, or nil for anything else. It runs with no globals.
+-- The run timer's state from state/timer.lua's text, or nil for anything else, a value that is not a
+-- time included. It runs with no globals.
 function Overlay.LoadTimer(Text)
     if type(Text) ~= "string" or Text == "" then return nil end
     local Chunk = load(Text, "timer", "t", {})
     if not Chunk then return nil end
     local Ok, R = pcall(Chunk)
-    if not Ok or type(R) ~= "table" or type(R.start) ~= "number" or type(R.splits) ~= "table" then return nil end
-    for _, Sp in ipairs(R.splits) do
-        if type(Sp) ~= "table" or type(Sp.biome) ~= "string" or type(Sp.at) ~= "number" then return nil end
-    end
+    if not Ok or not ValidTimer(R) then return nil end
     return R
+end
+
+-- Whether a timer can be the cycle's under way: its run at least as long as the cycle, and the cycle
+-- time neither below the one saved with it nor further on than the clock allows since. A timer from
+-- another cycle still passes when its times happen to fit.
+function Overlay.TimerMatches(Timer, CycleTime, Now)
+    if not ValidTimer(Timer) or not Finite(CycleTime) or not Finite(Now) then return false end
+    if Now - Timer.start < CycleTime - SLACK then return false end
+    if Timer.cycle ~= nil and Timer.saved ~= nil then
+        if CycleTime < Timer.cycle - SLACK then return false end
+        if CycleTime > Timer.cycle + (Now - Timer.saved) + SLACK then return false end
+    end
+    return true
+end
+
+-- A cycle starting. A fresh one (the cycle time under 1 s, RE-104) starts a new timer, at the wall time
+-- its clock started. Any other start (a resume, a continued cycle) keeps Timer if it can be this cycle's,
+-- else there is none: "-" rather than a wrong time. Returns the timer and whether it is new.
+function Overlay.CycleStarted(Timer, CycleTime, Now, Biome)
+    if not Finite(CycleTime) or not Finite(Now) then return nil, false end
+    if CycleTime < 1 then
+        return { start = Now - math.max(CycleTime, 0), splits = {}, biome = type(Biome) == "string" and Biome or nil,
+            cycle = CycleTime, saved = Now }, true
+    end
+    if Overlay.TimerMatches(Timer, CycleTime, Now) then return Timer, false end
+    return nil, false
+end
+
+-- One of the six biomes entered: a split at its time, unless the timer is in that biome already (a
+-- resume enters it again). The cycle time, when known, is kept with it for TimerMatches. true when a
+-- split was added (and the timer should be saved).
+function Overlay.Split(Timer, Biome, Now, CycleTime)
+    if type(Timer) ~= "table" or type(Timer.splits) ~= "table" or type(Biome) ~= "string" or not Finite(Now) then return false end
+    if Timer.biome == Biome then return false end
+    Timer.splits[#Timer.splits + 1] = { biome = Biome, at = math.max(Now - Timer.start, 0) }
+    Timer.biome = Biome
+    if Finite(CycleTime) then Timer.cycle, Timer.saved = CycleTime, Now end
+    return true
 end
 
 -- The overlay settings from settings.lua, each wrong value defaulted or clamped with a warning.

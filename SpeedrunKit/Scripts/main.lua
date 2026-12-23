@@ -10,7 +10,7 @@
 -- PlayerWeapon:MulticastSetupWeaponForPlayer that every roll runs inside, and the game's own chances
 -- are put back in the callback after it (RE-074, RE-076). The game's trait switches (RE-068) are set
 -- and put back the same way. Nothing is changed in the daily challenge or the Tower. The mod writes
--- no files, saves or flags.
+-- no saves or flags, and one file: the overlay's run timer, state/timer.lua.
 --
 --   srk_status     rules set, switches, what each weapon's roll will use, and what the last rolls did
 --   srk_use NAME   use the rules set rules/NAME.lua until the game is restarted (settings.lua picks
@@ -20,10 +20,12 @@
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
 --   srk_spawn WEAPON [COUNT]  spawns that weapon's pickup in front of you with the game's own SpawnActor
 --                  cheat (up to 10), to test the rules; refused in the daily challenge and the Tower
---   srk_selftest   the tests of the rules logic
+--   srk_overlay [none|minimal|extended]  the overlay's mode; without a name it cycles, like its key (F6)
+--   srk_selftest   the tests of the rules, layout and overlay logic
 --
--- Status: built 23 Dec 2026, not tested in game. The names and calls below are read in the game's
--- code (RE-073, RE-074, RE-076) and UE4SS's docs, not seen working.
+-- Status: the rolls (0.1.0) and the layouts (0.2.0) tested in game on 23 Dec 2026; the overlay (0.3.0)
+-- built, not tested in game yet. Its names and calls are read in the game's code (RE-101 to RE-104)
+-- and UE4SS's docs, not seen working.
 -- Research: returnal-mods/SpeedrunKit/RESEARCH.md; returnal-save-editor research/reverse-engineering.
 
 local UEHelpers = require("UEHelpers")
@@ -178,11 +180,27 @@ local function StartSet()
     return Settings.rules
 end
 
+-- A file's whole text, or nil when it can't be read (or UE4SS gives no io).
+local function FileText(Path)
+    if type(Path) ~= "string" or type(io) ~= "table" or not io.open then return nil end
+    local F = io.open(Path, "rb")
+    if not F then return nil end
+    local Text = F:read("a")
+    F:close()
+    return Text
+end
+
+-- The rules set's table, or nil and why; with the fingerprint of the file it came from (overlay line
+-- 1), taken as it is loaded, so the overlay names the rules in effect.
 local function LoadRules()
     SetName = SetName or StartSet()
     local Rules, Err, Path = LoadTable("rules/" .. SetName .. ".lua")
-    if Rules then RulesPath = Path end
-    return Rules, Err
+    local Print = nil
+    if Rules then
+        RulesPath = Path
+        Print = Overlay.RulesFingerprint(FileText(Path))
+    end
+    return Rules, Err, Print
 end
 
 -- The table -----------------------------------------------------------------------------------
@@ -418,6 +436,7 @@ end
 local State = {
     rules = nil, rulesError = nil, off = false, plan = nil, warnings = {}, switches = nil,
     tableAddress = nil, originals = nil, fields = nil,
+    fingerprint = nil, -- of the rules file in effect, for the overlay; nil when the rules are off
 }
 
 -- Set when a daily challenge has been started in this game session: from then on every roll is
@@ -480,10 +499,16 @@ local function RestoreSoon(Mine)
 end
 
 -- A roll SpeedrunKit does not touch: the game's own chances, and the switches at their defaults.
+-- The overlay's tag for a roll left alone (line 8), by its counter.
+local ROLL_TAGS = {
+    off = "rules off", challenge = "daily challenge, left alone", unchecked = "not checked, left alone",
+    tower = "Tower, left alone", failed = "table unreadable, left alone", unknown = "not in the table",
+}
+
 local function LeaveAlone(Counter, Text)
     Rolls[Counter] = Rolls[Counter] + 1
     Rolls.last = Text
-    Rolls.reason = Text:match(": (.*)$") or Text -- the overlay's tag for this roll
+    Rolls.reason = ROLL_TAGS[Counter] or Counter
     ResetSwitches(Text)
 end
 
@@ -771,8 +796,23 @@ end
 
 local Ov = {
     lastLoad = nil, loadTime = nil, lastRoll = nil, deathsSession = 0, cycles = 0, loads = 0,
-    timer = nil, enteredAt = {}, ioWarned = false,
+    timer = nil, -- the run timer of the cycle under way
+    pending = nil, -- the timer read from state/timer.lua at start-up, until a cycle's start says it is this cycle's
+    enteredAt = {}, biome = nil, biomeName = nil, pc = nil, ioWarned = false, cycleWarned = false,
 }
+
+-- The player controller, kept: UEHelpers.GetPlayerController looks through every object (FindAllOf),
+-- so it is looked for again only when MayLook says so and the kept one is gone. A biome entry forgets
+-- it, since a new world may bring a new one.
+local function PlayerController(MayLook)
+    if Valid(Ov.pc) then return Ov.pc end
+    Ov.pc = nil
+    if MayLook then
+        pcall(function() Ov.pc = UEHelpers.GetPlayerController() end)
+        if not Valid(Ov.pc) then Ov.pc = nil end
+    end
+    return Ov.pc
+end
 
 -- Wall time in seconds, to the millisecond (KismetMathLibrary), or in whole seconds (os.time).
 local function WallNow()
@@ -786,6 +826,20 @@ local function WallNow()
         end
     end)
     return Value or os.time()
+end
+
+-- The game's cycle time (RE-104) in seconds, read with WorldContext as the world, else with the player
+-- controller; nil if it can't be read.
+local function CycleTime(WorldContext, MayLook)
+    local T = nil
+    pcall(function()
+        if Valid(WorldContext) then T = tonumber(StaticFindObject(STATICS_CDO):GetGameplayTime(WorldContext)) end
+    end)
+    if T == nil then
+        local PC = PlayerController(MayLook)
+        if PC then pcall(function() T = tonumber(StaticFindObject(STATICS_CDO):GetGameplayTime(PC)) end) end
+    end
+    return T
 end
 
 local function TimerPath()
@@ -803,7 +857,7 @@ local function SaveTimerFile()
     if not F then
         if not Ov.ioWarned then
             Ov.ioWarned = true
-            Out(nil, "overlay: the run timer can't be saved to " .. tostring(Path) .. ", so it starts over after a relaunch")
+            Out(nil, "overlay: the run timer can't be saved to " .. tostring(Path) .. ", so after a relaunch it shows - until the next fresh cycle")
         end
         return
     end
@@ -812,62 +866,64 @@ local function SaveTimerFile()
 end
 
 local function LoadTimerFile()
-    local Path = TimerPath()
-    if not Path or type(io) ~= "table" or not io.open then return nil end
-    local F = io.open(Path, "r")
-    if not F then return nil end
-    local Text = F:read("a")
-    F:close()
-    return Overlay.LoadTimer(Text)
+    return Overlay.LoadTimer(FileText(TimerPath()))
 end
 
--- Every biome entry: its time, and a split for one of the six, but not twice in a row for the
--- same biome, since a resume enters it again.
-local function OverlayOnBiomeChanged(Id)
+-- Every biome entry: its time, the biome line 2 checks for the Tower, and a split for one of the six
+-- (srk_overlay's Split: none when the timer is in that biome already, as after a resume).
+local function OverlayOnBiomeChanged(Id, WorldContext)
     local Biome = tonumber(Id)
     if not Biome or Biome == 0 then return end
     Layout.decision = nil
+    Ov.pc = nil
+    Ov.biome = Biome
     Ov.enteredAt[Biome] = WallNow()
     local B = Seeds.BiomeOfId(Biome)
-    if B and Ov.timer then
-        local Last = Ov.timer.splits[#Ov.timer.splits]
-        if not (Last and Last.biome == B.name) then
-            Ov.timer.splits[#Ov.timer.splits + 1] = { biome = B.name, at = WallNow() - Ov.timer.start }
-            SaveTimerFile()
-        end
-    end
+    Ov.biomeName = B and B.name or nil
+    if B and Ov.timer and Overlay.Split(Ov.timer, B.name, WallNow(), CycleTime(WorldContext, false)) then SaveTimerFile() end
 end
 
--- A biome reaching Running (2): the layout it loaded, its source, and how long it took.
+-- A biome reaching Running (2): the layout it loaded and its source (line 4), from a status of this
+-- biome's own generator only, as Seeds.Outcome checks; and how long it took (line 6), once per entry.
 local function OnBiomeStateChanged(Id, NewState)
     if tonumber(NewState) ~= 2 then return end
     local Biome = tonumber(Id)
     local B = Seeds.BiomeOfId(Biome)
-    local Text = LayoutStatus()
-    local P = Seeds.ParseStatus(Text)
-    local Where = (P and not P.error) and (P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "") .. "/" .. tostring(P.seed))
-        or tostring(Text or "-")
-    local Source = "the game's own"
-    local D = Layout.decision
-    if D and B and D.generator == B.generator then
-        Source = D.source
-        if D.seed and P and not P.error and P.seed ~= D.seed then Source = "not the forced seed: a resumed cycle keeps its layout" end
+    local Name = B and B.name or ("biome " .. tostring(Biome))
+    local P = Seeds.ParseStatus(LayoutStatus())
+    if B and P and not P.error and P.generator == B.generator then
+        local Where = P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "") .. "/" .. tostring(P.seed)
+        local Source = "the game's own"
+        local D = Layout.decision
+        if D and D.generator == B.generator then
+            Source = D.source
+            if D.seed and P.seed ~= D.seed then Source = "not the forced seed: a resumed cycle keeps its layout" end
+        end
+        Ov.lastLoad = Name .. " " .. Where .. " (" .. Source .. ")"
+    else
+        Ov.lastLoad = Name .. " - (" .. (B and "its layout could not be read" or "the game's own") .. ")"
     end
-    Ov.lastLoad = (B and B.name or ("biome " .. tostring(Biome))) .. " " .. Where .. " (" .. Source .. ")"
     local Entered = Biome and Ov.enteredAt[Biome]
-    Ov.loadTime = Entered and (WallNow() - Entered) or nil
-    Ov.loads = Ov.loads + 1
+    if Entered then
+        Ov.loadTime = WallNow() - Entered
+        Ov.enteredAt[Biome] = nil
+        Ov.loads = Ov.loads + 1
+    end
 end
 
--- A cycle starting. The cycle time near 0 marks a fresh cycle (RE-104): the run timer starts over.
--- Any other start (a resume, a continued cycle) keeps the timer, from the file after a relaunch.
-local function OnGameplayStarted()
-    local T = nil
-    pcall(function() T = tonumber(StaticFindObject(STATICS_CDO):GetGameplayTime(UEHelpers.GetPlayerController())) end)
-    if T and T < 1 then
+-- A cycle starting (srk_overlay's CycleStarted): a fresh one starts the run timer over; any other start
+-- (a resume, a continued cycle) keeps it only if it can be this cycle's, else line 12 shows -. The HUD
+-- that sent the event is the world the cycle time is read in.
+local function OnGameplayStarted(Hud)
+    local T = CycleTime(Hud, true)
+    local Timer, Fresh = Overlay.CycleStarted(Ov.timer or Ov.pending, T, WallNow(), Ov.biomeName)
+    Ov.timer, Ov.pending = Timer, nil
+    if Fresh then
         Ov.cycles = Ov.cycles + 1
-        Ov.timer = { start = WallNow(), splits = {} }
         SaveTimerFile()
+    elseif T == nil and not Ov.cycleWarned then
+        Ov.cycleWarned = true
+        Out(nil, "overlay: the cycle time could not be read when a cycle started, so the run timer shows -")
     end
 end
 
@@ -875,15 +931,15 @@ end
 local function Prepare(Reason, Ar, Override)
     if Pending then Restore("before reading the rules again") end
     if Override then
-        State.rules, State.rulesError, State.off = Override, nil, true
+        State.rules, State.rulesError, State.off, State.fingerprint = Override, nil, true, nil
     else
-        local Rules, Err = LoadRules()
+        local Rules, Err, Print = LoadRules()
         if not Rules then
             State.rulesError = Err
             Out(Ar, Err .. "; the previous rules stay in effect")
             return false
         end
-        State.rules, State.rulesError, State.off = Rules, nil, false
+        State.rules, State.rulesError, State.off, State.fingerprint = Rules, nil, false, Print
     end
     PrepareSeeds(Ar)
     State.plan = nil
@@ -1021,14 +1077,20 @@ local function DescribeWeapon(Weapon)
     return DescribeWeaponWith(Weapon, Fields)
 end
 
--- Every roll is described for the overlay (line 8); only the ones the rules applied are logged.
+-- The rolls the rules applied are logged. Every pickup's roll is described for the overlay (line 8); a
+-- weapon without traits (the melee blade runs this too) has nothing to show and leaves the line.
 local function AfterRoll(Weapon)
     local Applied = Pending ~= nil
     if Applied then Restore("after the roll") end
     local Ok, Line = pcall(DescribeWeapon, Weapon)
-    local Text = Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")
-    Ov.lastRoll = Text .. " (" .. (Applied and "rules" or (Rolls.reason or "the game's own")) .. ")"
-    if Applied then Out(nil, "rolled with set \"" .. tostring(SetName) .. "\": " .. Text) end
+    if Applied then
+        Out(nil, "rolled with set \"" .. tostring(SetName) .. "\": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
+    end
+    local Traits = nil
+    pcall(function() Traits = Weapon.TraitsRuntime:GetArrayNum() end)
+    if Ok and type(Traits) == "number" then
+        Ov.lastRoll = (Line:gsub(", owned by [^:]+:", ":")) .. " (" .. (Applied and "rules" or (Rolls.reason or "the game's own")) .. ")"
+    end
 end
 
 local HookDone = false
@@ -1083,9 +1145,10 @@ local function RegisterLayoutHooks()
         end)
         if not Okay then Out(nil, "on a biome change: " .. tostring(Problem)) end
         local OkOverlay, ProblemOverlay = pcall(function()
-            local Id = nil
+            local Id, Object = nil, nil
             pcall(function() Id = NewBiome:get() end)
-            OverlayOnBiomeChanged(Id)
+            pcall(function() Object = Context:get() end)
+            OverlayOnBiomeChanged(Id, Object)
         end)
         if not OkOverlay then Out(nil, "overlay, on a biome change: " .. tostring(ProblemOverlay)) end
     end)
@@ -1094,26 +1157,34 @@ local function RegisterLayoutHooks()
     return Ok
 end
 
+local OverlayHooks = {} -- [function path] = true once its hook is in
 local OverlayHookDone = false
 
--- The overlay's records: a biome's state, a cycle's start, a death. Tried like the roll hook.
+-- The overlay's records: a biome's state, a cycle's start, a death. Tried like the roll hook; each is
+-- registered once, so a retry after one failed never adds a second copy of the others.
 local function RegisterOverlayHooks()
     if OverlayHookDone then return true end
     local function Hook(Path, Handler)
+        if OverlayHooks[Path] then return true end
         local Ok, Err = pcall(RegisterHook, Path, function(Context, A, B)
-            local Okay, Problem = pcall(Handler, A, B)
+            local Okay, Problem = pcall(Handler, Context, A, B)
             if not Okay then Out(nil, "overlay, " .. Path .. ": " .. tostring(Problem)) end
         end)
         Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+        if Ok then OverlayHooks[Path] = true end
         return Ok
     end
-    local A = Hook(BIOME_STATE_CHANGED, function(Biome, NewState)
-        local Id, State = nil, nil
+    local A = Hook(BIOME_STATE_CHANGED, function(_, Biome, NewState)
+        local Id, Value = nil, nil
         pcall(function() Id = Biome:get() end)
-        pcall(function() State = NewState:get() end)
-        OnBiomeStateChanged(Id, State)
+        pcall(function() Value = NewState:get() end)
+        OnBiomeStateChanged(Id, Value)
     end)
-    local B = Hook(GAMEPLAY_STARTED, function() OnGameplayStarted() end)
+    local B = Hook(GAMEPLAY_STARTED, function(Context)
+        local Hud = nil
+        pcall(function() Hud = Context:get() end)
+        OnGameplayStarted(Hud)
+    end)
     local C = Hook(DEATH_RECORDED, function() Ov.deathsSession = Ov.deathsSession + 1 end)
     OverlayHookDone = A and B and C
     return OverlayHookDone
@@ -1125,8 +1196,7 @@ end
 
 local View = {
     mode = "none", widget = nil, text = nil, loop = 0, tick = 0, cache = {}, errorLogged = false,
-    settings = Overlay.Settings(nil), warnings = {}, fingerprint = nil, fingerprintFor = nil,
-    fpsFrames = nil, fpsAt = nil,
+    settings = Overlay.Settings(nil), warnings = {}, fpsFrames = nil, fpsAt = nil,
 }
 local NotifyDone = false -- set at start-up, when the generator notification is in
 
@@ -1134,6 +1204,13 @@ local function Attempt(F)
     local Ok, Value = pcall(F)
     if Ok then return Value end
     return nil
+end
+
+-- F on the game thread at the start of an engine tick when UE4SS offers that (as RestoreSoon does), so
+-- the widget is never made or removed inside another call, such as a paint.
+local function AtTick(F)
+    if EGameThreadMethod and EGameThreadMethod.EngineTick and pcall(ExecuteInGameThread, F, EGameThreadMethod.EngineTick) then return end
+    ExecuteInGameThread(F)
 end
 
 -- settings.lua's overlay table; the key is checked against UE4SS's Key table.
@@ -1147,46 +1224,22 @@ local function ReadOverlaySettings()
     View.settings, View.warnings = S, W
 end
 
--- Line 1: FNV-1a of the rules file's bytes, worked out again after a set switch.
-local function CurrentFingerprint()
-    local For = tostring(SetName) .. "|" .. tostring(RulesPath)
-    if View.fingerprintFor == For then return View.fingerprint end
-    local Text = nil
-    if RulesPath and type(io) == "table" and io.open then
-        local F = io.open(RulesPath, "rb")
-        if F then
-            Text = F:read("a")
-            F:close()
-        end
-    end
-    View.fingerprint = Overlay.Fingerprint(Text or (tostring(SetName) .. Core.VERSION))
-    View.fingerprintFor = For
-    return View.fingerprint
-end
-
+-- Line 2, from what SpeedrunKit already knows, so it costs no search: the rules (off, or none loaded),
+-- the daily challenge, and the biome last entered for the Tower.
 local function OverlayState(PC)
-    if State.off then return "rules off" end
-    if ChallengeStarted or InChallenge(PC) == true or ChallengeActive() == true then return "left to the game (daily challenge)" end
-    local Biome = CurrentBiome()
-    if Biome and TOWER_BIOMES[Biome] then return "left to the game (Tower)" end
+    if State.off or not State.rules then return "rules off" end
+    if ChallengeStarted or (PC and InChallenge(PC) == true) then return "left to the game (daily challenge)" end
+    if Ov.biome and TOWER_BIOMES[Ov.biome] then return "left to the game (Tower)" end
     return "rules on"
 end
 
--- Line 7: the weapon the player holds, as srk_weapons describes it.
+-- Line 7: the gun in the player's hand (RE-073), as srk_weapons describes it.
 local function HeldWeapon(Pawn)
-    local List = Attempt(function() return FindAllOf(WEAPON_CLASS) end)
-    if type(List) ~= "table" then return nil end
-    local Here = Pawn:GetAddress()
-    for _, W in ipairs(List) do
-        if Valid(W) then
-            local Owner = Attempt(function() return W:GetOwner() end)
-            if Valid(Owner) and Owner:GetAddress() == Here then
-                local Line = Attempt(function() return DescribeWeapon(W) end)
-                if Line then return (Line:gsub(", owned by [^:]+:", ":")) end
-            end
-        end
-    end
-    return nil
+    local Gun = Attempt(function() return Pawn:GetSelectedGun() end)
+    if not Valid(Gun) then Gun = Attempt(function() return Pawn.CurrentGun end) end
+    if not Valid(Gun) then return nil end
+    local Line = Attempt(function() return DescribeWeapon(Gun) end)
+    return Line and (Line:gsub(", owned by [^:]+:", ":")) or nil
 end
 
 -- Line 14: frames between two refreshes over the time between them; else 1 / the frame time.
@@ -1197,29 +1250,37 @@ local function FrameRate(PC)
     if Frames then
         if View.fpsFrames and View.fpsAt and Now > View.fpsAt then Fps = (Frames - View.fpsFrames) / (Now - View.fpsAt) end
         View.fpsFrames, View.fpsAt = Frames, Now
-    else
+    elseif PC then
         local Delta = Attempt(function() return tonumber(StaticFindObject(GAMEPLAY_STATICS_CDO):GetWorldDeltaSeconds(PC)) end)
         if Delta and Delta > 0 then Fps = 1 / Delta end
     end
     return Fps
 end
 
--- The values of the sixteen lines (srk_overlay's Compose), each read in pcall; "-" when not known.
-local function Snapshot(Slow)
+-- The values of the lines the mode shows (srk_overlay's Compose), each read in pcall; "-" when not
+-- known. Minimal reads only what SpeedrunKit keeps. Extended reads the player too, and the slow values
+-- (the story flags, the gun in hand) on every fourth refresh.
+local function Snapshot(Mode, Slow)
     local S = View.cache
-    local PC = UEHelpers.GetPlayerController()
-    local HasPC = Valid(PC)
-    local Pawn = HasPC and Attempt(function() return PC.Pawn end) or nil
+    local PC = PlayerController(Slow)
+    S.version, S.set, S.fingerprint = Core.VERSION, SetName, State.fingerprint
+    if Slow or S.state == nil then S.state = Attempt(function() return OverlayState(PC) end) end
+    S.layout = Ov.lastLoad
+    if Ov.timer then
+        S.rta, S.split = WallNow() - Ov.timer.start, Ov.timer.splits[#Ov.timer.splits]
+    else
+        S.rta, S.split = nil, nil
+    end
+    if Mode ~= "extended" then return S end
+    local Pawn = PC and Attempt(function() return PC.Pawn end) or nil
     if not Valid(Pawn) then Pawn = nil end
     local Statics = StaticFindObject(STATICS_CDO)
-    local HasStatics = HasPC and Valid(Statics)
-    S.version, S.set, S.fingerprint = Core.VERSION, SetName, CurrentFingerprint()
-    S.state = Attempt(function() return OverlayState(PC) end)
+    local HasStatics = PC ~= nil and Valid(Statics)
     S.warnings = #(State.warnings or {}) + #(Layout.warnings or {}) + #View.warnings
-    S.layout, S.loadTime, S.lastRoll = Ov.lastLoad, Ov.loadTime, Ov.lastRoll
+    S.loadTime, S.lastRoll = Ov.loadTime, Ov.lastRoll
     if Slow then
         local Upcoming = {}
-        local Flags = (Layout.norm and HasPC) and ReadFlags(PC) or nil
+        local Flags = (Layout.norm and PC) and ReadFlags(PC) or nil
         for i, B in ipairs(Seeds.BIOMES) do
             local Seed = nil
             local Entry = Layout.layouts and Layout.layouts.generators[B.generator]
@@ -1248,28 +1309,23 @@ local function Snapshot(Slow)
         S.roomName = Attempt(function() return StaticFindObject(HELPERS_CDO):GetRoomNameByIndex(PC, S.roomIndex):ToString() end)
     end
     S.cycleTime = HasStatics and Attempt(function() return tonumber(Statics:GetGameplayTime(PC)) end) or nil
-    if Ov.timer then
-        S.rta = WallNow() - Ov.timer.start
-        S.split = Ov.timer.splits[#Ov.timer.splits]
-    else
-        S.rta, S.split = nil, nil
-    end
     S.fps = FrameRate(PC)
     S.deathsSession, S.cycles, S.loads, S.rollsApplied = Ov.deathsSession, Ov.cycles, Ov.loads, Rolls.applied
     S.deathsProfile = HasStatics and Attempt(function() return tonumber(Statics:GetPlayerDeathCount(PC, 0)) end) or nil
     return S
 end
 
--- The widget, made again when a biome load, a restart or a resume has taken it off the viewport.
--- Never two: a stale one is removed first. nil when the class or the player is not there yet.
-local function EnsureWidget()
+-- The widget, made again when a biome load, a restart or a resume has taken it off the viewport. Never
+-- two: one still alive is removed first; one already gone is only forgotten, since a call on it could
+-- reach freed memory. nil when the class or the player is not there yet.
+local function EnsureWidget(MayLook)
     if Valid(View.widget) and Attempt(function() return View.widget:IsInViewport() end) == true then return View.widget end
-    if View.widget then pcall(function() View.widget:RemoveFromParent() end) end
+    if Valid(View.widget) then pcall(function() View.widget:RemoveFromParent() end) end
     View.widget, View.text = nil, nil
     local Class = StaticFindObject(WIDGET_CLASS)
-    local PC = UEHelpers.GetPlayerController()
+    local PC = PlayerController(MayLook)
     local Lib = StaticFindObject(WIDGET_LIB)
-    if not (Valid(Class) and Valid(PC) and Valid(Lib)) then return nil end
+    if not (Valid(Class) and PC and Valid(Lib)) then return nil end
     local W = Attempt(function() return Lib:Create(PC, Class, PC) end)
     if not Valid(W) then return nil end
     W:AddToViewport(1000)
@@ -1292,16 +1348,17 @@ local function EnsureWidget()
     return W
 end
 
--- The loop, on the game thread, only while the mode is not none. A new mode ends the old loop.
+-- The loop, at engine ticks, only while the mode is not none. A new mode ends the old loop.
 local function Refresh(Mine)
     ExecuteWithDelay(View.settings.refresh_ms, function()
-        ExecuteInGameThread(function()
+        AtTick(function()
             if View.loop ~= Mine or View.mode == "none" then return end
             local Ok, Problem = pcall(function()
                 View.tick = View.tick + 1
-                local W = EnsureWidget()
+                local Slow = View.tick % 4 == 1
+                local W = EnsureWidget(Slow)
                 if W then
-                    local Text = Overlay.Compose(View.mode, Snapshot(View.tick % 4 == 1))
+                    local Text = Overlay.Compose(View.mode, Snapshot(View.mode, Slow))
                     if Text ~= View.text then
                         W:SetText(FText(Text))
                         View.text = Text
@@ -1322,26 +1379,28 @@ local function SetMode(Mode)
     View.mode = Mode
     View.loop = View.loop + 1
     if Mode == "none" then
-        if View.widget then pcall(function() View.widget:RemoveFromParent() end) end
+        if Valid(View.widget) then pcall(function() View.widget:RemoveFromParent() end) end
         View.widget, View.text = nil, nil
     else
         View.tick = 0
         Refresh(View.loop)
     end
     pcall(function()
-        StaticFindObject(HUD_CDO):HUDShowOverlayNotification(UEHelpers.GetPlayerController(), FText("SpeedrunKit overlay: " .. Mode), 1.5)
+        StaticFindObject(HUD_CDO):HUDShowOverlayNotification(PlayerController(true), FText("SpeedrunKit overlay: " .. Mode), 1.5)
     end)
 end
 
 local function OverlayStatus(Ar)
     Out(Ar, string.format("overlay: %s (%s cycles it), widget %s, record hooks %s; corner %s, size %d, refresh %d ms",
         View.mode, View.settings.key, Valid(View.widget) and "made" or "not made",
-        OverlayHookDone and "registered" or "not registered", View.settings.corner, View.settings.size, View.settings.refresh_ms))
+        OverlayHookDone and "registered" or "not all registered", View.settings.corner, View.settings.size, View.settings.refresh_ms))
     if Ov.timer then
         Out(Ar, string.format("run timer: %s since its start, %d splits%s", Overlay.FormatTime(WallNow() - Ov.timer.start),
             #Ov.timer.splits, Ov.ioWarned and " (not saved: no file access)" or ""))
+    elseif Ov.pending then
+        Out(Ar, "run timer: read from state/timer.lua; shown once a cycle's start says it is this cycle's")
     else
-        Out(Ar, "run timer: not started (it starts at a fresh cycle)")
+        Out(Ar, "run timer: none (it starts at a fresh cycle)")
     end
     for _, W in ipairs(View.warnings) do Out(Ar, "overlay warning: " .. W) end
 end
@@ -1599,15 +1658,21 @@ end)
 Out(nil, "NotifyOnNewObject " .. GENERATOR_CLASS .. ": " .. tostring(OkNotify) .. (OkNotify and "" or (" " .. tostring(ErrNotify))))
 NotifyDone = OkNotify
 
--- The overlay's key (settings.lua; F6 by default) cycles none, minimal, extended.
-ReadOverlaySettings()
-local OkKey, ErrKey = pcall(RegisterKeyBind, Key[View.settings.key], function()
-    ExecuteInGameThread(function() SetMode(Overlay.NextMode(View.mode)) end)
+-- The overlay's key (settings.lua; F6 by default) cycles none, minimal, extended. The overlay's steps
+-- here are in pcall, so none of them can stop the rules and layouts below from starting.
+local OkSettings, ErrSettings = pcall(ReadOverlaySettings)
+if not OkSettings then Out(nil, "overlay settings: " .. tostring(ErrSettings) .. "; the defaults are used") end
+local OkKey, ErrKey = pcall(function()
+    RegisterKeyBind(Key[View.settings.key], function()
+        AtTick(function() SetMode(Overlay.NextMode(View.mode)) end)
+    end)
 end)
 Out(nil, "overlay key " .. View.settings.key .. ": " .. tostring(OkKey) .. (OkKey and "" or (" " .. tostring(ErrKey))))
 
--- The run timer as it was saved: after a relaunch it keeps counting (the user, 23 Dec).
-Ov.timer = LoadTimerFile()
+-- The run timer as it was saved. After a relaunch it keeps counting (the user, 23 Dec), once the
+-- cycle's start says it is this cycle's.
+local OkTimer, SavedTimer = pcall(LoadTimerFile)
+Ov.pending = OkTimer and SavedTimer or nil
 
 SetName = StartSet()
 Out(nil, "SpeedrunKit " .. Core.VERSION .. " loaded, rules set \"" .. SetName .. "\"")

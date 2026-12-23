@@ -419,6 +419,66 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
             and St.start == "none" and St.key == "F6" and #Wn == 4, #Wn)
         St, Wn = Overlay.Settings(nil)
         Check("overlay: settings default", St.refresh_ms == 250 and St.size == 14 and #Wn == 0)
+        -- The final review's checks (0.3.0): every line with values, the edges, and the timer's transitions.
+        local All = { version = "0.3.0", set = "glitchless", fingerprint = "61ff42aa", state = "rules on", warnings = 0,
+            layout = "Overgrown Ruins 000000000000/x2x/1011824799 (forced)",
+            upcoming = { { name = "Overgrown Ruins", seed = 1011824799 }, { name = "Crimson Wastes", seed = 2513707001 },
+                { name = "Derelict Citadel" }, { name = "Echoing Ruins", seed = 7 }, { name = "Fractured Wastes", seed = 8 },
+                { name = "Abyssal Scar", seed = 9 } },
+            loadTime = 12.34, weapon = "Spitmaw Blaster, weapon level 12: Hollow Point 1",
+            lastRoll = "Tachyomatic Carbine, weapon level 13: Rapid Fire 1 (rules)",
+            level = 12, maxLevel = 30, hp = 199.6, maxHp = 250, obolites = 1234.4, roomIndex = 7, roomName = "Room_A",
+            rta = 760.04, split = { biome = "Crimson Wastes", at = 662.1 }, cycleTime = 754.25, fps = 59.6,
+            deathsSession = 2, deathsProfile = 41, cycles = 3, loads = 5, rollsApplied = 9, hooks = { "roll", "biome" },
+            problems = 0 }
+        local AllText = "SpeedrunKit 0.3.0 | glitchless | 61ff42\nrules on\nwarnings 0\n"
+            .. "layout Overgrown Ruins 000000000000/x2x/1011824799 (forced)\n"
+            .. "next act 1: Overgrown Ruins 1011824799 | Crimson Wastes 2513707001 | Derelict Citadel random\n"
+            .. "next act 2: Echoing Ruins 7 | Fractured Wastes 8 | Abyssal Scar 9\n"
+            .. "loaded in 12.3 s\nweapon Spitmaw Blaster, weapon level 12: Hollow Point 1\n"
+            .. "last roll Tachyomatic Carbine, weapon level 13: Rapid Fire 1 (rules)\n"
+            .. "level 12 (next tier at 15) | improved 13-14 | shop 15\nintegrity 200/250 | obolites 1234\n"
+            .. "room 7 Room_A\nrun 00:12:40.0 | Crimson Wastes 00:11:02.1\ncycle 00:12:34.2\nfps 60\n"
+            .. "deaths 2 (profile 41) | cycles 3 | loads 5 | rolls 9\nhooks roll biome | problems 0"
+        local Shown = Overlay.Compose("extended", All)
+        Check("overlay: extended, every line", Shown == AllText, Shown)
+        local L0, LMax = Overlay.Levels(0, 30), Overlay.Levels(30, 30)
+        Check("overlay: levels at 0 and at the maximum", L0.next == 5 and L0.improved[1] == 1 and L0.improved[2] == 2
+            and L0.shop == 3 and LMax.next == nil and LMax.improved[1] == 30 and LMax.improved[2] == 30 and LMax.shop == 30
+            and Overlay.Compose("extended", { level = 30, maxLevel = 30 })
+                :find("\nlevel 30 (all tiers) | improved 30-30 | shop 30\n", 1, true) ~= nil)
+        Check("overlay: values that are not numbers show -", Overlay.FormatTime(1 / 0) == "-" and Overlay.FormatTime(0 / 0) == "-"
+            and Overlay.Compose("extended", { fps = 1 / 0, hp = 0 / 0 }):find("\nintegrity -/- | obolites -\n", 1, true) ~= nil
+            and Overlay.Compose("extended", { fps = 1 / 0 }):find("\nfps -\n", 1, true) ~= nil)
+        local Unprintable = setmetatable({}, { __tostring = function() error("unprintable") end })
+        Shown = Overlay.Compose("minimal", { version = "0.3.0", split = { biome = Unprintable } })
+        Check("overlay: a line that can't be shown is -, the others stay", Shown == "SpeedrunKit 0.3.0 | - | -\n-\nlayout -\n-", Shown)
+        Check("overlay: rules fingerprint, line endings", Overlay.RulesFingerprint("a\r\nb\r\n") == Overlay.Fingerprint("a\nb\n")
+            and Overlay.RulesFingerprint("foobar") == "bf9cf968" and Overlay.RulesFingerprint(nil) == nil)
+        local Run, IsFresh = Overlay.CycleStarted(nil, 0.5, 1000.5, "Overgrown Ruins")
+        Check("overlay: a fresh cycle starts the timer", IsFresh == true and Run.start == 1000 and #Run.splits == 0
+            and Run.biome == "Overgrown Ruins" and Run.cycle == 0.5 and Run.saved == 1000.5)
+        Check("overlay: a biome entered again adds no split", Overlay.Split(Run, "Overgrown Ruins", 1100, 99) == false
+            and #Run.splits == 0)
+        Check("overlay: a new biome adds a split", Overlay.Split(Run, "Crimson Wastes", 1600, 590) == true and #Run.splits == 1
+            and Run.splits[1].biome == "Crimson Wastes" and Run.splits[1].at == 600 and Run.biome == "Crimson Wastes"
+            and Run.cycle == 590 and Run.saved == 1600)
+        local Kept = Overlay.LoadTimer(Overlay.SaveTimer(Run))
+        Check("overlay: timer round trip, with its biome and cycle time", Kept ~= nil and Kept.start == 1000
+            and Kept.biome == "Crimson Wastes" and Kept.cycle == 590 and Kept.saved == 1600 and Kept.splits[1].at == 600)
+        local Resumed, Again = Overlay.CycleStarted(Kept, 700, 8920)
+        Check("overlay: a resume keeps the timer, the time closed included", Resumed == Kept and Again == false
+            and 8920 - Resumed.start == 7920)
+        Check("overlay: a timer from another cycle is dropped", Overlay.CycleStarted(Kept, 300, 8920) == nil
+            and Overlay.CycleStarted(Kept, 7915, 8920) == nil and Overlay.CycleStarted(Kept, 9000, 8920) == nil
+            and Overlay.CycleStarted(Kept, nil, 8920) == nil and Overlay.CycleStarted(nil, 700, 8920) == nil)
+        local New, NewFresh = Overlay.CycleStarted(Kept, 0, 9000)
+        Check("overlay: a fresh cycle replaces the timer", NewFresh == true and New ~= Kept and New.start == 9000
+            and #New.splits == 0 and New.biome == nil)
+        Check("overlay: timer, values that are not times", Overlay.LoadTimer("return { start = 1/0, splits = {} }") == nil
+            and Overlay.LoadTimer("return { start = 0/0, splits = {} }") == nil
+            and Overlay.LoadTimer("return { start = 1, splits = { { biome = 'x', at = -1 } } }") == nil
+            and Overlay.LoadTimer("return { start = 1, splits = {}, cycle = 'soon' }") == nil)
     end
 
     -- The shipped rules sets, when given (from the command line; in game your files may differ).

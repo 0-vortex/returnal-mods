@@ -82,7 +82,7 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 
 ## Overlay
 
-F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, in the top-left corner by default. It takes no input. Nothing runs while it is off.
+F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, in the top-left corner by default. It takes no input. While it is off, only a few light hooks run, each keeping a line or a number for when it is shown.
 
 - **Minimal**, four lines for a recording:
   - the version, the rules set and the rules file's fingerprint;
@@ -101,13 +101,13 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - FPS;
   - deaths, cycles, loads and rolls;
   - the hooks and the problems count.
-- **The fingerprint** is the start of an FNV-1a hash of the rules file's bytes, so a moderator can check a recording against the shipped sets:
+- **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
   - `glitched`: `ffe974`;
   - `glitchless`: `61ff42`;
   - `default`: `65c862`.
 
-  Any edit to the file changes it.
-- **The run timer** is SpeedrunKit's own clock, not an official one. It starts at each fresh cycle, splits at each of the six biomes, and keeps counting across Suspend Cycle and a relaunch, the time the game was closed included. For that it saves `state/timer.lua` at a fresh cycle and at each split. Delete the file to start the timer over.
+  Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
+- **The run timer** is SpeedrunKit's own clock, not an official one. It starts at each fresh cycle, splits at each of the six biomes, and keeps counting across Suspend Cycle and a relaunch, the time the game was closed included. For that it saves `state/timer.lua` at a fresh cycle and at each split. After a relaunch, the saved timer shows once the resumed cycle's time fits it; otherwise the timer shows `-` until the next fresh cycle. If you restore a profile backup or play without SpeedrunKit, delete the file: a cycle whose time happens to fit could take the old timer.
 - **Settings,** in `settings.lua`'s `overlay` table: the key, the mode at start-up, the corner, the font size and the refresh rate. A wrong value gets its default, with a warning in `srk_status`.
 - `srk_overlay [none|minimal|extended]` does the same from the console.
 
