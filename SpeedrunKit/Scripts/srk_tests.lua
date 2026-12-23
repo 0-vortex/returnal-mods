@@ -3,10 +3,11 @@
 --   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
 --     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 --
--- Returns function(Core, Print, Sets) -> passed, failed. Sets, when given, holds the tables the shipped
--- rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
+-- Returns function(Core, Print, Sets, Seeds, Layouts) -> passed, failed. Sets, when given, holds the tables the
+-- shipped rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
+-- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
 
-return function(Core, Print, Sets)
+return function(Core, Print, Sets, Seeds, Layouts)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -271,6 +272,73 @@ return function(Core, Print, Sets)
         local Plan = Resolve({ weapons = { Pistol = { tier1 = "Ricochet", tier2 = "Piercing" } } })
         local Total, PerTier = Core.Possible(Plan[PISTOL])
         Check("possible traits", Total == 6 and PerTier[1] == 1 and PerTier[2] == 1 and PerTier[3] == 2, Total)
+    end
+
+    -- srk_seeds, on a small made-up layout table: two Overgrown Ruins folders and one Citadel folder.
+    if Seeds then
+        local L = { generators = {
+            AlienForest = { order = { "FirstPlay", "BladeIntro" }, folders = {
+                ["00"] = { default = 20, count = 3, seeds = "0000000a" .. "00000014" .. "0000001e" },
+                ["10"] = { default = 40, count = 1, seeds = "00000028" } } },
+            Citadel = { order = { "CitadelFirstplay" }, folders = { ["0"] = { default = 7, count = 1, seeds = "00000007" } } } } }
+        Check("seeds: folder", Seeds.Folder({ "FirstPlay", "BladeIntro" }, { BladeIntro = true, Other = true }) == "01")
+        Check("seeds: folder without flags", Seeds.Folder({ "FirstPlay", "BladeIntro" }, {}) == "00")
+        Check("seeds: contains", Seeds.Contains(L.generators.AlienForest.folders["00"].seeds, 30)
+            and Seeds.Contains(L.generators.AlienForest.folders["00"].seeds, 10)
+            and not Seeds.Contains("0000000a00000014", 15) and not Seeds.Contains("", 1))
+        Check("seeds: folders of", table.concat(Seeds.FoldersOf(L, "AlienForest", 40), ",") == "10"
+            and #Seeds.FoldersOf(L, "AlienForest", 99) == 0)
+        local Found = Seeds.FindBiome("overgrown ruins")
+        Check("seeds: biome by in-game name", Found ~= nil and Found.generator == "AlienForest")
+        Found = Seeds.FindBiome("CrimsonDesert")
+        Check("seeds: biome by internal name", Found ~= nil and Found.generator == "CrimsonDesert_TE")
+        Check("seeds: no such biome", Seeds.FindBiome("nope") == nil)
+        Found = Seeds.BiomeOfClass("BP_AngenLevelGen_CrimsonDesert_TE_C")
+        Check("seeds: biome of class", Found ~= nil and Found.name == "Crimson Wastes")
+        Check("seeds: no biome for another class", Seeds.BiomeOfClass("BP_AngenLevelGen_Nightmare_C") == nil)
+        Found = Seeds.BiomeOfId(7)
+        Check("seeds: biome of id", Found ~= nil and Found.name == "Fractured Wastes")
+        Check("seeds: six biomes", #Seeds.BIOMES == 6, #Seeds.BIOMES)
+
+        local N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 30, 40 }, others = "default" }, L)
+        Check("seeds: normalize a list", N ~= nil and N.set.AlienForest["00"] == 30 and N.set.AlienForest["10"] == 40
+            and N.others == "default" and #W == 0, W and W[1])
+        -- Each ignored with a warning: a second seed of one folder (the first wins), a seed in no folder,
+        -- another biome's seed, a fraction, two out of range, a key that is no biome, and a bad others.
+        N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 10, 30, 99, 7, 1.5, -3, 4294967296 }, Overgrwn = 1, others = "sometimes" }, L)
+        Check("seeds: normalize warnings", N ~= nil and N.set.AlienForest["00"] == 10 and N.others == "default" and #W == 8, W and #W)
+        Check("seeds: normalize nothing", Seeds.Normalize(nil, L) == nil)
+        N, W = Seeds.Normalize("x", L)
+        Check("seeds: normalize a non-table", N == nil and #W == 1)
+
+        N = Seeds.Normalize({ ["Overgrown Ruins"] = 30 }, L)
+        local S, Src = Seeds.Pick(N, L, "AlienForest", "00")
+        Check("seeds: pick the set's", S == 30 and Src == "set", Src)
+        S, Src = Seeds.Pick(N, L, "AlienForest", "10")
+        Check("seeds: pick the default", S == 40 and Src == "default", Src)
+        S, Src = Seeds.Pick(Seeds.Normalize({ others = "random" }, L), L, "AlienForest", "10")
+        Check("seeds: pick random", S == nil and Src == "random", Src)
+        S, Src = Seeds.Pick(N, L, "AlienForest", "11")
+        Check("seeds: pick in an unknown folder", S == nil and Src == "unknown folder", Src)
+        S, Src = Seeds.Pick(nil, L, "AlienForest", "00")
+        Check("seeds: pick when off", S == nil and Src == "off", Src)
+
+        -- The six layouts seen in game (F2, F3), an error, and nothing.
+        for _, Case in ipairs({
+            { "CrimsonDesert_TE_C/000/xx0/2513707001", "CrimsonDesert_TE", "000", "xx0", 2513707001 },
+            { "Swamp_C/0/x01/1848330459", "Swamp", "0", "x01", 1848330459 },
+            { "IceComplex_C/0/00/1499394565", "IceComplex", "0", "00", 1499394565 },
+            { "UnderwaterRuins_C/00/x/118583376", "UnderwaterRuins", "00", "x", 118583376 },
+            { "AlienForest_C/000000000000/x2x/1011824799", "AlienForest", "000000000000", "x2x", 1011824799 },
+            { "Citadel_C/0/1139245447", "Citadel", "0", "", 1139245447 },
+        }) do
+            local P = Seeds.ParseStatus(Case[1])
+            Check("seeds: status " .. Case[1], P ~= nil and P.generator == Case[2] and P.folder == Case[3]
+                and P.variant == Case[4] and P.seed == Case[5])
+        end
+        local E = Seeds.ParseStatus("Error-F:no file")
+        Check("seeds: status error", E ~= nil and E.error == "Error-F:no file")
+        Check("seeds: status none", Seeds.ParseStatus("") == nil and Seeds.ParseStatus(nil) == nil)
     end
 
     -- The shipped rules sets, when given (from the command line; in game your files may differ).

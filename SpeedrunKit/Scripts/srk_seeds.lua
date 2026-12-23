@@ -1,0 +1,192 @@
+-- srk_seeds: SpeedrunKit's fixed layouts, without any UE4SS call (DESIGN-0.2.0.md).
+-- A rules set's seeds name one layout seed per biome. The layout table (srk_layouts.lua) says which
+-- story-state folder holds each seed, and which seed every folder gets by default.
+
+local Seeds = {}
+
+Seeds.MAX_SEED = 4294967295 -- seeds are unsigned 32-bit; 0 means "no forced seed" to the game
+
+-- Biomes 1 to 6, in run order: the in-game name, the generator (as the layout table and the load
+-- status name it), the generator's class, the EBiome number and the internal name.
+Seeds.BIOMES = {
+    { name = "Overgrown Ruins",  generator = "AlienForest",      class = "BP_AngenLevelGen_AlienForest_C",      ebiome = 1, internal = "AlienForest" },
+    { name = "Crimson Wastes",   generator = "CrimsonDesert_TE", class = "BP_AngenLevelGen_CrimsonDesert_TE_C", ebiome = 4, internal = "CrimsonDesert" },
+    { name = "Derelict Citadel", generator = "Citadel",          class = "BP_AngenLevelGen_Citadel_C",          ebiome = 3, internal = "Citadel" },
+    { name = "Echoing Ruins",    generator = "Swamp",            class = "BP_AngenLevelGen_Swamp_C",            ebiome = 2, internal = "Swamp" },
+    { name = "Fractured Wastes", generator = "IceComplex",       class = "BP_AngenLevelGen_IceComplex_C",       ebiome = 7, internal = "IceComplex" },
+    { name = "Abyssal Scar",     generator = "UnderwaterRuins",  class = "BP_AngenLevelGen_UnderwaterRuins_C",  ebiome = 5, internal = "UnderwaterRuins" },
+}
+
+-- Names are matched like srk_core's: case, spaces, "_", "-", "." and "'" don't count.
+local function Key(Name)
+    return (string.lower(tostring(Name)):gsub("[%s_%-%.']", ""))
+end
+
+local function SortedKeys(T)
+    local Keys = {}
+    for K in pairs(T) do Keys[#Keys + 1] = K end
+    table.sort(Keys, function(A, B) return tostring(A) < tostring(B) end)
+    return Keys
+end
+
+local function BiomeNames()
+    local Names = {}
+    for i, B in ipairs(Seeds.BIOMES) do Names[i] = B.name end
+    return table.concat(Names, ", ")
+end
+
+-- The folders of one generator in the layout table, or nil.
+local function Folders(Layouts, Generator)
+    local G = type(Layouts) == "table" and type(Layouts.generators) == "table" and Layouts.generators[Generator] or nil
+    return type(G) == "table" and G.folders or nil
+end
+
+-- A biome by its in-game name, internal name or generator; nil if none.
+function Seeds.FindBiome(Name)
+    if type(Name) ~= "string" then return nil end
+    local K = Key(Name)
+    for _, B in ipairs(Seeds.BIOMES) do
+        if K == Key(B.name) or K == Key(B.internal) or K == Key(B.generator) then return B end
+    end
+    return nil
+end
+
+-- A biome by its generator's class name, exactly; nil for every other class.
+function Seeds.BiomeOfClass(ClassName)
+    for _, B in ipairs(Seeds.BIOMES) do
+        if B.class == ClassName then return B end
+    end
+    return nil
+end
+
+-- A biome by its EBiome number; nil for every other biome.
+function Seeds.BiomeOfId(Id)
+    local N = tonumber(Id)
+    for _, B in ipairs(Seeds.BIOMES) do
+        if B.ebiome == N then return B end
+    end
+    return nil
+end
+
+-- The story-state folder: one digit per flag of Order, 1 when Flags has it (RE-081).
+function Seeds.Folder(Order, Flags)
+    local Digits = {}
+    for i, Name in ipairs(Order) do Digits[i] = Flags[Name] and "1" or "0" end
+    return table.concat(Digits)
+end
+
+-- Whether Hex, seeds as 8 hex digits each in ascending order, holds Seed.
+function Seeds.Contains(Hex, Seed)
+    if type(Hex) ~= "string" or math.type(Seed) ~= "integer" then return false end
+    local Low, High = 1, #Hex // 8
+    while Low <= High do
+        local Mid = (Low + High) // 2
+        local Value = tonumber(string.sub(Hex, Mid * 8 - 7, Mid * 8), 16)
+        if Value == Seed then return true end
+        if Value < Seed then Low = Mid + 1 else High = Mid - 1 end
+    end
+    return false
+end
+
+-- The folders of Generator that hold Seed, sorted.
+function Seeds.FoldersOf(Layouts, Generator, Seed)
+    local Out = {}
+    local F = Folders(Layouts, Generator)
+    if not F then return Out end
+    for _, Folder in ipairs(SortedKeys(F)) do
+        if Seeds.Contains(F[Folder].seeds, Seed) then Out[#Out + 1] = Folder end
+    end
+    return Out
+end
+
+-- A rules set's seeds, checked against the layout table:
+-- { set = { [generator] = { [folder] = seed } }, others = "default" | "random" }, and the warnings.
+-- No seeds gives nil: the rules set fixes no layout.
+function Seeds.Normalize(Raw, Layouts)
+    local Warnings = {}
+    local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
+    if Raw == nil then return nil, Warnings end
+    if type(Raw) ~= "table" then
+        Warn("seeds must be a table, not %s; no layout is fixed", type(Raw))
+        return nil, Warnings
+    end
+    local Norm = { set = {}, others = "default" }
+    for _, K in ipairs(SortedKeys(Raw)) do
+        local V = Raw[K]
+        if type(K) == "string" and Key(K) == "others" then
+            if type(V) == "string" and (Key(V) == "default" or Key(V) == "random") then
+                Norm.others = Key(V)
+            else
+                Warn("seeds.others must be \"default\" or \"random\", not %s; \"default\" is used", tostring(V))
+            end
+        else
+            local B = Seeds.FindBiome(K)
+            if not B then
+                Warn("seeds: %q is not a biome (biomes: %s); ignored", tostring(K), BiomeNames())
+            elseif type(V) == "table" and #V == 0 then
+                Warn("seeds[%q] must be a seed or a list of seeds; ignored", B.name)
+            else
+                local List = type(V) == "table" and V or { V }
+                local Set = Norm.set[B.generator] or {}
+                Norm.set[B.generator] = Set
+                for _, Seed in ipairs(List) do
+                    if math.type(Seed) ~= "integer" then
+                        Warn("seeds[%q]: %s is not a whole number; ignored", B.name, tostring(Seed))
+                    elseif Seed < 1 or Seed > Seeds.MAX_SEED then
+                        Warn("seeds[%q]: %d is not between 1 and %d; ignored", B.name, Seed, Seeds.MAX_SEED)
+                    else
+                        local In = Seeds.FoldersOf(Layouts, B.generator, Seed)
+                        if #In == 0 then
+                            local Elsewhere = nil
+                            for _, Other in ipairs(Seeds.BIOMES) do
+                                if Other ~= B and #Seeds.FoldersOf(Layouts, Other.generator, Seed) > 0 then Elsewhere = Other.name end
+                            end
+                            Warn("seeds[%q]: %d is not a layout of %s%s; ignored", B.name, Seed, B.name,
+                                Elsewhere and (" (it is one of " .. Elsewhere .. ")") or "")
+                        end
+                        for _, Folder in ipairs(In) do
+                            if Set[Folder] then
+                                Warn("seeds[%q]: %d and %d are both for the story state %s; %d is used",
+                                    B.name, Set[Folder], Seed, Folder, Set[Folder])
+                            else
+                                Set[Folder] = Seed
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return Norm, Warnings
+end
+
+-- The seed for a load of Generator in Folder, and where it comes from:
+-- "set", "default", "random", "unknown folder" (not in the table), or "off" (no seeds).
+function Seeds.Pick(Norm, Layouts, Generator, Folder)
+    if Norm == nil then return nil, "off" end
+    local F = Folders(Layouts, Generator)
+    local Entry = F and F[Folder] or nil
+    if not Entry then return nil, "unknown folder" end
+    local Set = Norm.set[Generator]
+    if Set and Set[Folder] then return Set[Folder], "set" end
+    if Norm.others == "default" then return Entry.default, "default" end
+    return nil, "random"
+end
+
+-- The layout cache's last load status (what LayoutCheck's biome_cache prints), such as
+-- "CrimsonDesert_TE_C/000/xx0/2513707001" or "Citadel_C/0/1139245447":
+-- { generator, folder, variant, seed }, { error = Text } for a failed load, or nil.
+function Seeds.ParseStatus(Text)
+    if type(Text) ~= "string" or Text == "" then return nil end
+    if Text:find("^Error") then return { error = Text } end
+    local Body = Text:match("([^%s:]+)$") or Text
+    local Parts = {}
+    for Part in Body:gmatch("[^/]+") do Parts[#Parts + 1] = Part end
+    if #Parts < 3 or #Parts > 4 then return nil end
+    local Generator = Parts[1]:gsub("^Default__BP_AngenLevelGen_", ""):match("^(.-)_C$")
+    local Seed = math.tointeger(tonumber(Parts[#Parts]))
+    if not Generator or not Seed then return nil end
+    return { generator = Generator, folder = Parts[2], variant = #Parts == 4 and Parts[3] or "", seed = Seed }
+end
+
+return Seeds
