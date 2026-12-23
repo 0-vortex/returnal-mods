@@ -1,6 +1,6 @@
 # SpeedrunKit: research
 
-SpeedrunKit is meant to be one mod with everything Returnal speedrunners need. Their first request: lower the chance of bad weapon traits, or make chosen weapons always spawn with chosen traits. This file says what the game allows, and which route needs the least change.
+SpeedrunKit is meant to be one mod with everything Returnal speedrunners need. Their first request: lower the chance of bad weapon traits, or make chosen weapons always spawn with chosen traits. This file says what the game allows, and which route needs the least change. Their next one, a predictable layout in biomes 1 to 6, is in the last part.
 
 Every claim has a status:
 - `hypothesis`: not checked.
@@ -25,6 +25,7 @@ Every claim has a status:
 | R11 | Tier 1 in glitched and glitchless (23 Dec) | Every weapon's tier 1 is limited to its best trait.<br>- **Modified Sidearm SD-M8:** Snubnose Barrel.<br>- **Spitmaw Blaster:** Slug Shot.<br>- **Rotgland Lobber:** Trailing Rot.<br>- **Tachyomatic Carbine:** Critical Hit.<br>- **Hollowseeker:** Waves.<br>- **Pyroshell Caster:** Secondary Explosion.<br>- **Electropylon Driver:** Silphium Extractor.<br>- **Thermogenic Launcher:** Critical Rockets.<br>- **Coilspine Shredder:** Shattering Discs.<br>- **Dreadbound:** Fourth Shard.<br><br>The user corrected the session's proposal for the Sidearm and the Electropylon Driver, and kept the rest. |
 | R12 | The Spitmaw Blaster's alt-fire (23 Dec, from a speedrunner) | Horizontal Barrage, in glitched and glitchless, for the first shotgun of a run. Every Spitmaw Blaster gets it, since a weapon rolls when its pickup appears and the first one can't be told apart. A weapon's own alt-fire rule now wins over `disabled_altfires`. |
 | R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled, and no locked traits (`disable_locked_traits = true`), so the Spitmaw pick appears on a fresh save too. |
+| R13 | Predictable seeds (23 Dec) | A predictable seed for biomes 1 to 6: the ways to get one, backed by facts. What must repeat, only the rooms or also what is in them, is asked. |
 
 What follows from the answers:
 - **R1:** a UE4SS mod is acceptable for every runner.
@@ -234,3 +235,71 @@ So the tier-2 pick is `confirmed in game` (three rolls; 1 chance in 8 by luck).
 
 `srk_spawn`'s own "spawned …" line is not in `UE4SS.log`, so the log does not show whether those pickups came from `srk_spawn` or from `SpawnActor` typed directly. The user reported the command as good.
 
+## Predictable layouts for biomes 1 to 6 (research, 23 Dec 2026)
+
+The user's next item (R13): a predictable seed for biomes 1 to 6, and the ways to get one, backed by facts. Nothing below is built.
+
+### How a biome's layout is picked
+
+All `read in code` (RE-001 to RE-006, RE-045 to RE-048) unless marked.
+- Every biome load picks one of the shipped layouts (2,379 `.biolayout` files):
+  - the story-state folder, spelled by the profile's story flags (RE-047);
+  - the variant folder, from the profile's template decks (RE-048);
+  - a file, with odds by its layout count (RE-002);
+  - then a layout, drawn uniformly (RE-001).
+- Every draw uses the C runtime's `rand()`, seeded once per launch from the performance counter (RE-003). So the same save gives a new layout each run (`confirmed in game`, RE-001).
+- A layout's seed is its id. Layout 0's seed is the file id, and layout k's is entry k−1 of the file's seed table (RE-045).
+- Three inputs replace the draw, checked in this order (RE-004):
+  1. a resumed cycle's saved layout path and seed;
+  2. the console variable `HMQ.LevelGenCacheForcedSeed`;
+  3. `HMQ.ForceIdenticalLevelGen`.
+- With a forced seed, the template decks are skipped and the whole story-state folder is searched for the file holding the seed (RE-005, `confirmed in game`).
+- The variable is read at every biome load (RE-005). A seed left set would be searched for at the next biome, not found, and that load would never finish (`hypothesis`, RE-005).
+- In the daily challenge, the file and the layout come from the generator's own stream instead of `rand()` (RE-001, RE-002).
+
+### What a forced seed fixes
+
+| | Fixed? | Status |
+|---|---|---|
+| The rooms and how they connect | Yes | `confirmed in game` in all six biomes (RE-012 F2, F3) |
+| Health and max-HP pickups | Yes: the layout file places them | `read in code` (the layout files; the editor's seed sheet) |
+| A room's sublevel variant, such as its hazards | Unknown: a new pick each run, and the source isn't read (RE-053) | open, question 4 |
+| Enemies | No: they aren't in the layout files | `read in code` (the files); their random source is open, question 4 |
+| The contents of reward rooms and chests, enemy drops, weapon drops | No: they aren't in the layout files | open, question 4 |
+| Weapon traits | No: they draw from `rand()` (RE-067). SpeedrunKit's rules set their odds | `read in code`; the rules are `confirmed in game` |
+
+### The ways, most useful first
+
+| Route | All six biomes in one run | Needs | Status |
+|---|---|---|---|
+| **1. SpeedrunKit sets the forced seed for each biome** just before the biome loads. It sets 0 for every load it doesn't seed: a challenge, the Tower, or a folder it has no seed for. | Yes | the mod | The variable: `confirmed in game` for all six biomes (F2, F3). It also works mid-cycle: a seed set before the doors' own call `EnterBiome_Async` (LayoutCheck's `biome_enter`) loaded exactly that layout, with a normal start and suspend (layout-newgame D2). The mod's own parts are untested:<br>- setting the variable with `ExecuteConsoleCommand`, the same path the console takes (`hypothesis`);<br>- a hook before every load that knows the biome (question 1);<br>- knowing the story-state folder, so it never sets a seed the folder lacks (question 2). |
+| **2. One `Engine.ini` line, no mod**: `[ConsoleVariables]` `HMQ.LevelGenCacheForcedSeed=<seed>` | No: one seed applies to every load while it is set, so one biome per launch | nothing | `confirmed in game` with `-BootBiome=<biome>`, one biome per launch (F2, F3). Only End Cycle is offered there, so the run is played in one go. Fits practice of one biome. |
+| **3. The UE4SS console, by hand, before each biome door** | Yes, if typed every time | the console | At the title: `confirmed in game` (test C). Before a biome switch through `biome_enter`: `confirmed in game` (D2). Before a door you walk through: planned (layout-newgame's door test), not run. Error-prone in a race. |
+| **4. Prepared saves**: a cycle suspended in a biome's start room, with that layout's `LayoutPath` and `LayoutSeed` | No: only the biome the cycle is suspended in | the editor | `confirmed in game` (RE-046; CF changed only those two fields). For practice saves. |
+| **5. The exact-file path**: the mod gives the generator a layout path and seed, the way a resume does | Yes | the mod | `hypothesis`. The resume path is confirmed (RE-046), and a loose file loads that way (RE-050). Whether a mod can set it on a new load, and whether the story flags still matter then, is question 3. It would remove route 1's folder risk and allow custom layouts (RE-044). |
+| **6. `-FixedSeed`** | Probably not | a launch option | `read in code`: it makes the start `srand(0)` (RE-003). A pick repeats only if the same number of `rand()` calls comes before it, which real-time play doesn't promise (`hypothesis`). Cheap to test: two launches, then compare `biome_cache`. |
+| **7. `HMQ.ForceIdenticalLevelGen 1`** | Maybe: layout 0 of one file per biome | an ini line | `read in code`. Which folder and file it uses isn't read (question 5), and it is untested. It gives one layout per biome, with no choice. |
+| **8. The daily challenge's seeded stream, used offline** | (not checked) | the mod | Rejected: it means faking challenge mode, and the project leaves challenges untouched. |
+
+### Where the seeds come from
+
+- The editor's [seed sheet](https://github.com/0-vortex/returnal-save-editor/blob/main/research/layout-newgame/seed-sheet.md) lists five layouts per biome for a fresh profile. It rates them by distance and rooms to the boss, reward rooms and health. The six seeds of F2 and F3 came from the same folders and all loaded; two of them are on the sheet.
+- Seeds belong to a story-state folder (RE-047). A fresh profile's first-visit seeds fit a fresh-save run's first cycle. A full-unlock save (R3) has other flags, so other folders: the user's late-game profile draws Overgrown Ruins from `110111011111`. A cycle after a death may have other flags too. So a rules set needs its seeds per biome and folder. The editor's catalog of the shipped files (`catalog-shipped.tsv`) has them all.
+- Seeds above 2^31 work: F2 loaded `2513707001`. The sheet lists only smaller ones.
+
+### Proposal (not built)
+
+**Route 1.** If question 3 says the exact-file path works on a new load, route 5 replaces the console variable.
+- Each rules set gets a `seeds` table: per biome, the seed for each story-state folder. `default` has none.
+- Before each biome load, the mod sets the variable to that biome's seed for the current folder. It sets 0 when it has no seed, in a challenge, and in the Tower.
+- `srk_status` shows which seed each biome will get. The log names the layout that loaded, from the status text LayoutCheck reads.
+- The same test run also tries `-FixedSeed`.
+
+### Questions sent to the reverse-engineering session (23 Dec)
+
+1. Which reflected function runs before the forced-seed read on every way into a biome, and knows the destination biome? The ways are a door, a restart after a death or after the Act 1 ending, the first cycle at launch, and `-BootBiome`. Is `UBiomeManager::SetCurrentBiome` one?
+2. Can a mod get the story-state folder the search will use, before the load? Does `HMQ.LevelGenFlagFallback` change what a missing seed does?
+3. Are the generator's layout path and seed (actor `+0x340`, `+0x350`) reflected properties? Would setting them on a new load make `LoadSpecificLayout` load that file whatever the story flags?
+4. What random source draws a room's sublevel variant, enemies, the contents of rewards and chests, and weapon drops? Which of them use the generator's stream in challenge mode?
+5. Which folder and file does `HMQ.ForceIdenticalLevelGen` use?
+6. Does `-FixedSeed` fix anything besides `srand(0)`? Does anything reseed `rand()` at a biome load?
