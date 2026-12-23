@@ -148,7 +148,8 @@ local LINES = {
             Lv.improved[1], Lv.improved[2], SEP, Lv.shop)
     end,
     integrity = function(S) return "integrity " .. Whole(S.hp) .. "/" .. Whole(S.maxHp) .. SEP .. "obolites " .. Whole(S.obolites) end,
-    room = function(S) return "room " .. V(S.roomIndex) .. " " .. V(S.roomName) end,
+    room = function(S) return "room " .. V(S.roomIndex) .. " " .. V(S.roomName)
+        .. (type(S.roomClass) == "string" and (" (" .. S.roomClass .. ")") or "") end,
     run = function(S)
         local Split = type(S.split) == "table" and S.split or {}
         return "run " .. Overlay.FormatTime(S.rta) .. SEP .. V(Split.biome) .. " " .. Overlay.FormatTime(Split.at)

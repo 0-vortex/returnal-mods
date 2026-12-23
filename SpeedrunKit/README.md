@@ -1,6 +1,6 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.3.0 does three things. A rules set decides which weapon traits and alt-fires can roll, and it can fix the layouts of biomes 1 to 6. An on-screen overlay shows what you would otherwise check in the console. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.3.0 does three things. A rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time. An on-screen overlay shows what you would otherwise check in the console. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
 
 **Status of 0.3.0's seeds: confirmed working in game by the user, 23 Dec 2026.**
 
@@ -44,7 +44,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
-| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Fixed layouts for biomes 1 to 6 are in the file, switched off (see [Fixed layouts](#fixed-layouts)). |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Fixed layouts for biomes 1 to 6 are in the file, switched off (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
@@ -80,13 +80,28 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, th
 - **Left alone:** the daily challenge and the Tower. A resumed cycle keeps the layout it was suspended with.
 - **Don't also put `HMQ.LevelGenCacheForcedSeed` in your `Engine.ini`.** A seed left there applies at every load. With the fallback on, a load whose story state lacks that seed strips that biome's story flags from your profile (RE-083).
 
+## Forced lockdowns only
+
+With `random_lockdowns = false` in a set, as in `glitched` and `glitchless`, only the lockdowns that come every time close the doors. In the other rooms the doors stay open: the enemies still come, and the room clears and rewards as usual, but you can walk out.
+
+- **Kept,** since they lock every time:
+  - Overgrown Ruins' four fixed rooms (`AF_Flat_00`, `AF_Well_00`, `AF_MainpathLarge_00` and `AF_MainpathLarge_01`), and the tutorial shotgun's materializer in `AF_Prologue_02`;
+  - Crimson Wastes' `CD_Asc_Large_01`;
+  - Derelict Citadel's three tower rooms;
+  - the five arenas.
+- **Doors open:** the 55 rooms whose lockdown depends on the room's enemy draw, 13 in Overgrown Ruins, 13 in Crimson Wastes, 15 in Echoing Ruins and 14 in Fractured Wastes. Abyssal Scar has none.
+- **How:** the game's own lockdown switch (`ManualLockdownDisableRequests`) is on while you are in one of those rooms, and off elsewhere. SpeedrunKit sets it from the HUD's room-change call, which the game makes before it checks for locks, so the doors never close. Out of a random room, it goes off at once into a forced room, and a moment later elsewhere.
+- **What else changes in such a room,** as read in the game's code: no lockdown notice or sound; the music follows the enemies alone; a turret needs range and sight to come up, and can go back down; the rabbit hole works during the fight; and the lockdown no longer holds back a Suspend Cycle resume point.
+- **Left to the game:** with the rules off, in a daily challenge and in the Tower, as for rolls.
+- `srk_lockdowns forced|all|off` switches it in game, until `srk_lockdowns off` (the set's own) or a restart. `srk_status` shows the switch, your room and its class, and the locks it sees. The overlay's line 2 says "forced lockdowns" while it is on, and the extended room line gives the room's class.
+
 ## Overlay
 
 F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, left-justified and outlined in black, in the middle of the left edge by default: the game's own HUD fills the four corners. It takes no input. While it is off, only a few light hooks run, each keeping a line or a number for when it is shown.
 
 - **Minimal**, four lines for a recording:
   - the version, the rules set and the rules file's fingerprint;
-  - the state: rules on (with `srk_level` when it is set), off, or left to the game in a daily challenge or the Tower;
+  - the state: rules on (with `srk_level` when it is set, and "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower;
   - this biome's layout seed and its source;
   - the run timer and the last biome split.
 - **Extended** adds:
@@ -96,15 +111,15 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - the weapon in hand and the last pickup rolled: the weapon, its level (L) and its alt-fire and traits;
   - your weapon level, with the next tier and the levels of the next pickups;
   - integrity and Obolites;
-  - the room;
+  - the room, and with forced lockdowns its class;
   - the game's own cycle time, and FPS;
   - deaths, cycles, loads and rolls;
   - the hooks registered, of five, and the problems count.
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `9bd4a4`;
-  - `glitchless`: `fc2b45`;
+  - `glitched`: `ad9d91`;
+  - `glitchless`: `fc966b`;
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
@@ -177,7 +192,8 @@ Type these in the console.
 | `srk_level 1\|2\|3\|off` | Every trait and alt-fire that rolls from now on comes at that level, whatever the set says, until `srk_level off` or a restart. It is for testing each level with `srk_spawn`; the overlay's line 2 shows it while it is set. Rolls left alone (rules off, the daily challenge, the Tower) stay the game's own. |
 | `srk_biome 1-6\|NAME` | Takes you to that biome, the way a biome door teleports there: `srk_biome 3` or `srk_biome citadel` for Derelict Citadel. The set's layout applies there as at any biome entry. It is refused in the daily challenge and the Tower. It is a real biome switch, so the game may write story progress into your save: back it up first. Only Crimson Wastes has been switched to this way in game (through LayoutCheck's `biome_enter`, the same call). |
 | `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |
-| `srk_selftest` | Runs the tests of the rules, layout and overlay logic, and checks the rules sets in your `rules` folder. |
+| `srk_lockdowns forced\|all\|off` | Forced lockdowns only, or every lockdown as in the game, whatever the set says, until `srk_lockdowns off` or a restart; to test it. Without a word it shows the state. |
+| `srk_selftest` | Runs the tests of the rules, layout, overlay and lockdown logic, and checks the rules sets in your `rules` folder. |
 
 ## Testing 0.1.0
 
@@ -195,6 +211,10 @@ Report what the commands print, including any warning.
 
 ## Limits and what is not known yet
 
+- **Forced lockdowns only:**
+  - Not checked in game: the hooks and the switch, read in the game's code (RE-143 to RE-147).
+  - In co-op the switch is global, and SpeedrunKit follows your own room. So while you are in a random room, a partner's forced room doesn't lock either. Lockdowns are the host's, so on a guest's game the option does nothing.
+  - The game's cheat commands `SetManualRoomLockdownEnabled` and `ResetManualRoomLockdown` write the same switch; SpeedrunKit sets it again at the next room.
 - **Not checked in game:**
   - the roll hook, and whether the callback before it runs before the roll;
   - the table's member names;
@@ -219,7 +239,7 @@ Report what the commands print, including any warning.
 The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua` and the overlay's in `Scripts/srk_overlay.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
 
 ```bash
-lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 ```
 
 `srk_selftest` runs the same checks in game, on the sets in your `rules` folder.

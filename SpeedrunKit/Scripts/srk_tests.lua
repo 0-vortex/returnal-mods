@@ -1,14 +1,14 @@
 -- Tests for srk_core.lua. They use no UE4SS call.
 --   In game:   srk_selftest (in the console)
 --   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
---     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+--     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 --
 -- Returns function(Core, Print, Sets, Seeds, Layouts, Overlay) -> passed, failed. Sets, when given, holds the tables the
 -- shipped rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
--- Overlay is srk_overlay; its tests run when it is given.
+-- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, likewise.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -624,5 +624,43 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
         end
     end
 
+    -- Forced lockdowns only (R25 to R33): the room table, the setting, and the switch for each room.
+    if Lockdowns then
+        Check("lockdowns: a relay room is random", Lockdowns.Class("AlienForest", "AF_Mainpath_03") == "random")
+        Check("lockdowns: the fixed rooms are forced", Lockdowns.Class("AlienForest", "AF_MainpathLarge_00") == "forced"
+            and Lockdowns.Class("AlienForest", "AF_Flat_00") == "forced" and Lockdowns.Class("AlienForest", "AF_Well_00") == "forced")
+        Check("lockdowns: a room name in another biome", Lockdowns.Class("Swamp", "AF_MainpathLarge_00") == "random")
+        Check("lockdowns: the shotgun's room, the towers, the room that always locks",
+            Lockdowns.Class("AlienForest", "AF_Prologue_02") == "forced" and Lockdowns.Class("Citadel", "CI_Climb_End_01") == "forced"
+            and Lockdowns.Class("CrimsonDesert", "CD_Asc_Large_01") == "forced"
+            and Lockdowns.Class("CrimsonDesert", "CD_Asc_Large_02") == "random")
+        Check("lockdowns: the arenas, in any biome", Lockdowns.Class("IceComplex", "IC_Cave_Arena_01") == "forced"
+            and Lockdowns.Class("UnderwaterRuins", "UR_Arena_00") == "forced" and Lockdowns.Class(nil, "AF_Arena_00") == "forced")
+        Check("lockdowns: rooms that never lock", Lockdowns.Class("AlienForest", "AF_Reward_opened") == nil
+            and Lockdowns.Class("Citadel", "AF_Mainpath_03") == nil and Lockdowns.Class("AlienForest", nil) == nil)
+        Check("lockdowns: 55 random rooms", Lockdowns.Count("AlienForest") == 13 and Lockdowns.Count("CrimsonDesert") == 13
+            and Lockdowns.Count("Swamp") == 15 and Lockdowns.Count("IceComplex") == 14 and Lockdowns.Count("Citadel") == 0
+            and Lockdowns.Count("UnderwaterRuins") == 0)
+        local Bad, Why = Lockdowns.Mode("no")
+        Check("lockdowns: the setting", Lockdowns.Mode(nil) == "all" and Lockdowns.Mode(true) == "all"
+            and Lockdowns.Mode(false) == "forced" and Bad == "all" and type(Why) == "string")
+        local V1, N1 = Lockdowns.Decide("forced", "random")
+        local V2, N2 = Lockdowns.Decide("forced", "forced")
+        local V3, N3 = Lockdowns.Decide("forced", nil)
+        Check("lockdowns: the switch for each room", V1 == 1 and N1 == true and V2 == 0 and N2 == true
+            and V3 == 0 and N3 == false and Lockdowns.Decide("all", "random") == nil)
+        Check("lockdowns: srk_lockdowns' word", Lockdowns.Word("forced") == "forced" and Lockdowns.Word("ALL") == "all"
+            and Lockdowns.Word("off") == "off" and Lockdowns.Word("random") == nil and Lockdowns.Word(nil) == nil)
+        if Sets then
+            for _, Name in ipairs({ "glitched", "glitchless" }) do
+                if Sets[Name] then Check(Name .. ": random lockdowns off", Sets[Name].random_lockdowns == false) end
+            end
+            if Sets.default then Check("default: lockdowns as in the game", Sets.default.random_lockdowns == nil) end
+        end
+    end
+    if Overlay then
+        Check("overlay: the room's class with forced lockdowns", Overlay.Compose("extended",
+            { roomIndex = 7, roomName = "AF_Mainpath_03", roomClass = "random" }):find("\nroom 7 AF_Mainpath_03 (random)\n", 1, true) ~= nil)
+    end
     return Passed, Failed
 end

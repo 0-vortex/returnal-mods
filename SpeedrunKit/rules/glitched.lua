@@ -11,6 +11,12 @@ return {
     -- the game's own switch (RE-068); srk_level 1|2|3 does that while you test.
     trait_level = -1,
 
+    -- Only the lockdowns that come every time close the doors (the user and the runners, 24 Dec 2026):
+    -- Overgrown Ruins' four fixed rooms and the tutorial shotgun's room, Crimson Wastes' CD_Asc_Large_01,
+    -- Derelict Citadel's towers and the arenas. A room whose lockdown comes from its enemy draw keeps its
+    -- doors open; its enemies still come. true, or left out, keeps every lockdown as in the game.
+    random_lockdowns = false,
+
     -- These alt-fires never roll, on any weapon. On a profile that has never entered another biome,
     -- Blast Shell is then the only alt-fire; each biome's first visit adds its own for good (RE-077).
     disabled_altfires = { "Shockstream", "Trackerswarm", "Horizontal Barrage", "Shieldbreaker", "Killsight" },

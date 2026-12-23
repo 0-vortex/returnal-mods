@@ -387,7 +387,8 @@ end
 
 -- The settings a rules file can have, and the keys of a weapon's table. Keys are matched like names,
 -- so "Tier1", "tier_1" and "alt_fire" work; anything else is reported.
-local SETTINGS = { "weapons", "disabled_altfires", "disable_locked_traits", "trait_level", "one_kill_level_up", "seeds" }
+local SETTINGS = { "weapons", "disabled_altfires", "disable_locked_traits", "trait_level", "one_kill_level_up", "seeds",
+    "random_lockdowns" }
 local WEAPON_KEYS = { "altfire", "tier1", "tier2", "tier3", "tier4", "never" }
 
 local function Canonical(List, Given)

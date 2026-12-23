@@ -23,11 +23,12 @@
 --   srk_level 1|2|3|off  every trait and alt-fire that rolls next at that level, to test each; off: the set's own
 --   srk_biome 1-6|NAME  that biome, the way a biome door teleports there; refused in the daily challenge and the Tower
 --   srk_overlay [none|minimal|extended]  the overlay's mode; without a name it cycles, like its key (F6)
---   srk_selftest   the tests of the rules, layout and overlay logic
+--   srk_lockdowns forced|all|off  forced lockdowns only, or every lockdown as in the game; off: the set's own
+--   srk_selftest   the tests of the rules, layout, overlay and lockdown logic
 --
 -- Status: the rolls (0.1.0) and the layouts (0.2.0) tested in game on 23 Dec 2026; the overlay (0.3.0)
--- built, not tested in game yet. Its names and calls are read in the game's code (RE-101 to RE-104)
--- and UE4SS's docs, not seen working.
+-- seen in game once and fixed since; forced lockdowns only built, not tested in game. Their names and
+-- calls are read in the game's code (RE-101 to RE-104, RE-143 to RE-147) and UE4SS's docs, not seen working.
 -- Research: returnal-mods/SpeedrunKit/RESEARCH.md; returnal-save-editor research/reverse-engineering.
 
 local UEHelpers = require("UEHelpers")
@@ -144,6 +145,7 @@ end
 local Core = Load("srk_core")
 local Seeds = Load("srk_seeds")
 local Overlay = Load("srk_overlay")
+local Lockdowns = Load("srk_lockdowns")
 
 local RulesPath = nil
 local SetName = nil
@@ -1247,6 +1249,167 @@ local function ReadOverlaySettings()
     View.settings, View.warnings = S, W
 end
 
+-- Forced lockdowns only (RESEARCH.md, R25 to R33) ------------------------------------------------
+-- With random_lockdowns = false, the game's own switch (UProgressManager.ManualLockdownDisableRequests,
+-- RE-143) is 1 while the player is in a random room and 0 elsewhere. It is written from a hook on the
+-- HUD's PlayerRoomChanged, which the game runs at every room entry before it checks for locks (RE-146),
+-- so a random room's doors never close. Nothing is written while the mode is the game's own, except a
+-- 0 after SpeedrunKit's own 1.
+local LOCK_ROOM_CHANGED = "/Script/Returnal.TouristHUD:PlayerRoomChanged"
+local LOCK_CHANGED = "/Script/Returnal.ProgressManager:MulticastLockdownChanged"
+local Lock = {
+    override = nil, -- srk_lockdowns forced|all; nil: the set's own
+    written = nil, -- the last value SpeedrunKit wrote; nil before any
+    gen = 0, -- one more at each room entry, so a late 0 never follows a newer room
+    index = nil, room = nil, class = nil, -- the room last entered and its class
+    writes = 0, locks = 0, leaks = 0, behind = 0, problems = 0, last = "-", hooks = {},
+    ownFor = nil, own = "all", ownWhy = nil, -- the set's own mode, read once for each rules table
+}
+
+-- The set's own mode, and a warning for a value that is not true or false.
+local function OwnLockMode()
+    if Lock.ownFor ~= State.rules then
+        Lock.ownFor, Lock.own, Lock.ownWhy = State.rules, "all", nil
+        if State.rules then Lock.own, Lock.ownWhy = Lockdowns.Mode(Core.Normalize(State.rules).random_lockdowns) end
+    end
+    return Lock.own, Lock.ownWhy
+end
+
+-- The mode in effect: the game's own with the rules off, in a daily challenge and in the Tower, as
+-- for rolls; else srk_lockdowns', else the set's.
+local function LockMode()
+    if State.off or not State.rules then return "all" end
+    if ChallengeStarted or (Ov.biome and TOWER_BIOMES[Ov.biome]) then return "all" end
+    if Lock.override then return Lock.override end
+    return (OwnLockMode())
+end
+
+-- The biome's internal name, as the room table keys it: from the biome last entered, which a hook
+-- keeps, so a room entry costs no search; asked for only when none is known yet.
+local function LockBiome()
+    local B = Seeds.BiomeOfId(Ov.biome or CurrentBiome())
+    return B and B.internal or nil
+end
+
+local function LockRoomName(Context, Index)
+    if type(Index) ~= "number" or Index < 0 then return nil end
+    return Attempt(function() return StaticFindObject(HELPERS_CDO):GetRoomNameByIndex(Context, Index):ToString() end)
+end
+
+-- The game's switch, on the progress manager the game's own code uses (RE-146: a subobject of the
+-- game state, so it is asked for each time).
+local function WriteLockSwitch(Context, Value)
+    local Manager = Attempt(function() return StaticFindObject(HELPERS_CDO):GetProgressManager(Context) end)
+    if not Valid(Manager) then
+        Lock.problems, Lock.last = Lock.problems + 1, "the progress manager could not be found"
+        return false
+    end
+    local Ok = pcall(function() Manager.ManualLockdownDisableRequests = Value end)
+    if Ok then
+        Lock.written, Lock.writes = Value, Lock.writes + 1
+    else
+        Lock.problems, Lock.last = Lock.problems + 1, "the switch could not be written"
+    end
+    return Ok
+end
+
+-- The player's room, entered now or checked again: the switch for it. With the game's own lockdowns
+-- nothing is asked, so a room entry costs nothing; a 1 of SpeedrunKit's own goes back to 0.
+local function LockOnRoom(Context, Index)
+    Lock.gen = Lock.gen + 1
+    local Mine = Lock.gen
+    local Mode = LockMode()
+    Lock.index = Index
+    if Mode ~= "forced" then
+        Lock.room, Lock.class = nil, nil
+        if Lock.written == 1 then WriteLockSwitch(Context, 0) end
+        return
+    end
+    Lock.room = LockRoomName(Context, Index)
+    Lock.class = Lockdowns.Class(LockBiome(), Lock.room)
+    local Value, Now = Lockdowns.Decide(Mode, Lock.class)
+    if Now then
+        WriteLockSwitch(Context, Value)
+    elseif Lock.written == 1 then
+        ExecuteWithDelay(Lockdowns.LATER_MS, function()
+            AtTick(function()
+                if Lock.gen == Mine then WriteLockSwitch(PlayerController(false) or Context, 0) end
+            end)
+        end)
+    end
+end
+
+-- The room the player is in now: after srk_lockdowns, and after the rules are read again.
+local function ReapplyLockdowns()
+    local PC = PlayerController(true)
+    if not Valid(PC) then return end
+    local Index = Attempt(function() return tonumber(StaticFindObject(STATICS_CDO):GetLocalPlayerRoomIndex(PC)) end)
+    if Index then LockOnRoom(PC, Index) end
+end
+
+local function LockHooksDone() return Lock.hooks[LOCK_ROOM_CHANGED] == true and Lock.hooks[LOCK_CHANGED] == true end
+
+-- The room entries, and every lockdown that starts (only counted: nothing is written from inside the
+-- game's lockdown update, RE-146). Tried like the roll hook; each is registered once.
+local function RegisterLockdownHooks()
+    if LockHooksDone() then return true end
+    local function Hook(Path, Handler)
+        if Lock.hooks[Path] then return true end
+        local Ok, Err = pcall(RegisterHook, Path, function(Context, A, B, C)
+            local Okay, Problem = pcall(Handler, Context, A, B, C)
+            if not Okay then
+                Lock.problems = Lock.problems + 1
+                Out(nil, "lockdowns, " .. Path .. ": " .. tostring(Problem))
+            end
+        end)
+        Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+        if Ok then Lock.hooks[Path] = true end
+        return Ok
+    end
+    Hook(LOCK_ROOM_CHANGED, function(Context, PlayerState, NewRoom)
+        local Hud = Context:get()
+        local Index = Attempt(function() return tonumber(NewRoom:get()) end)
+        -- Every player's entry comes here; SpeedrunKit follows the local player's (co-op: README, Limits).
+        local Local = true
+        pcall(function()
+            local PC = PlayerController(false)
+            if Valid(PC) then Local = PlayerState:get():GetAddress() == PC.PlayerState:GetAddress() end
+        end)
+        if Local and Index then LockOnRoom(PlayerController(false) or Hud, Index) end
+    end)
+    Hook(LOCK_CHANGED, function(Context, RoomIndex, NewLock)
+        if Attempt(function() return NewLock:get() end) ~= true then return end
+        Lock.locks = Lock.locks + 1
+        local Index = Attempt(function() return tonumber(RoomIndex:get()) end)
+        local Room = LockRoomName(PlayerController(false) or Context:get(), Index)
+        local Class = Lockdowns.Class(LockBiome(), Room)
+        Lock.last = string.format("room %s %s locked (%s)", tostring(Index), tostring(Room), Class or "not in the table")
+        if LockMode() == "forced" and Class == "random" then
+            if Room == Lock.room then
+                Lock.leaks = Lock.leaks + 1
+                Out(nil, "lockdowns: a random room locked with you in it: " .. Lock.last)
+            else
+                Lock.behind = Lock.behind + 1 -- the room just left, for an instant (RE-146)
+            end
+        end
+    end)
+    return LockHooksDone()
+end
+
+local function LockdownLines(Ar)
+    local Own, Why = OwnLockMode()
+    local Mode = LockMode()
+    Out(Ar, string.format("lockdowns: %s%s; the switch %s; room %s %s (%s); hooks %s",
+        Mode == "forced" and "forced only (random rooms keep their doors open)" or "the game's own",
+        Lock.override and (" (srk_lockdowns; the set says " .. (Own == "forced" and "forced only" or "the game's own") .. ")") or "",
+        Lock.written == nil and "not written" or ("written " .. tostring(Lock.written)),
+        tostring(Lock.index or "-"), tostring(Lock.room), Lock.class or "not in the table",
+        LockHooksDone() and "registered" or "not all registered"))
+    Out(Ar, string.format("  locks seen %d, in a random room with you in it %d, behind you %d; writes %d, problems %d; last: %s",
+        Lock.locks, Lock.leaks, Lock.behind, Lock.writes, Lock.problems, Lock.last))
+    if Why then Out(Ar, "  " .. Why) end
+end
+
 -- Line 2, from what SpeedrunKit already knows, so it costs no search: the rules (off, or none loaded),
 -- the daily challenge, and the biome last entered for the Tower.
 local function OverlayState(PC)
@@ -1254,6 +1417,7 @@ local function OverlayState(PC)
     if ChallengeStarted or (PC and InChallenge(PC) == true) then return "left to the game (daily challenge)" end
     if Ov.biome and TOWER_BIOMES[Ov.biome] then return "left to the game (Tower)" end
     return "rules on" .. (State.levelOverride and (", srk_level " .. State.levelOverride) or "")
+        .. (LockMode() == "forced" and ", forced lockdowns" or "")
 end
 
 -- Line 7: the gun in the player's hand (RE-073), as srk_weapons describes it.
@@ -1331,6 +1495,7 @@ local function Snapshot(Mode, Slow)
     if S.roomIndex and S.roomIndex >= 0 then
         S.roomName = Attempt(function() return StaticFindObject(HELPERS_CDO):GetRoomNameByIndex(PC, S.roomIndex):ToString() end)
     end
+    S.roomClass = LockMode() == "forced" and Lockdowns.Class(LockBiome(), S.roomName) or nil
     S.cycleTime = HasStatics and Attempt(function() return tonumber(Statics:GetGameplayTime(PC)) end) or nil
     S.fps = FrameRate(PC)
     S.deathsSession, S.cycles, S.loads, S.rollsApplied = Ov.deathsSession, Ov.cycles, Ov.loads, Rolls.applied
@@ -1499,6 +1664,7 @@ local function Status(Ar)
     end
     LayoutLines(Ar, World)
     OverlayStatus(Ar)
+    LockdownLines(Ar)
     Out(Ar, string.format("rolls since start-up: %d with the rules, %d with rules off, %d in the daily challenge, %d in the Tower, %d unchecked, %d weapons not in the table, %d problems; last: %s",
         Rolls.applied, Rolls.off, Rolls.challenge, Rolls.tower, Rolls.unchecked, Rolls.unknown, Rolls.failed, Rolls.last))
     local Table = FindTable(false)
@@ -1565,7 +1731,7 @@ local function SelfTest(Ar)
         Out(Ar, "self-test: the layout table could not be loaded: " .. tostring(Layouts))
         Layouts = nil
     end
-    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay)
+    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns)
     Out(Ar, string.format("self-test: %d passed, %d failed", Passed, Failed))
 end
 
@@ -1582,8 +1748,8 @@ local function Command(Name, Action)
 end
 
 Command("srk_status", function(Ar) Status(Ar) end)
-Command("srk_apply", function(Ar) Prepare("srk_apply", Ar, nil) end)
-Command("srk_off", function(Ar) Prepare("srk_off", Ar, {}) end)
+Command("srk_apply", function(Ar) Prepare("srk_apply", Ar, nil); ReapplyLockdowns() end)
+Command("srk_off", function(Ar) Prepare("srk_off", Ar, {}); ReapplyLockdowns() end)
 
 -- srk_use NAME: the rules set rules/NAME.lua, until the game is restarted. Nothing is written.
 RegisterConsoleCommandHandler("srk_use", function(FullCommand, Parameters, Ar)
@@ -1605,6 +1771,7 @@ RegisterConsoleCommandHandler("srk_use", function(FullCommand, Parameters, Ar)
             SetName = Previous
             Out(Ar, "kept the rules set \"" .. tostring(Previous) .. "\"")
         end
+        ReapplyLockdowns()
     end)
     if not Ok then Out(Ar, "srk_use failed: " .. tostring(Err)) end
     return true
@@ -1632,6 +1799,25 @@ RegisterConsoleCommandHandler("srk_level", function(FullCommand, Parameters, Ar)
         end
     end)
     if not Ok then Out(Ar, "srk_level failed: " .. tostring(Err)) end
+    return true
+end)
+-- srk_lockdowns forced|all|off: forced lockdowns only, or every lockdown as in the game, whatever the
+-- set says, until srk_lockdowns off or a restart; to test it. Nothing is written to a file.
+RegisterConsoleCommandHandler("srk_lockdowns", function(FullCommand, Parameters, Ar)
+    local Ok, Err = pcall(function()
+        local Name = type(Parameters) == "table" and Parameters[1] or nil
+        if Name == nil and type(FullCommand) == "string" then Name = FullCommand:match("^%S+%s+(%S+)") end
+        local Word = Lockdowns.Word(Name ~= nil and tostring(Name) or nil)
+        if Word == nil then
+            Out(Ar, "srk_lockdowns forced: only the lockdowns that come every time; all: every lockdown, as in the game;"
+                .. " off: the set's own")
+        else
+            Lock.override = Word ~= "off" and Word or nil
+            ReapplyLockdowns()
+        end
+        LockdownLines(Ar)
+    end)
+    if not Ok then Out(Ar, "srk_lockdowns failed: " .. tostring(Err)) end
     return true
 end)
 Command("srk_weapons", function(Ar) Weapons(Ar) end)
@@ -1782,6 +1968,7 @@ local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerControll
     if not HookDone then RegisterRollHook() end
     if not LayoutHookDone then RegisterLayoutHooks() end
     if not OverlayHookDone then RegisterOverlayHooks() end
+    if not LockHooksDone() then RegisterLockdownHooks() end
 end)
 if not OkRestart then Out(nil, "hook ClientRestart failed: " .. tostring(ErrRestart)) end
 
@@ -1819,7 +2006,9 @@ ExecuteInGameThread(function()
     RegisterRollHook()
     RegisterLayoutHooks()
     RegisterOverlayHooks()
+    RegisterLockdownHooks()
     local Ok, Err = pcall(Prepare, "start-up", nil, nil)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
+    pcall(ReapplyLockdowns)
     if View.settings.start ~= "none" then SetMode(View.settings.start) end
 end)
