@@ -203,7 +203,8 @@ The equipped Sidearm's Shockstream had been rolled at 00:05:54, under `default`,
 
 **Third run** (23 Dec 2026, 00:52 to 01:01, the mod as at f9e40ed with `glitchless` selected in the installed `settings.lua`):
 - **The save:** the test slot `Saved_SRKTest` (launch option `-saveddirsuffix=SRKTest`) held the user's save from before the tests.
-  - Its validity file lacks `bSuspendAndResumeDataValid`, so its suspended cycle had already been used, and the game started a new cycle at Helios.
+  - Its validity file lacks `bSuspendAndResumeDataValid`, so the game started a new cycle at Helios.
+  - A resume does not clear that flag. The flag is cleared by quitting without suspending, a death, a restart, the Tower, or a failed integrity check (RE-078); this save had one of those.
   - The same holds for the earlier runs. The Sidearm rolled at the start of each, which a resume would not do, so the Spitmaw two rooms in was a random drop. (`confirmed in game`: the user saw a new cycle start; the flag was read in the file.)
 - **The Sidearm:** under `glitchless` it rolled Proximity Mine, then Doombringer. Neither is one of the five disabled alt-fires.
 - **Spawned Spitmaws:** three were spawned with `SpawnActor /Game/Gameplay/Collectibles/Weapons/BP_ColWpn_BionicShotgun_WithTraits.BP_ColWpn_BionicShotgun_WithTraits_C`, which went through the same roll hook. All three rolled "alt-fire Horizontal Barrage 1; Slug Shot 1".
@@ -216,7 +217,7 @@ The equipped Sidearm's Shockstream had been rolled at 00:05:54, under `default`,
 | A weapon's own alt-fire rule winning over `disabled_altfires` | Horizontal Barrage on the Spitmaw, while the list keeps it off the others | `confirmed in game` |
 | `disabled_altfires` on another weapon | the Sidearm rolled only allowed alt-fires (two rolls) | `confirmed in game` (two rolls) |
 | A weapon pickup from `SpawnActor` | rolls through the same hook as a dropped one | `confirmed in game` |
-| A save whose suspended cycle was already used | starts a new cycle at Helios | `confirmed in game` |
+| A save whose suspend flag is cleared | starts a new cycle at Helios | `confirmed in game`; what clears the flag is RE-078, `read in code` |
 
 **Still to see:**
 - a tier-2 pick: `ModifyProficiency`, then spawn;
