@@ -61,7 +61,7 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 
   | Biome | Seed | Route |
   |---|---|---|
-  | Overgrown Ruins, after the tutorial (`100100000000`) | `4069623179` | 41 rooms, 5,070 m with every stop the boss needs: `AF_Altar_00`, then the xeno device at `AF_Reward_opened`, the sword at `AF_ExitDesert_00`, the item at `AF_Reward_Sacrifice`, then `AF_Altar_BossKey_01` and the boss. The shortest of the 74 layouts with the sacrifice room, and not through `AF_Flat_00`, a lockdown room |
+  | Overgrown Ruins, after the tutorial (`100100000000`) | `3273257192` | 33 rooms and 4,167 m walked, with 2 teleports, through every stop the boss needs: `AF_Altar_00`, then the xeno device at `AF_Reward_opened`, the sword at `AF_ExitDesert_00`, the item at `AF_Reward_Sacrifice`, then `AF_Altar_BossKey_01` and the boss. It teleports instead of walking back, each teleport weighed as 60 m (5 to 10 s). The best of the 52 layouts with the sacrifice room and no `AF_Flat_00`, a lockdown room, on the way |
   | Crimson Wastes | `2513707001` | 19 rooms, 2,219 m |
   | Derelict Citadel | `1890367152` | 14 rooms, 2,775 m, via the climb and the teleport |
   | Echoing Ruins | `11503626` | 12 rooms, 1,488 m |
@@ -71,12 +71,12 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 - **The tutorial.** A new save's first play of Overgrown Ruins is the tutorial, story state `000000000000`. Every run restarts the cycle at its first brute, so its layout doesn't matter: it gets the layout table's default. The run's first map is the cycle after it, story state `100100000000` (FirstPlay and ChaserIntro set), and that is the state the seed is for. `srk_status` and the overlay name both states.
 - **Every other story state** gets one fixed layout too: the cycle after a death, or a save with more progress. It comes from SpeedrunKit's layout table (`others = "default"`, which is also what leaving `others` out means). `others = "random"` leaves those to the game.
 - **To change a biome's layout,** replace its seed in your own copy of a set.
-  - A biome can take a list of seeds, one per story state: `["Overgrown Ruins"] = { 4069623179, 398916269 }`.
+  - A biome can take a list of seeds, one per story state: `["Overgrown Ruins"] = { 3273257192, 398916269 }`.
   - Each seed belongs to one story state, and SpeedrunKit finds which. A single Overgrown Ruins seed belongs to two, and works in both.
   - A seed that isn't a layout of that biome is ignored, with a warning in `srk_status`.
   - The editor's Layout section lists every layout with its seed.
 - **What stays random:** each room's dressing (hazards, props), the enemies and the loot. The game draws them as each room loads (RE-082), and no seed fixes them.
-- **What you see.** After each biome load, `UE4SS.log` has a line such as `layout Overgrown Ruins: 100100000000/x2x/4069623179 (forced)`. A second load of the same layout says `(forced, the same layout as the last load)`. `srk_status` lists the seed each biome will get in your current story state.
+- **What you see.** After each biome load, `UE4SS.log` has a line such as `layout Overgrown Ruins: 100100000000/x1x/3273257192 (forced)`. A second load of the same layout says `(forced, the same layout as the last load)`. `srk_status` lists the seed each biome will get in your current story state.
 - **Left alone:** the daily challenge and the Tower. A resumed cycle keeps the layout it was suspended with.
 - **Don't also put `HMQ.LevelGenCacheForcedSeed` in your `Engine.ini`.** A seed left there applies at every load. With the fallback on, a load whose story state lacks that seed strips that biome's story flags from your profile (RE-083).
 
@@ -102,8 +102,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - deaths, cycles, loads and rolls;
   - the hooks and the problems count.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `87c38c`;
-  - `glitchless`: `97636e`;
+  - `glitched`: `5662c7`;
+  - `glitchless`: `ac87a3`;
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.

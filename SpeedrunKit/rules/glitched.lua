@@ -60,11 +60,11 @@ return {
     -- picks are the shortest route to the boss of their state (Fractured Wastes, which has no boss: the
     -- most max-HP pickups). For Overgrown Ruins the route is the whole way to the boss (the user):
     -- AF_Altar_00 before the xeno device at AF_Reward_opened, the item at AF_Reward_Sacrifice, the
-    -- sword at AF_ExitDesert_00 and back, then AF_Altar_BossKey_01 and the boss; and AF_Flat_00, a
-    -- lockdown room, is not on it. Room dressing, enemies and loot stay random. The editor's Layout
-    -- section lists every seed.
+    -- sword at AF_ExitDesert_00, then AF_Altar_BossKey_01 and the boss, teleporting instead of walking
+    -- back (a teleport weighed as 60 m, 5 to 10 s); and AF_Flat_00, a lockdown room, is not on it.
+    -- Room dressing, enemies and loot stay random. The editor's Layout section lists every seed.
     seeds = {
-        ["Overgrown Ruins"]  = 4069623179, -- after the tutorial: 5,070 m with every stop the boss needs
+        ["Overgrown Ruins"]  = 3273257192, -- after the tutorial: 4,167 m walked and 2 teleports, every stop
         ["Crimson Wastes"]   = 2513707001,
         ["Derelict Citadel"] = 1890367152,
         ["Echoing Ruins"]    = 11503626,

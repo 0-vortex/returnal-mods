@@ -579,7 +579,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
                     end
                     -- The run's first map: Overgrown Ruins after the tutorial, left by a restart at the first brute.
                     local After, AfterSrc = Seeds.Pick(N, Layouts, "AlienForest", "100100000000")
-                    Check(Name .. ": Overgrown Ruins after the tutorial", After == 4069623179 and AfterSrc == "set",
+                    Check(Name .. ": Overgrown Ruins after the tutorial", After == 3273257192 and AfterSrc == "set",
                         tostring(After) .. " " .. tostring(AfterSrc))
                 end
             end
