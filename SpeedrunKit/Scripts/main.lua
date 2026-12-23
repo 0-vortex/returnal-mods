@@ -760,9 +760,26 @@ local function Weapons(Ar)
     end
 end
 
+-- The checks of srk_tests, with the rules sets as they are in the rules folder, srk_seeds and the
+-- layout table.
 local function SelfTest(Ar)
     local Run = Load("srk_tests")
-    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, nil)
+    local Sets = {}
+    for _, Name in ipairs({ "default", "glitched", "glitchless", "template" }) do
+        local Set, Err = LoadTable("rules/" .. Name .. ".lua")
+        if Set then Sets[Name] = Set else Out(Ar, "self-test: the rules set " .. Name .. " is not checked: " .. tostring(Err)) end
+    end
+    local OkSeeds, Seeds = pcall(Load, "srk_seeds")
+    if not OkSeeds then
+        Out(Ar, "self-test: srk_seeds could not be loaded: " .. tostring(Seeds))
+        Seeds = nil
+    end
+    local OkLayouts, Layouts = pcall(Load, "srk_layouts")
+    if not OkLayouts then
+        Out(Ar, "self-test: the layout table could not be loaded: " .. tostring(Layouts))
+        Layouts = nil
+    end
+    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts)
     Out(Ar, string.format("self-test: %d passed, %d failed", Passed, Failed))
 end
 

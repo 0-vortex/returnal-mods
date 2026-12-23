@@ -49,4 +49,19 @@ return {
             tier1 = "Fourth Shard",             -- not: Obolite Magnet, Staggering
         },
     },
+
+    -- The layouts of biomes 1 to 6 (SpeedrunKit 0.2.0): one seed per biome, for its first visit on a
+    -- fresh save. Every other story state, such as the cycle after a death, gets the layout table's
+    -- default for that state; others = "random" leaves those to the game instead. The picks are the
+    -- shortest route to the boss (Fractured Wastes, which has no boss: the most max-HP pickups).
+    -- Room dressing, enemies and loot stay random. The editor's Layout section lists every seed.
+    seeds = {
+        ["Overgrown Ruins"]  = 1011824799,
+        ["Crimson Wastes"]   = 2513707001,
+        ["Derelict Citadel"] = 1890367152,
+        ["Echoing Ruins"]    = 11503626,
+        ["Fractured Wastes"] = 1108192972,
+        ["Abyssal Scar"]     = 116114111,
+        others = "default",
+    },
 }

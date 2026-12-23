@@ -1,7 +1,7 @@
 -- Tests for srk_core.lua. They use no UE4SS call.
 --   In game:   srk_selftest (in the console)
 --   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
---     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+--     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 --
 -- Returns function(Core, Print, Sets, Seeds, Layouts) -> passed, failed. Sets, when given, holds the tables the
 -- shipped rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
@@ -208,6 +208,11 @@ return function(Core, Print, Sets, Seeds, Layouts)
         Check("unknown setting warns", AnyWarning(Warnings, '"weapon"'), Warnings[1])
     end
     do
+        local T = {}
+        local Norm, Warnings = Core.Normalize({ seeds = T })
+        Check("seeds is a setting", Norm.seeds == T and not AnyWarning(Warnings, "unknown setting"), Warnings[1])
+    end
+    do
         local _, Warnings = Resolve({ weapons = { Pistol = { nevr = { "Shrapnel" } } } })
         Check("unknown weapon key warns", AnyWarning(Warnings, "nevr"), Warnings[1])
         _, Warnings = Resolve({ disable_locked_trait = true })
@@ -403,6 +408,27 @@ return function(Core, Print, Sets, Seeds, Layouts)
                 local S, SW = Core.Switches(Set)
                 Check(Name .. ": no locked traits, the game's levels", S.disable_locked_traits == true
                     and S.force_trait_level == -1 and S.one_kill_level_up == false and #SW == 0)
+            end
+        end
+        -- The layouts: glitched and glitchless fix the six first visits, default and the template nothing.
+        if Seeds and Layouts then
+            local SHIPPED = { AlienForest = 1011824799, CrimsonDesert_TE = 2513707001, Citadel = 1890367152,
+                Swamp = 11503626, IceComplex = 1108192972, UnderwaterRuins = 116114111 }
+            for _, Name in ipairs({ "glitched", "glitchless" }) do
+                local Set = Sets[Name]
+                if Set then
+                    local N, W = Seeds.Normalize(Set.seeds, Layouts)
+                    Check(Name .. ": seeds without warnings", N ~= nil and #W == 0, W[1])
+                    for _, B in ipairs(Seeds.BIOMES) do
+                        local First = string.rep("0", #Layouts.generators[B.generator].order)
+                        local S, Src = Seeds.Pick(N, Layouts, B.generator, First)
+                        Check(Name .. ": first visit of " .. B.name, S == SHIPPED[B.generator] and Src == "set",
+                            tostring(S) .. " " .. tostring(Src))
+                    end
+                end
+            end
+            for _, Name in ipairs({ "default", "template" }) do
+                if Sets[Name] then Check(Name .. ": fixes no layout", Sets[Name].seeds == nil) end
             end
         end
     end
