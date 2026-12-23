@@ -27,6 +27,7 @@ Every claim has a status:
 | R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled, and no locked traits (`disable_locked_traits = true`), so the Spitmaw pick appears on a fresh save too. |
 | R13 | Predictable seeds (23 Dec) | A predictable seed for biomes 1 to 6: the ways to get one, backed by facts. **Only the rooms must repeat**, not what is in them (the user's answer). |
 | R14 | Categories (23 Dec) | SpeedrunKit runs sit in a new "Modded" category, with glitched and glitchless variants like the other categories, at least at first. So layouts come in seed sets per variant, inside the `glitched` and `glitchless` rules sets, the same pattern as the weapon rules. The design is in [`DESIGN-0.2.0.md`](DESIGN-0.2.0.md). |
+| R15 | On-screen overlay (23 Dec) | Everything we check in the console, on screen like a performance HUD: all sixteen proposed lines. F6 cycles none, minimal, extended. The result and its performance matter, not the method: the user assumed UE4SS's ImGui, but its GUI is a separate window and is open only to C++ mods (the UE4SS docs), so the overlay draws through the game's own UI; RE is asked which route works. |
 
 What follows from the answers:
 - **R1:** a UE4SS mod is acceptable for every runner.
