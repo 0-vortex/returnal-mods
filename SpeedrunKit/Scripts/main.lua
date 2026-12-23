@@ -898,8 +898,8 @@ local function OverlayOnBiomeChanged(Id, WorldContext)
     if B and Ov.timer and Overlay.Split(Ov.timer, B.name, WallNow(), CycleTime(WorldContext, false)) then SaveTimerFile() end
 end
 
--- A biome reaching Running (2): the layout it loaded and its source (line 4), from a status of this
--- biome's own generator only, as Seeds.Outcome checks; and how long it took (line 6), once per entry.
+-- A biome reaching Running (2): the layout it loaded and its source (the layout line), from a status of
+-- this biome's own generator only, as Seeds.Outcome checks; and how long it took (the load line), once per entry.
 local function OnBiomeStateChanged(Id, NewState)
     if tonumber(NewState) ~= 2 then return end
     local Biome = tonumber(Id)
@@ -907,17 +907,20 @@ local function OnBiomeStateChanged(Id, NewState)
     local Name = B and B.name or ("biome " .. tostring(Biome))
     local P = Seeds.ParseStatus(LayoutStatus())
     if B and P and not P.error and P.generator == B.generator then
-        local Where = P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "") .. "/" .. tostring(P.seed)
         local Source = "the game's own"
         local D = Layout.decision
         if D and D.generator == B.generator then
             Source = D.source
-            if D.seed and P.seed ~= D.seed then Source = "not the forced seed: a resumed cycle keeps its layout" end
+            if D.seed and P.seed ~= D.seed then Source = "resumed, not forced" end -- a resumed cycle keeps its layout
         end
+        -- The layout line: the seed and its source. The story state, folder and variant go on the
+        -- extended view's load line.
         local Named = Seeds.StateName(B.generator, P.folder)
-        Ov.lastLoad = Name .. (Named and (" (" .. Named .. ")") or "") .. " " .. Where .. " (" .. Source .. ")"
+        Ov.lastLoad = Name .. " " .. tostring(P.seed) .. " (" .. Source .. ")"
+        Ov.lastWhere = (Named and (Named .. " ") or "") .. P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "")
     else
         Ov.lastLoad = Name .. " - (" .. (B and "its layout could not be read" or "the game's own") .. ")"
+        Ov.lastWhere = nil
     end
     local Entered = Biome and Ov.enteredAt[Biome]
     if Entered then
@@ -1285,7 +1288,7 @@ local function Snapshot(Mode, Slow)
     local PC = PlayerController(Slow)
     S.version, S.set, S.fingerprint = Core.VERSION, SetName, State.fingerprint
     if Slow or S.state == nil then S.state = Attempt(function() return OverlayState(PC) end) end
-    S.layout = Ov.lastLoad
+    S.layout, S.where = Ov.lastLoad, Ov.lastWhere
     if Ov.timer then
         S.rta, S.split = WallNow() - Ov.timer.start, Ov.timer.splits[#Ov.timer.splits]
     else
@@ -1315,7 +1318,7 @@ local function Snapshot(Mode, Slow)
         if LayoutHookDone then Hooks[#Hooks + 1] = "biome" end
         if NotifyDone then Hooks[#Hooks + 1] = "generator" end
         if OverlayHookDone then Hooks[#Hooks + 1] = "overlay" end
-        S.hooks = Hooks
+        S.hooks, S.hooksOf = Hooks, 5
         S.problems = (Layout.counts.problems or 0) + (Rolls.failed or 0)
     end
     S.level = Pawn and Attempt(function() return tonumber(Pawn.ProficiencyComponent:GetLevel()) end) or nil
@@ -1348,6 +1351,10 @@ local function EnsureWidget(MayLook)
     if not (Valid(Class) and PC and Valid(Lib)) then return nil end
     local W = Attempt(function() return Lib:Create(PC, Class, PC) end)
     if not Valid(W) then return nil end
+    -- The game's heading widget centres its one text block, TextWidget (RE-101). Left-justified before
+    -- the widget is first built, and again by the call below, so every line starts at the same edge.
+    local Text = Attempt(function() return W.TextWidget end)
+    if Valid(Text) then pcall(function() Text.Justification = 0 end) end
     W:AddToViewport(1000)
     local Width, Height = 1920, 1080
     pcall(function()
@@ -1356,14 +1363,36 @@ local function EnsureWidget(MayLook)
     end)
     local Corner = View.settings.corner
     local Right, Bottom = Corner:find("right", 1, true) ~= nil, Corner:find("bottom", 1, true) ~= nil
-    pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Bottom and 1 or 0 }) end)
-    pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16, Y = Bottom and (Height - 16) or 16 }, true) end)
+    local Middle = Corner:find("-", 1, true) == nil -- left or right: the middle of that edge
+    pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Middle and 0.5 or (Bottom and 1 or 0) }) end)
+    pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16,
+        Y = Middle and (Height / 2) or (Bottom and (Height - 16) or 16) }, true) end)
     pcall(function() W:SetVisibility(3) end) -- HitTestInvisible: no input
     local Font = StaticFindObject(FONT_PATH)
     if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
     pcall(function() W:SetFontSize(View.settings.size) end)
-    pcall(function() W:SetShadowOffset({ X = 1, Y = 1 }) end)
-    pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 0.8 }) end)
+    pcall(function() W:SetShadowOffset({ X = 2, Y = 2 }) end)
+    pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 }) end)
+    View.justified, View.outlined = false, false
+    if Valid(Text) then
+        View.justified = pcall(function() Text:SetJustification(0) end)
+            or Attempt(function() return Text.Justification end) == 0
+        -- A black outline keeps the text readable over a bright scene: the same font and size, outlined.
+        local FontObject = Valid(Font) and Font or Attempt(function() return Text.Font.FontObject end)
+        if Valid(FontObject) then
+            View.outlined = pcall(function()
+                Text:SetFont({ FontObject = FontObject, Size = View.settings.size,
+                    OutlineSettings = { OutlineSize = 2, OutlineColor = { R = 0, G = 0, B = 0, A = 1 } } })
+            end) and Attempt(function() return Text.Font.OutlineSettings.OutlineSize end) == 2
+            -- A font the call could not set in full goes back to the widget's own.
+            if not (Attempt(function() return Text.Font.Size end) == View.settings.size
+                and Valid(Attempt(function() return Text.Font.FontObject end))) then
+                View.outlined = false
+                if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
+                pcall(function() W:SetFontSize(View.settings.size) end)
+            end
+        end
+    end
     View.widget = W
     return W
 end
@@ -1411,9 +1440,11 @@ local function SetMode(Mode)
 end
 
 local function OverlayStatus(Ar)
-    Out(Ar, string.format("overlay: %s (%s cycles it), widget %s, record hooks %s; corner %s, size %d, refresh %d ms",
+    Out(Ar, string.format("overlay: %s (%s cycles it), widget %s, record hooks %s; corner %s, size %d, refresh %d ms;"
+        .. " left-justified %s, outlined %s",
         View.mode, View.settings.key, Valid(View.widget) and "made" or "not made",
-        OverlayHookDone and "registered" or "not all registered", View.settings.corner, View.settings.size, View.settings.refresh_ms))
+        OverlayHookDone and "registered" or "not all registered", View.settings.corner, View.settings.size, View.settings.refresh_ms,
+        View.justified == nil and "-" or tostring(View.justified), View.outlined == nil and "-" or tostring(View.outlined)))
     if Ov.timer then
         Out(Ar, string.format("run timer: %s since its start, %d splits%s%s", Overlay.FormatTime(WallNow() - Ov.timer.start),
             #Ov.timer.splits, Ov.timer.tutorial and " (started in the tutorial: the restart that leaves it keeps it)" or "",

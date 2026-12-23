@@ -408,17 +408,17 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
             and Overlay.Levels(15, 30).next == 25 and Overlay.Levels(25, 30).next == nil
             and Overlay.Levels(29, 30).improved[2] == 30 and Overlay.Levels(29, 30).shop == 30)
         local Full = { version = "0.3.0", set = "glitchless", fingerprint = "3fa9c1d2", state = "rules on",
-            layout = "Overgrown Ruins 000000000000/x2x/1011824799 (forced)", rta = 754.25,
+            layout = "Overgrown Ruins 1011824799 (forced)", rta = 754.25,
             split = { biome = "Crimson Wastes", at = 662.1 } }
         local Min = Overlay.Compose("minimal", Full)
         Check("overlay: minimal", Min == "SpeedrunKit 0.3.0 | glitchless | 3fa9c1\nrules on\n"
-            .. "layout Overgrown Ruins 000000000000/x2x/1011824799 (forced)\nrun 00:12:34.2 | Crimson Wastes 00:11:02.1", Min)
+            .. "layout Overgrown Ruins 1011824799 (forced)\nrun 00:12:34.2 | Crimson Wastes 00:11:02.1", Min)
         local Nothing = Overlay.Compose("minimal", {})
         Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
         Check("overlay: none", Overlay.Compose("none", Full) == "")
         local Ext = Overlay.Compose("extended", Full)
         local Count = select(2, Ext:gsub("\n", "\n")) + 1
-        Check("overlay: extended has seventeen lines", Count == 17, Count) -- line 5 is two lines
+        Check("overlay: extended has fifteen lines", Count == 15, Count)
         Check("overlay: extended keeps the order", Ext:find("^SpeedrunKit") ~= nil and Ext:find("\nhooks ", 1, true) ~= nil)
         local T = { start = 1766500000.25, splits = { { biome = "Crimson Wastes", at = 662.1 } } }
         local Back = Overlay.LoadTimer(Overlay.SaveTimer(T))
@@ -429,13 +429,19 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
         Check("overlay: timer, broken files", Overlay.LoadTimer("") == nil and Overlay.LoadTimer("return 5") == nil
             and Overlay.LoadTimer("return {") == nil and Overlay.LoadTimer("os.exit()") == nil)
         local St, Wn = Overlay.Settings({ refresh_ms = 0, size = "big", corner = "middle", start = "loud" })
-        Check("overlay: settings clamped", St.refresh_ms == 100 and St.size == 14 and St.corner == "top-left"
+        Check("overlay: settings clamped", St.refresh_ms == 100 and St.size == 12 and St.corner == "left"
             and St.start == "none" and St.key == "F6" and #Wn == 4, #Wn)
         St, Wn = Overlay.Settings(nil)
-        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 14 and #Wn == 0)
+        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 12 and St.corner == "left" and #Wn == 0)
+        St, Wn = Overlay.Settings({ corner = "right" })
+        Check("overlay: the middle of an edge", St.corner == "right" and #Wn == 0)
+        Check("overlay: wrap", Overlay.Wrap("abc def", 10) == "abc def"
+            and Overlay.Wrap("aaaa bbbb cccc", 9) == "aaaa bbbb\n  cccc"
+            and Overlay.Wrap("aaaa | bbbb", 6) == "aaaa\n  bbbb" and Overlay.Wrap("aaaa | bbbb", 5) == "aaaa\n  bbbb"
+            and Overlay.Wrap("abcdefghij", 4) == "abcdefghij" and Overlay.Wrap("aa bb, cc dd", 9) == "aa bb,\n  cc dd")
         -- The final review's checks (0.3.0): every line with values, the edges, and the timer's transitions.
         local All = { version = "0.3.0", set = "glitchless", fingerprint = "61ff42aa", state = "rules on", warnings = 0,
-            layout = "Overgrown Ruins 000000000000/x2x/1011824799 (forced)",
+            layout = "Overgrown Ruins 1011824799 (forced)", where = "the tutorial 000000000000/x2x",
             upcoming = { { name = "Overgrown Ruins", seed = 1011824799 }, { name = "Crimson Wastes", seed = 2513707001 },
                 { name = "Derelict Citadel" }, { name = "Echoing Ruins", seed = 7 }, { name = "Fractured Wastes", seed = 8 },
                 { name = "Abyssal Scar", seed = 9 } },
@@ -443,19 +449,25 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
             lastRoll = "Tachyomatic Carbine, weapon level 13: Rapid Fire 1 (rules)",
             level = 12, maxLevel = 30, hp = 199.6, maxHp = 250, obolites = 1234.4, roomIndex = 7, roomName = "Room_A",
             rta = 760.04, split = { biome = "Crimson Wastes", at = 662.1 }, cycleTime = 754.25, fps = 59.6,
-            deathsSession = 2, deathsProfile = 41, cycles = 3, loads = 5, rollsApplied = 9, hooks = { "roll", "biome" },
+            deathsSession = 2, deathsProfile = 41, cycles = 3, loads = 5, rollsApplied = 9, hooks = { "roll", "biome" }, hooksOf = 5,
             problems = 0 }
-        local AllText = "SpeedrunKit 0.3.0 | glitchless | 61ff42\nrules on\nwarnings 0\n"
-            .. "layout Overgrown Ruins 000000000000/x2x/1011824799 (forced)\n"
-            .. "next act 1: Overgrown Ruins 1011824799 | Crimson Wastes 2513707001 | Derelict Citadel random\n"
-            .. "next act 2: Echoing Ruins 7 | Fractured Wastes 8 | Abyssal Scar 9\n"
-            .. "loaded in 12.3 s\nweapon Spitmaw Blaster, weapon level 12: Hollow Point 1\n"
-            .. "last roll Tachyomatic Carbine, weapon level 13: Rapid Fire 1 (rules)\n"
+        local AllText = "SpeedrunKit 0.3.0 | glitchless | 61ff42\nrules on | warnings 0\n"
+            .. "layout Overgrown Ruins 1011824799 (forced)\n"
+            .. "the tutorial 000000000000/x2x | loaded in 12.3 s\n"
+            .. "next B1 1011824799 | B2 2513707001 | B3 random\n"
+            .. "next B4 7 | B5 8 | B6 9\n"
+            .. "weapon Spitmaw Blaster L12: Hollow Point 1\n"
+            .. "roll Tachyomatic Carbine L13: Rapid Fire 1 (rules)\n"
             .. "level 12 (next tier at 15) | improved 13-14 | shop 15\nintegrity 200/250 | obolites 1234\n"
-            .. "room 7 Room_A\nrun 00:12:40.0 | Crimson Wastes 00:11:02.1\ncycle 00:12:34.2\nfps 60\n"
-            .. "deaths 2 (profile 41) | cycles 3 | loads 5 | rolls 9\nhooks roll biome | problems 0"
+            .. "room 7 Room_A\nrun 00:12:40.0 | Crimson Wastes 00:11:02.1\ncycle 00:12:34.2 | fps 60\n"
+            .. "deaths 2 (profile 41) | cycles 3 | loads 5 | rolls 9\nhooks 2/5 | problems 0"
         local Shown = Overlay.Compose("extended", All)
         Check("overlay: extended, every line", Shown == AllText, Shown)
+        -- As in game (23 Dec): a roll's line longer than 60 characters wraps between its traits, indented.
+        Shown = Overlay.Compose("extended",
+            { lastRoll = "Spitmaw Blaster, weapon level 0: alt-fire Blast Shell 1; Slug Shot 1; Rapid Spitter 2 (rules)" })
+        Check("overlay: a long line wraps", Shown:find(
+            "\nroll Spitmaw Blaster L0: Blast Shell 1, Slug Shot 1,\n  Rapid Spitter 2 (rules)\n", 1, true) ~= nil, Shown)
         local L0, LMax = Overlay.Levels(0, 30), Overlay.Levels(30, 30)
         Check("overlay: levels at 0 and at the maximum", L0.next == 5 and L0.improved[1] == 1 and L0.improved[2] == 2
             and L0.shop == 3 and LMax.next == nil and LMax.improved[1] == 30 and LMax.improved[2] == 30 and LMax.shop == 30
@@ -463,7 +475,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
                 :find("\nlevel 30 (all tiers) | improved 30-30 | shop 30\n", 1, true) ~= nil)
         Check("overlay: values that are not numbers show -", Overlay.FormatTime(1 / 0) == "-" and Overlay.FormatTime(0 / 0) == "-"
             and Overlay.Compose("extended", { fps = 1 / 0, hp = 0 / 0 }):find("\nintegrity -/- | obolites -\n", 1, true) ~= nil
-            and Overlay.Compose("extended", { fps = 1 / 0 }):find("\nfps -\n", 1, true) ~= nil)
+            and Overlay.Compose("extended", { fps = 1 / 0 }):find("\ncycle - | fps -\n", 1, true) ~= nil)
         local Unprintable = setmetatable({}, { __tostring = function() error("unprintable") end })
         Shown = Overlay.Compose("minimal", { version = "0.3.0", split = { biome = Unprintable } })
         Check("overlay: a line that can't be shown is -, the others stay", Shown == "SpeedrunKit 0.3.0 | - | -\n-\nlayout -\n-", Shown)

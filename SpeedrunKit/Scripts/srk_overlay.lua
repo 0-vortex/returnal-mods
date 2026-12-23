@@ -5,8 +5,9 @@
 local Overlay = {}
 
 Overlay.MODES = { "none", "minimal", "extended" }
-Overlay.CORNERS = { "top-left", "top-right", "bottom-left", "bottom-right" }
-Overlay.DEFAULTS = { key = "F6", start = "none", corner = "top-left", size = 14, refresh_ms = 250 }
+-- left and right are the middle of that edge: the game's own HUD fills the four corners (23 Dec, in game).
+Overlay.CORNERS = { "left", "right", "top-left", "top-right", "bottom-left", "bottom-right" }
+Overlay.DEFAULTS = { key = "F6", start = "none", corner = "left", size = 12, refresh_ms = 250 }
 
 local SEP = " | "
 local TIERS = { 5, 15, 25 } -- the weapon levels at which tiers 2, 3 and 4 start (RE-064)
@@ -84,60 +85,99 @@ local function Upcoming(List, From, To)
     local Parts = {}
     for i = From, To do
         local E = List[i]
-        if E then Parts[#Parts + 1] = V(E.name) .. " " .. (E.seed and tostring(E.seed) or "random") end
+        if E then Parts[#Parts + 1] = "B" .. i .. " " .. (E.seed and tostring(E.seed) or "random") end
     end
     return #Parts > 0 and table.concat(Parts, SEP) or "-"
 end
 
--- The text of each line, by number (line 5 is two lines).
+local WIDTH = 60 -- the characters a line takes before it wraps; the font is monospaced
+
+-- A line longer than Width, broken at its last " | " (dropped) or ", " (the comma kept) in the second
+-- half of the room left, else at its last space; the rest is indented by two spaces. A line with no
+-- place to break stays whole.
+function Overlay.Wrap(Line, Width)
+    if #Line <= Width then return Line end
+    local Out, Rest, Prefix = {}, Line, ""
+    while #Prefix + #Rest > Width do
+        local Room = Width - #Prefix
+        local Head, Tail = nil, nil
+        for i = Room, math.floor(Room / 2) + 1, -1 do
+            if Rest:sub(i, i + 2) == " | " then Head, Tail = Rest:sub(1, i - 1), Rest:sub(i + 3); break end
+            if Rest:sub(i, i + 1) == ", " then Head, Tail = Rest:sub(1, i), Rest:sub(i + 2); break end
+        end
+        if not Head then
+            for i = Room + 1, 2, -1 do
+                if Rest:sub(i, i) == " " then Head, Tail = Rest:sub(1, i - 1), Rest:sub(i + 1); break end
+            end
+        end
+        if not Head or Head == "" then break end
+        Out[#Out + 1] = Prefix .. Head
+        Rest, Prefix = Tail, "  "
+    end
+    Out[#Out + 1] = Prefix .. Rest
+    return table.concat(Out, "\n")
+end
+
+-- A weapon as main.lua describes it, shorter: "Name, weapon level 12: alt-fire A 1; B 2" as "Name L12: A 1, B 2".
+local function Compact(Text)
+    if type(Text) ~= "string" then return V(Text) end
+    local Short = Text:gsub(", weapon level (%S+):", " L%1:")
+    Short = Short:gsub("alt%-fire ", "")
+    Short = Short:gsub("; ", ", ")
+    return Short
+end
+
+-- The text of each line, by name.
 local LINES = {
-    function(S) return "SpeedrunKit " .. V(S.version) .. SEP .. V(S.set) .. SEP
+    title = function(S) return "SpeedrunKit " .. V(S.version) .. SEP .. V(S.set) .. SEP
         .. (type(S.fingerprint) == "string" and S.fingerprint:sub(1, 6) or "-") end,
-    function(S) return V(S.state) end,
-    function(S) return "warnings " .. V(S.warnings) end,
-    function(S) return "layout " .. V(S.layout) end,
-    function(S) return "next act 1: " .. Upcoming(S.upcoming, 1, 3) .. "\nnext act 2: " .. Upcoming(S.upcoming, 4, 6) end,
-    function(S) return "loaded in " .. (type(S.loadTime) == "number" and string.format("%.1f", S.loadTime) or "-") .. " s" end,
-    function(S) return "weapon " .. V(S.weapon) end,
-    function(S) return "last roll " .. V(S.lastRoll) end,
-    function(S)
+    state = function(S) return V(S.state) end,
+    stateAndWarnings = function(S) return V(S.state) .. SEP .. "warnings " .. V(S.warnings) end,
+    layout = function(S) return "layout " .. V(S.layout) end,
+    loaded = function(S) return V(S.where) .. SEP .. "loaded in "
+        .. (type(S.loadTime) == "number" and string.format("%.1f", S.loadTime) or "-") .. " s" end,
+    nextAct1 = function(S) return "next " .. Upcoming(S.upcoming, 1, 3) end,
+    nextAct2 = function(S) return "next " .. Upcoming(S.upcoming, 4, 6) end,
+    weapon = function(S) return "weapon " .. Compact(S.weapon) end,
+    roll = function(S) return "roll " .. Compact(S.lastRoll) end,
+    level = function(S)
         if type(S.level) ~= "number" then return "level -" end
         local Lv = Overlay.Levels(S.level, S.maxLevel)
         return string.format("level %d %s%simproved %d-%d%sshop %d", math.floor(S.level),
             Lv.next and ("(next tier at " .. Lv.next .. ")") or "(all tiers)", SEP,
             Lv.improved[1], Lv.improved[2], SEP, Lv.shop)
     end,
-    function(S) return "integrity " .. Whole(S.hp) .. "/" .. Whole(S.maxHp) .. SEP .. "obolites " .. Whole(S.obolites) end,
-    function(S) return "room " .. V(S.roomIndex) .. " " .. V(S.roomName) end,
-    function(S)
+    integrity = function(S) return "integrity " .. Whole(S.hp) .. "/" .. Whole(S.maxHp) .. SEP .. "obolites " .. Whole(S.obolites) end,
+    room = function(S) return "room " .. V(S.roomIndex) .. " " .. V(S.roomName) end,
+    run = function(S)
         local Split = type(S.split) == "table" and S.split or {}
         return "run " .. Overlay.FormatTime(S.rta) .. SEP .. V(Split.biome) .. " " .. Overlay.FormatTime(Split.at)
     end,
-    function(S) return "cycle " .. Overlay.FormatTime(S.cycleTime) end,
-    function(S) return "fps " .. Whole(S.fps) end,
-    function(S) return "deaths " .. V(S.deathsSession) .. " (profile " .. V(S.deathsProfile) .. ")" .. SEP .. "cycles "
+    cycle = function(S) return "cycle " .. Overlay.FormatTime(S.cycleTime) .. SEP .. "fps " .. Whole(S.fps) end,
+    counts = function(S) return "deaths " .. V(S.deathsSession) .. " (profile " .. V(S.deathsProfile) .. ")" .. SEP .. "cycles "
         .. V(S.cycles) .. SEP .. "loads " .. V(S.loads) .. SEP .. "rolls " .. V(S.rollsApplied) end,
-    function(S)
-        local Hooks = type(S.hooks) == "table" and #S.hooks > 0 and table.concat(S.hooks, " ") or "-"
-        return "hooks " .. Hooks .. SEP .. "problems " .. V(S.problems)
+    hooks = function(S)
+        local Count = type(S.hooks) == "table" and #S.hooks or nil
+        return "hooks " .. V(Count) .. "/" .. V(S.hooksOf) .. SEP .. "problems " .. V(S.problems)
     end,
 }
 
 local SETS = {
-    minimal = { 1, 2, 4, 12 },
-    extended = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 },
+    minimal = { "title", "state", "layout", "run" },
+    extended = { "title", "stateAndWarnings", "layout", "loaded", "nextAct1", "nextAct2", "weapon", "roll", "level",
+        "integrity", "room", "run", "cycle", "counts", "hooks" },
 }
 
--- The overlay's text for a mode: its lines joined with line breaks; "" for none. A line that can't be
--- shown is "-", and the others are still shown.
+-- The overlay's text for a mode: its lines joined with line breaks, each wrapped at WIDTH; "" for none.
+-- A line that can't be shown is "-", and the others are still shown.
 function Overlay.Compose(Mode, Snap)
     local Set = SETS[Mode]
     if not Set then return "" end
     local S = type(Snap) == "table" and Snap or {}
     local Out = {}
-    for _, N in ipairs(Set) do
-        local Ok, Line = pcall(LINES[N], S)
-        Out[#Out + 1] = (Ok and type(Line) == "string") and Line or "-"
+    for _, Name in ipairs(Set) do
+        local Ok, Line = pcall(LINES[Name], S)
+        Out[#Out + 1] = Overlay.Wrap((Ok and type(Line) == "string") and Line or "-", WIDTH)
     end
     return table.concat(Out, "\n")
 end
@@ -258,7 +298,8 @@ function Overlay.Settings(Raw)
     end
     if Raw.corner ~= nil then
         if IndexOf(Overlay.CORNERS, Raw.corner) then S.corner = Raw.corner
-        else Warn("overlay.corner must be top-left, top-right, bottom-left or bottom-right, not %s; top-left is used", tostring(Raw.corner)) end
+        else Warn("overlay.corner must be left, right, top-left, top-right, bottom-left or bottom-right, not %s; left is used",
+            tostring(Raw.corner)) end
     end
     if Raw.size ~= nil then
         if type(Raw.size) ~= "number" then
