@@ -173,6 +173,7 @@ Type these in the console.
 | `srk_weapons` | Lists every weapon that exists right now, in your hand and on pickups, with its alt-fire, traits, levels and locks. |
 | `srk_spawn WEAPON [COUNT]` | Spawns that weapon's pickup in front of you, up to 10 at once, with the game's own `SpawnActor` cheat, to test a rules set: `srk_spawn spitmaw 3`. A word of the in-game name is enough. Each pickup rolls with the rules set. Refused in a daily challenge or the Tower, or when that can't be checked. |
 | `srk_level 1\|2\|3\|off` | Every trait and alt-fire that rolls from now on comes at that level, whatever the set says, until `srk_level off` or a restart. It is for testing each level with `srk_spawn`; the overlay's line 2 shows it while it is set. Rolls left alone (rules off, the daily challenge, the Tower) stay the game's own. |
+| `srk_biome 1-6\|NAME` | Takes you to that biome, the way a biome door teleports there: `srk_biome 3` or `srk_biome citadel` for Derelict Citadel. The set's layout applies there as at any biome entry. It is refused in the daily challenge and the Tower. It is a real biome switch, so the game may write story progress into your save: back it up first. Only Crimson Wastes has been switched to this way in game (through LayoutCheck's `biome_enter`, the same call). |
 | `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |
 | `srk_selftest` | Runs the tests of the rules, layout and overlay logic, and checks the rules sets in your `rules` folder. |
 

@@ -21,6 +21,7 @@
 --   srk_spawn WEAPON [COUNT]  spawns that weapon's pickup in front of you with the game's own SpawnActor
 --                  cheat (up to 10), to test the rules; refused in the daily challenge and the Tower
 --   srk_level 1|2|3|off  every trait and alt-fire that rolls next at that level, to test each; off: the set's own
+--   srk_biome 1-6|NAME  that biome, the way a biome door teleports there; refused in the daily challenge and the Tower
 --   srk_overlay [none|minimal|extended]  the overlay's mode; without a name it cycles, like its key (F6)
 --   srk_selftest   the tests of the rules, layout and overlay logic
 --
@@ -1672,6 +1673,64 @@ RegisterConsoleCommandHandler("srk_spawn", function(FullCommand, Parameters, Ar)
             Count, Core.WeaponName(Weapon.row), Count > 1 and "s" or "", tostring(SetName)))
     end)
     if not Ok then Out(Ar, "srk_spawn failed: " .. tostring(Err)) end
+    return true
+end)
+
+-- srk_biome 1-6|NAME: that biome, the way a biome door teleports there (BiomeTransitionManager:EnterBiome_Async with
+-- the teleport, as LayoutCheck's biome_enter and the developers' menu do). The rules set's layout applies there as at
+-- any biome entry. Refused in the daily challenge and the Tower. It is a real biome switch: the game may write story
+-- progress into the save, so back it up first.
+local TRANSITION_RESULTS = { [0] = "done", [1] = "ignored by the game", [2] = "delayed by the game" }
+RegisterConsoleCommandHandler("srk_biome", function(FullCommand, Parameters, Ar)
+    local Ok, Err = pcall(function()
+        local Args = {}
+        if type(Parameters) == "table" then
+            for _, P in ipairs(Parameters) do Args[#Args + 1] = tostring(P) end
+        end
+        if #Args == 0 and type(FullCommand) == "string" then
+            for P in FullCommand:gmatch("%S+") do Args[#Args + 1] = P end
+            table.remove(Args, 1)
+        end
+        local B = #Args > 0 and Seeds.BiomeArg(table.concat(Args, " ")) or nil
+        if not B then
+            local List = {}
+            for i, X in ipairs(Seeds.BIOMES) do List[i] = i .. " " .. X.name end
+            Out(Ar, "srk_biome 1-6 or a name takes you to that biome, the way a biome door does: " .. table.concat(List, ", "))
+            return
+        end
+        local World = nil
+        pcall(function() World = UEHelpers.GetWorld() end)
+        local Mode, Active = InChallenge(World), ChallengeActive()
+        if ChallengeStarted or Mode ~= false or Active ~= false then
+            Out(Ar, "not switched: a daily challenge is on, or it could not be checked")
+            return
+        end
+        local Biome = CurrentBiome()
+        if Biome == nil or TOWER_BIOMES[Biome] then
+            Out(Ar, "not switched: " .. (Biome == nil and "the biome could not be read (are you in a cycle?)" or "you are in the Tower"))
+            return
+        end
+        local Path = "/Game/Gameplay/Biomes/BC_" .. B.internal .. ".BC_" .. B.internal
+        local Config = StaticFindObject(Path)
+        if not Valid(Config) then
+            pcall(function() LoadAsset(Path) end)
+            Config = StaticFindObject(Path)
+        end
+        if not Valid(Config) then
+            Out(Ar, "not switched: the biome config " .. Path .. " could not be loaded")
+            return
+        end
+        local Manager = BiomeManager()
+        local Transition = nil
+        if Manager then pcall(function() Transition = Manager:GetBiomeTransitionManager() end) end
+        if not Valid(Transition) then
+            Out(Ar, "not switched: the biome transition manager was not found")
+            return
+        end
+        local Result = tonumber(Transition:EnterBiome_Async(Config, 2, NAME_None))
+        Out(Ar, string.format("srk_biome %s (BC_%s): %s", B.name, B.internal, TRANSITION_RESULTS[Result] or tostring(Result)))
+    end)
+    if not Ok then Out(Ar, "srk_biome failed: " .. tostring(Err)) end
     return true
 end)
 

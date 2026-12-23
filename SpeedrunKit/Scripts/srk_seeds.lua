@@ -42,6 +42,15 @@ local function Folders(Layouts, Generator)
 end
 
 -- A biome by its in-game name, internal name or generator; nil if none.
+-- srk_biome's argument: one of the six biomes by its number in a run (1 to 6), or by a name Seeds.FindBiome reads,
+-- its biome config's BC_ name included; nil for anything else.
+function Seeds.BiomeArg(Text)
+    if type(Text) ~= "string" then return nil end
+    local T = Text:gsub("^%s+", ""):gsub("%s+$", "")
+    if T:match("^%d+$") then return Seeds.BIOMES[tonumber(T)] end
+    return Seeds.FindBiome((T:gsub("^[Bb][Cc]_", "")))
+end
+
 function Seeds.FindBiome(Name)
     if type(Name) ~= "string" then return nil end
     local K = Key(Name)

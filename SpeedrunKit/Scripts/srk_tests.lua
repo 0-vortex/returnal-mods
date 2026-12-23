@@ -302,6 +302,13 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
         Found = Seeds.FindBiome("CrimsonDesert")
         Check("seeds: biome by internal name", Found ~= nil and Found.generator == "CrimsonDesert_TE")
         Check("seeds: no such biome", Seeds.FindBiome("nope") == nil)
+        Check("srk_biome's argument", Seeds.BiomeArg("3") == Seeds.BIOMES[3] and Seeds.BiomeArg(" Derelict Citadel ") == Seeds.BIOMES[3]
+            and Seeds.BiomeArg("BC_Citadel") == Seeds.BIOMES[3] and Seeds.BiomeArg("crimsondesert") == Seeds.BIOMES[2]
+            and Seeds.BiomeArg("7") == nil and Seeds.BiomeArg("0") == nil and Seeds.BiomeArg("tower") == nil and Seeds.BiomeArg(nil) == nil)
+        local Configs = {}
+        for i, B in ipairs(Seeds.BIOMES) do Configs[i] = "BC_" .. B.internal end
+        Check("srk_biome's biome configs, in run order", table.concat(Configs, ",")
+            == "BC_AlienForest,BC_CrimsonDesert,BC_Citadel,BC_Swamp,BC_IceComplex,BC_UnderwaterRuins", table.concat(Configs, ","))
         Found = Seeds.BiomeOfClass("BP_AngenLevelGen_CrimsonDesert_TE_C")
         Check("seeds: biome of class", Found ~= nil and Found.name == "Crimson Wastes")
         Check("seeds: no biome for another class", Seeds.BiomeOfClass("BP_AngenLevelGen_Nightmare_C") == nil)
