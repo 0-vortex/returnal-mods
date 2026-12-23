@@ -66,7 +66,7 @@ return {
     seeds = {
         ["Overgrown Ruins"]  = 3273257192, -- after the tutorial: 4,167 m walked and 2 teleports, every stop
         ["Crimson Wastes"]   = 2513707001,
-        ["Derelict Citadel"] = 1890367152,
+        ["Derelict Citadel"] = 3397508375, -- the fast central tower (hooks on Floor_05); same route as 1890367152
         ["Echoing Ruins"]    = 11503626,
         ["Fractured Wastes"] = 1108192972,
         ["Abyssal Scar"]     = 116114111,

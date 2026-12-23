@@ -132,7 +132,7 @@ return {
     -- seeds = {
     --     ["Overgrown Ruins"]  = 3273257192,               -- after the tutorial; or { 3273257192, 398916269 }
     --     ["Crimson Wastes"]   = 2513707001,
-    --     ["Derelict Citadel"] = 1890367152,
+    --     ["Derelict Citadel"] = 3397508375,
     --     ["Echoing Ruins"]    = 11503626,
     --     ["Fractured Wastes"] = 1108192972,
     --     ["Abyssal Scar"]     = 116114111,

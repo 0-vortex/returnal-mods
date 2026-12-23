@@ -63,7 +63,7 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
   |---|---|---|
   | Overgrown Ruins, after the tutorial (`100100000000`) | `3273257192` | 33 rooms and 4,167 m walked, with 2 teleports, through every stop the boss needs: `AF_Altar_00`, then the xeno device at `AF_Reward_opened`, the sword at `AF_ExitDesert_00`, the item at `AF_Reward_Sacrifice`, then `AF_Altar_BossKey_01` and the boss. It teleports instead of walking back, each teleport weighed as 60 m (5 to 10 s). The best of the 52 layouts with the sacrifice room and no `AF_Flat_00`, a lockdown room, on the way |
   | Crimson Wastes | `2513707001` | 19 rooms, 2,219 m |
-  | Derelict Citadel | `1890367152` | 14 rooms, 2,775 m, via the climb and the teleport |
+  | Derelict Citadel | `3397508375` | 14 rooms, 2,775 m, via the climb and the teleport, the shortest of 200, with the fast central tower: the lower floor `CI_CentralTower_Floor_05` has hooks that skip much of the spiral stairs. `1890367152` has the same route with the slow tower |
   | Echoing Ruins | `11503626` | 12 rooms, 1,488 m |
   | Fractured Wastes | `1108192972` | no boss: the most max-HP pickups (11), and 37 health |
   | Abyssal Scar | `116114111` | 16 rooms, 3,589 m, via the Eye of Truth platform |
@@ -102,8 +102,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - deaths, cycles, loads and rolls;
   - the hooks and the problems count.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `5662c7`;
-  - `glitchless`: `ac87a3`;
+  - `glitched`: `5660df`;
+  - `glitchless`: `23e19a`;
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
