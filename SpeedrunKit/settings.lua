@@ -5,4 +5,13 @@ return {
     -- weapon rules and fixed layouts for biomes 1 to 6). In game, srk_use NAME switches to another
     -- set until the game is restarted.
     rules = "default",
+
+    -- The on-screen overlay: its key cycles none, minimal and extended. Uncomment to change a default.
+    -- overlay = {
+    --     key = "F6",          -- a UE4SS key name
+    --     start = "none",      -- the mode at start-up: none, minimal or extended
+    --     corner = "top-left", -- or top-right, bottom-left, bottom-right
+    --     size = 14,           -- font size, 8 to 48
+    --     refresh_ms = 250,    -- how often the values are read, 100 to 2000
+    -- },
 }

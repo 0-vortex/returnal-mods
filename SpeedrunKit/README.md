@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.2.0 does two things. A rules set decides which weapon traits and alt-fires can roll, and it can fix the layouts of biomes 1 to 6. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.3.0 does three things. A rules set decides which weapon traits and alt-fires can roll, and it can fix the layouts of biomes 1 to 6. An on-screen overlay shows what you would otherwise check in the console. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.3.0's overlay: built 23 Dec 2026, not tested in game yet.**
 
 **Status of 0.2.0's fixed layouts: tested in game on 23 Dec 2026.**
 - **Seen working:** a fresh save's first Overgrown Ruins got the forced seed, and so did Crimson Wastes after a biome switch. The cycles after six deaths got their story states' defaults, a suspended cycle resumed, and no story flag was lost.
@@ -31,7 +33,7 @@ See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been
   - one fixed level for every trait;
   - locked traits that unlock after one kill.
 - **The daily challenge and the Tower.** The table is never left edited. The daily challenge builds its loadout from the same table at moments of its own, so it never sees your rules. Rolls in a daily challenge or in the Tower are left alone. So is every roll after a daily challenge has been started in that game session, until you restart the game.
-- **What it leaves alone.** It writes no files, saves or story flags.
+- **What it leaves alone.** It writes no saves or story flags. It writes one file, `state/timer.lua`: the overlay's run timer.
 
 ## The rules sets
 
@@ -77,6 +79,37 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 - **What you see.** After each biome load, `UE4SS.log` has a line such as `layout Overgrown Ruins: 000000000000/x2x/1011824799 (forced)`. A second load of the same layout says `(forced, the same layout as the last load)`. `srk_status` lists the seed each biome will get in your current story state.
 - **Left alone:** the daily challenge and the Tower. A resumed cycle keeps the layout it was suspended with.
 - **Don't also put `HMQ.LevelGenCacheForcedSeed` in your `Engine.ini`.** A seed left there applies at every load. With the fallback on, a load whose story state lacks that seed strips that biome's story flags from your profile (RE-083).
+
+## Overlay
+
+F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, in the top-left corner by default. It takes no input. Nothing runs while it is off.
+
+- **Minimal**, four lines for a recording:
+  - the version, the rules set and the rules file's fingerprint;
+  - the state: rules on, off, or left to the game in a daily challenge or the Tower;
+  - this biome's layout and its source;
+  - the run timer and the last biome split.
+- **Extended** adds:
+  - the warnings count;
+  - the seed each biome would get in your current story state;
+  - the last load time;
+  - the weapon in hand and the last pickup rolled;
+  - your weapon level, with the next tier and the levels of the next pickups;
+  - integrity and Obolites;
+  - the room;
+  - the game's own cycle time;
+  - FPS;
+  - deaths, cycles, loads and rolls;
+  - the hooks and the problems count.
+- **The fingerprint** is the start of an FNV-1a hash of the rules file's bytes, so a moderator can check a recording against the shipped sets:
+  - `glitched`: `ffe974`;
+  - `glitchless`: `61ff42`;
+  - `default`: `65c862`.
+
+  Any edit to the file changes it.
+- **The run timer** is SpeedrunKit's own clock, not an official one. It starts at each fresh cycle, splits at each of the six biomes, and keeps counting across Suspend Cycle and a relaunch, the time the game was closed included. For that it saves `state/timer.lua` at a fresh cycle and at each split. Delete the file to start the timer over.
+- **Settings,** in `settings.lua`'s `overlay` table: the key, the mode at start-up, the corner, the font size and the refresh rate. A wrong value gets its default, with a warning in `srk_status`.
+- `srk_overlay [none|minimal|extended]` does the same from the console.
 
 ## What you need
 
@@ -139,7 +172,8 @@ Type these in the console.
 | `srk_off` | The game's own rolls, until `srk_apply`, `srk_use` or a restart. |
 | `srk_weapons` | Lists every weapon that exists right now, in your hand and on pickups, with its alt-fire, traits, levels and locks. |
 | `srk_spawn WEAPON [COUNT]` | Spawns that weapon's pickup in front of you, up to 10 at once, with the game's own `SpawnActor` cheat, to test a rules set: `srk_spawn spitmaw 3`. A word of the in-game name is enough. Each pickup rolls with the rules set. Refused in a daily challenge or the Tower, or when that can't be checked. |
-| `srk_selftest` | Runs the tests of the rules and layout logic, and checks the rules sets in your `rules` folder. |
+| `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |
+| `srk_selftest` | Runs the tests of the rules, layout and overlay logic, and checks the rules sets in your `rules` folder. |
 
 ## Testing 0.1.0
 
@@ -176,10 +210,10 @@ Report what the commands print, including any warning.
 
 ## For developers
 
-The rules logic is in `Scripts/srk_core.lua` and the layout logic in `Scripts/srk_seeds.lua`, both with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
+The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua` and the overlay's in `Scripts/srk_overlay.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
 
 ```bash
-lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 ```
 
 `srk_selftest` runs the same checks in game, on the sets in your `rules` folder.

@@ -1,5 +1,6 @@
 -- SpeedrunKit: weapon traits and alt-fires from your own rules file, and fixed layouts for biomes 1 to 6,
--- on PC. UE4SS Lua mod, 0.2.0. The layouts are the "Layouts" section below (DESIGN-0.2.0.md).
+-- on PC, and an on-screen overlay. UE4SS Lua mod, 0.3.0. The layouts are the "Layouts" section below
+-- (DESIGN-0.2.0.md), the overlay the "Overlay records" and "The overlay" sections (DESIGN-0.3.0.md).
 --
 -- Every weapon rolls its alt-fire and traits once, when its pickup appears. Each draw picks from a
 -- short pool in the game's table GunTraitSpawnDataTable, weighted by each entry's Chance; a Chance
@@ -51,6 +52,12 @@ local BIOME_STATE_CHANGED = "/Script/Returnal.TouristHUD:BiomeStateChanged"
 local GAMEPLAY_STARTED = "/Script/Returnal.TouristHUD:GameplayStarted"
 local DEATH_RECORDED = "/Script/Returnal.TouristPlayerState:MulticastRecordLastCharacterDeath"
 local MATH_CDO = "/Script/Engine.Default__KismetMathLibrary"
+local WIDGET_CLASS = "/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C"
+local WIDGET_LIB = "/Script/UMG.Default__WidgetBlueprintLibrary"
+local LAYOUT_LIB = "/Script/UMG.Default__WidgetLayoutLibrary"
+local FONT_PATH = "/Game/UI/Fonts/SourceCodePro-SemiBold_Font.SourceCodePro-SemiBold_Font"
+local HUD_CDO = "/Script/Returnal.Default__TouristHUD"
+local GAMEPLAY_STATICS_CDO = "/Script/Engine.Default__GameplayStatics"
 
 -- The members of the game's Blueprint structs, with their number and GUID (RE-073).
 local ROW_FIELDS = {
@@ -1112,6 +1119,233 @@ local function RegisterOverlayHooks()
     return OverlayHookDone
 end
 
+-- The overlay: one game text widget on the viewport (RE-101), F6 cycling none, minimal, extended --
+-- Nothing runs while the mode is none. Otherwise the values are read every refresh (the slow ones
+-- every fourth), and the widget's text is set only when it changed (DESIGN-0.3.0.md).
+
+local View = {
+    mode = "none", widget = nil, text = nil, loop = 0, tick = 0, cache = {}, errorLogged = false,
+    settings = Overlay.Settings(nil), warnings = {}, fingerprint = nil, fingerprintFor = nil,
+    fpsFrames = nil, fpsAt = nil,
+}
+local NotifyDone = false -- set at start-up, when the generator notification is in
+
+local function Attempt(F)
+    local Ok, Value = pcall(F)
+    if Ok then return Value end
+    return nil
+end
+
+-- settings.lua's overlay table; the key is checked against UE4SS's Key table.
+local function ReadOverlaySettings()
+    local Settings = LoadTable("settings.lua")
+    local S, W = Overlay.Settings(type(Settings) == "table" and Settings.overlay or nil)
+    if Key[S.key] == nil then
+        W[#W + 1] = string.format("overlay.key %q is not a key name; F6 is used", tostring(S.key))
+        S.key = "F6"
+    end
+    View.settings, View.warnings = S, W
+end
+
+-- Line 1: FNV-1a of the rules file's bytes, worked out again after a set switch.
+local function CurrentFingerprint()
+    local For = tostring(SetName) .. "|" .. tostring(RulesPath)
+    if View.fingerprintFor == For then return View.fingerprint end
+    local Text = nil
+    if RulesPath and type(io) == "table" and io.open then
+        local F = io.open(RulesPath, "rb")
+        if F then
+            Text = F:read("a")
+            F:close()
+        end
+    end
+    View.fingerprint = Overlay.Fingerprint(Text or (tostring(SetName) .. Core.VERSION))
+    View.fingerprintFor = For
+    return View.fingerprint
+end
+
+local function OverlayState(PC)
+    if State.off then return "rules off" end
+    if ChallengeStarted or InChallenge(PC) == true or ChallengeActive() == true then return "left to the game (daily challenge)" end
+    local Biome = CurrentBiome()
+    if Biome and TOWER_BIOMES[Biome] then return "left to the game (Tower)" end
+    return "rules on"
+end
+
+-- Line 7: the weapon the player holds, as srk_weapons describes it.
+local function HeldWeapon(Pawn)
+    local List = Attempt(function() return FindAllOf(WEAPON_CLASS) end)
+    if type(List) ~= "table" then return nil end
+    local Here = Pawn:GetAddress()
+    for _, W in ipairs(List) do
+        if Valid(W) then
+            local Owner = Attempt(function() return W:GetOwner() end)
+            if Valid(Owner) and Owner:GetAddress() == Here then
+                local Line = Attempt(function() return DescribeWeapon(W) end)
+                if Line then return (Line:gsub(", owned by [^:]+:", ":")) end
+            end
+        end
+    end
+    return nil
+end
+
+-- Line 14: frames between two refreshes over the time between them; else 1 / the frame time.
+local function FrameRate(PC)
+    local Now = os.clock()
+    local Frames = Attempt(function() return tonumber(StaticFindObject(KISMET_CDO):GetFrameCount()) end)
+    local Fps = nil
+    if Frames then
+        if View.fpsFrames and View.fpsAt and Now > View.fpsAt then Fps = (Frames - View.fpsFrames) / (Now - View.fpsAt) end
+        View.fpsFrames, View.fpsAt = Frames, Now
+    else
+        local Delta = Attempt(function() return tonumber(StaticFindObject(GAMEPLAY_STATICS_CDO):GetWorldDeltaSeconds(PC)) end)
+        if Delta and Delta > 0 then Fps = 1 / Delta end
+    end
+    return Fps
+end
+
+-- The values of the sixteen lines (srk_overlay's Compose), each read in pcall; "-" when not known.
+local function Snapshot(Slow)
+    local S = View.cache
+    local PC = UEHelpers.GetPlayerController()
+    local HasPC = Valid(PC)
+    local Pawn = HasPC and Attempt(function() return PC.Pawn end) or nil
+    if not Valid(Pawn) then Pawn = nil end
+    local Statics = StaticFindObject(STATICS_CDO)
+    local HasStatics = HasPC and Valid(Statics)
+    S.version, S.set, S.fingerprint = Core.VERSION, SetName, CurrentFingerprint()
+    S.state = Attempt(function() return OverlayState(PC) end)
+    S.warnings = #(State.warnings or {}) + #(Layout.warnings or {}) + #View.warnings
+    S.layout, S.loadTime, S.lastRoll = Ov.lastLoad, Ov.loadTime, Ov.lastRoll
+    if Slow then
+        local Upcoming = {}
+        local Flags = (Layout.norm and HasPC) and ReadFlags(PC) or nil
+        for i, B in ipairs(Seeds.BIOMES) do
+            local Seed = nil
+            local Entry = Layout.layouts and Layout.layouts.generators[B.generator]
+            if Layout.norm and Flags and Entry then Seed = Seeds.Pick(Layout.norm, Layout.layouts, B.generator, Seeds.Folder(Entry.order, Flags)) end
+            Upcoming[i] = { name = B.name, seed = Seed }
+        end
+        S.upcoming = Upcoming
+        S.weapon = Pawn and HeldWeapon(Pawn) or nil
+        local Hooks = {}
+        if HookDone then Hooks[#Hooks + 1] = "roll" end
+        if ChallengeHookDone then Hooks[#Hooks + 1] = "challenge" end
+        if LayoutHookDone then Hooks[#Hooks + 1] = "biome" end
+        if NotifyDone then Hooks[#Hooks + 1] = "generator" end
+        if OverlayHookDone then Hooks[#Hooks + 1] = "overlay" end
+        S.hooks = Hooks
+        S.problems = (Layout.counts.problems or 0) + (Rolls.failed or 0)
+    end
+    S.level = Pawn and Attempt(function() return tonumber(Pawn.ProficiencyComponent:GetLevel()) end) or nil
+    S.maxLevel = Pawn and Attempt(function() return tonumber(Pawn.ProficiencyComponent:GetMaxLevel()) end) or nil
+    S.hp = Pawn and Attempt(function() return tonumber(Pawn.HealthComponent:GetHealth()) end) or nil
+    S.maxHp = Pawn and Attempt(function() return tonumber(Pawn.HealthComponent:GetMaxHealth()) end) or nil
+    S.obolites = Pawn and Attempt(function() return tonumber(Pawn.Inventory:GetMoney()) end) or nil
+    S.roomIndex = HasStatics and Attempt(function() return tonumber(Statics:GetLocalPlayerRoomIndex(PC)) end) or nil
+    S.roomName = nil
+    if S.roomIndex and S.roomIndex >= 0 then
+        S.roomName = Attempt(function() return StaticFindObject(HELPERS_CDO):GetRoomNameByIndex(PC, S.roomIndex):ToString() end)
+    end
+    S.cycleTime = HasStatics and Attempt(function() return tonumber(Statics:GetGameplayTime(PC)) end) or nil
+    if Ov.timer then
+        S.rta = WallNow() - Ov.timer.start
+        S.split = Ov.timer.splits[#Ov.timer.splits]
+    else
+        S.rta, S.split = nil, nil
+    end
+    S.fps = FrameRate(PC)
+    S.deathsSession, S.cycles, S.loads, S.rollsApplied = Ov.deathsSession, Ov.cycles, Ov.loads, Rolls.applied
+    S.deathsProfile = HasStatics and Attempt(function() return tonumber(Statics:GetPlayerDeathCount(PC, 0)) end) or nil
+    return S
+end
+
+-- The widget, made again when a biome load, a restart or a resume has taken it off the viewport.
+-- Never two: a stale one is removed first. nil when the class or the player is not there yet.
+local function EnsureWidget()
+    if Valid(View.widget) and Attempt(function() return View.widget:IsInViewport() end) == true then return View.widget end
+    if View.widget then pcall(function() View.widget:RemoveFromParent() end) end
+    View.widget, View.text = nil, nil
+    local Class = StaticFindObject(WIDGET_CLASS)
+    local PC = UEHelpers.GetPlayerController()
+    local Lib = StaticFindObject(WIDGET_LIB)
+    if not (Valid(Class) and Valid(PC) and Valid(Lib)) then return nil end
+    local W = Attempt(function() return Lib:Create(PC, Class, PC) end)
+    if not Valid(W) then return nil end
+    W:AddToViewport(1000)
+    local Width, Height = 1920, 1080
+    pcall(function()
+        local Size = StaticFindObject(LAYOUT_LIB):GetViewportSize(PC)
+        Width, Height = Size.X, Size.Y
+    end)
+    local Corner = View.settings.corner
+    local Right, Bottom = Corner:find("right", 1, true) ~= nil, Corner:find("bottom", 1, true) ~= nil
+    pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Bottom and 1 or 0 }) end)
+    pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16, Y = Bottom and (Height - 16) or 16 }, true) end)
+    pcall(function() W:SetVisibility(3) end) -- HitTestInvisible: no input
+    local Font = StaticFindObject(FONT_PATH)
+    if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
+    pcall(function() W:SetFontSize(View.settings.size) end)
+    pcall(function() W:SetShadowOffset({ X = 1, Y = 1 }) end)
+    pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 0.8 }) end)
+    View.widget = W
+    return W
+end
+
+-- The loop, on the game thread, only while the mode is not none. A new mode ends the old loop.
+local function Refresh(Mine)
+    ExecuteWithDelay(View.settings.refresh_ms, function()
+        ExecuteInGameThread(function()
+            if View.loop ~= Mine or View.mode == "none" then return end
+            local Ok, Problem = pcall(function()
+                View.tick = View.tick + 1
+                local W = EnsureWidget()
+                if W then
+                    local Text = Overlay.Compose(View.mode, Snapshot(View.tick % 4 == 1))
+                    if Text ~= View.text then
+                        W:SetText(FText(Text))
+                        View.text = Text
+                    end
+                end
+            end)
+            if not Ok and not View.errorLogged then
+                View.errorLogged = true
+                Out(nil, "overlay: " .. tostring(Problem) .. " (logged once)")
+            end
+            Refresh(Mine)
+        end)
+    end)
+end
+
+-- The mode, with a short game notice. none removes the widget and stops the loop.
+local function SetMode(Mode)
+    View.mode = Mode
+    View.loop = View.loop + 1
+    if Mode == "none" then
+        if View.widget then pcall(function() View.widget:RemoveFromParent() end) end
+        View.widget, View.text = nil, nil
+    else
+        View.tick = 0
+        Refresh(View.loop)
+    end
+    pcall(function()
+        StaticFindObject(HUD_CDO):HUDShowOverlayNotification(UEHelpers.GetPlayerController(), FText("SpeedrunKit overlay: " .. Mode), 1.5)
+    end)
+end
+
+local function OverlayStatus(Ar)
+    Out(Ar, string.format("overlay: %s (%s cycles it), widget %s, record hooks %s; corner %s, size %d, refresh %d ms",
+        View.mode, View.settings.key, Valid(View.widget) and "made" or "not made",
+        OverlayHookDone and "registered" or "not registered", View.settings.corner, View.settings.size, View.settings.refresh_ms))
+    if Ov.timer then
+        Out(Ar, string.format("run timer: %s since its start, %d splits%s", Overlay.FormatTime(WallNow() - Ov.timer.start),
+            #Ov.timer.splits, Ov.ioWarned and " (not saved: no file access)" or ""))
+    else
+        Out(Ar, "run timer: not started (it starts at a fresh cycle)")
+    end
+    for _, W in ipairs(View.warnings) do Out(Ar, "overlay warning: " .. W) end
+end
+
 -- Read-outs -------------------------------------------------------------------------------------
 
 local function PoolText(Row, Pool, Entries, Chances)
@@ -1149,6 +1383,7 @@ local function Status(Ar)
             State.off and "the game's own" or tostring(Switches[Key]), tostring(Got), tostring(Detail)))
     end
     LayoutLines(Ar, World)
+    OverlayStatus(Ar)
     Out(Ar, string.format("rolls since start-up: %d with the rules, %d with rules off, %d in the daily challenge, %d in the Tower, %d unchecked, %d weapons not in the table, %d problems; last: %s",
         Rolls.applied, Rolls.off, Rolls.challenge, Rolls.tower, Rolls.unchecked, Rolls.unknown, Rolls.failed, Rolls.last))
     local Table = FindTable(false)
@@ -1215,7 +1450,7 @@ local function SelfTest(Ar)
         Out(Ar, "self-test: the layout table could not be loaded: " .. tostring(Layouts))
         Layouts = nil
     end
-    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts)
+    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay)
     Out(Ar, string.format("self-test: %d passed, %d failed", Passed, Failed))
 end
 
@@ -1261,6 +1496,27 @@ RegisterConsoleCommandHandler("srk_use", function(FullCommand, Parameters, Ar)
 end)
 Command("srk_weapons", function(Ar) Weapons(Ar) end)
 Command("srk_selftest", function(Ar) SelfTest(Ar) end)
+
+-- srk_overlay [none|minimal|extended]: like the overlay key, or a mode by name.
+RegisterConsoleCommandHandler("srk_overlay", function(FullCommand, Parameters, Ar)
+    local Ok, Err = pcall(function()
+        local Name = type(Parameters) == "table" and Parameters[1] or nil
+        if Name == nil and type(FullCommand) == "string" then Name = FullCommand:match("^%S+%s+(%S+)") end
+        local Mode = Name and tostring(Name) or Overlay.NextMode(View.mode)
+        local Known = false
+        for _, M in ipairs(Overlay.MODES) do
+            if M == Mode then Known = true end
+        end
+        if not Known then
+            Out(Ar, "srk_overlay none|minimal|extended; without a name it cycles, like " .. View.settings.key)
+            return
+        end
+        SetMode(Mode)
+        Out(Ar, "overlay: " .. Mode)
+    end)
+    if not Ok then Out(Ar, "srk_overlay failed: " .. tostring(Err)) end
+    return true
+end)
 
 -- srk_spawn WEAPON [COUNT]: that weapon's pickup, in front of you, through the game's own SpawnActor cheat,
 -- the way the console runs it (confirmed in game: such a pickup rolls through the same hook as a drop).
@@ -1341,6 +1597,14 @@ local OkNotify, ErrNotify = pcall(NotifyOnNewObject, GENERATOR_CLASS, function(O
     end
 end)
 Out(nil, "NotifyOnNewObject " .. GENERATOR_CLASS .. ": " .. tostring(OkNotify) .. (OkNotify and "" or (" " .. tostring(ErrNotify))))
+NotifyDone = OkNotify
+
+-- The overlay's key (settings.lua; F6 by default) cycles none, minimal, extended.
+ReadOverlaySettings()
+local OkKey, ErrKey = pcall(RegisterKeyBind, Key[View.settings.key], function()
+    ExecuteInGameThread(function() SetMode(Overlay.NextMode(View.mode)) end)
+end)
+Out(nil, "overlay key " .. View.settings.key .. ": " .. tostring(OkKey) .. (OkKey and "" or (" " .. tostring(ErrKey))))
 
 -- The run timer as it was saved: after a relaunch it keeps counting (the user, 23 Dec).
 Ov.timer = LoadTimerFile()
@@ -1353,4 +1617,5 @@ ExecuteInGameThread(function()
     RegisterOverlayHooks()
     local Ok, Err = pcall(Prepare, "start-up", nil, nil)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
+    if View.settings.start ~= "none" then SetMode(View.settings.start) end
 end)

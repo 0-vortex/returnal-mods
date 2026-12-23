@@ -1,7 +1,7 @@
 -- Tests for srk_core.lua. They use no UE4SS call.
 --   In game:   srk_selftest (in the console)
 --   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
---     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+--     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 --
 -- Returns function(Core, Print, Sets, Seeds, Layouts, Overlay) -> passed, failed. Sets, when given, holds the tables the
 -- shipped rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
