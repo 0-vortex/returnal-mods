@@ -52,13 +52,17 @@ return {
         },
     },
 
-    -- The layouts of biomes 1 to 6 (SpeedrunKit 0.2.0): one seed per biome, for its first visit on a
-    -- fresh save. Every other story state, such as the cycle after a death, gets the layout table's
-    -- default for that state; others = "random" leaves those to the game instead. The picks are the
-    -- shortest route to the boss (Fractured Wastes, which has no boss: the most max-HP pickups).
-    -- Room dressing, enemies and loot stay random. The editor's Layout section lists every seed.
+    -- The layouts of biomes 1 to 6 (SpeedrunKit 0.2.0): one seed per biome for its first visit, and for
+    -- Overgrown Ruins one more. A new save's first play of Overgrown Ruins is the tutorial: runners play
+    -- it to the first brute and restart the cycle there, and the cycle after it (story state
+    -- 100100000000) is the run's first real map, so it gets its own seed (the user, 23 Dec 2026). Each
+    -- seed belongs to one story state. Every other story state, such as the cycle after a death, gets
+    -- the layout table's default for that state; others = "random" leaves those to the game instead.
+    -- The picks are the shortest route to the boss of their state (Fractured Wastes, which has no boss:
+    -- the most max-HP pickups). Room dressing, enemies and loot stay random. The editor's Layout
+    -- section lists every seed.
     seeds = {
-        ["Overgrown Ruins"]  = 1011824799,
+        ["Overgrown Ruins"]  = { 1011824799, 3447476755 }, -- the tutorial, then after the tutorial
         ["Crimson Wastes"]   = 2513707001,
         ["Derelict Citadel"] = 1890367152,
         ["Echoing Ruins"]    = 11503626,

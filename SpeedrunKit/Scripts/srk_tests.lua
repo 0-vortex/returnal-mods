@@ -563,11 +563,18 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
                         Check(Name .. ": first visit of " .. B.name, S == SHIPPED[B.generator] and Src == "set",
                             tostring(S) .. " " .. tostring(Src))
                     end
+                    -- The run's first map: Overgrown Ruins after the tutorial, left by a restart at the first brute.
+                    local After, AfterSrc = Seeds.Pick(N, Layouts, "AlienForest", "100100000000")
+                    Check(Name .. ": Overgrown Ruins after the tutorial", After == 3447476755 and AfterSrc == "set",
+                        tostring(After) .. " " .. tostring(AfterSrc))
                 end
             end
             for _, Name in ipairs({ "default", "template" }) do
                 if Sets[Name] then Check(Name .. ": fixes no layout", Sets[Name].seeds == nil) end
             end
+            Check("the tutorial's story states have names", Seeds.StateName("AlienForest", "000000000000") == "the tutorial"
+                and Seeds.StateName("AlienForest", "100100000000") == "after the tutorial"
+                and Seeds.StateName("AlienForest", "100110011000") == nil and Seeds.StateName("Swamp", "0") == nil)
         end
     end
 

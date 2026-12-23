@@ -165,6 +165,18 @@ end
 
 -- The seed for a load of Generator in Folder, and where it comes from:
 -- "set", "default", "random", "unknown folder" (not in the table), or "off" (no seeds).
+-- Story states with a name of their own (the user, 23 Dec 2026). A new save's first play of Overgrown
+-- Ruins is the tutorial; runners leave it by restarting the cycle at the first brute, and the cycle
+-- after it (FirstPlay and ChaserIntro set) is the run's first real map.
+Seeds.STATE_NAMES = {
+    AlienForest = { ["000000000000"] = "the tutorial", ["100100000000"] = "after the tutorial" },
+}
+
+function Seeds.StateName(Generator, Folder)
+    local Names = Seeds.STATE_NAMES[Generator]
+    return Names and Names[Folder] or nil
+end
+
 function Seeds.Pick(Norm, Layouts, Generator, Folder)
     if Norm == nil then return nil, "off" end
     local F = Folders(Layouts, Generator)

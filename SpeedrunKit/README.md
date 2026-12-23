@@ -57,20 +57,22 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 - **How it works.** Just before a biome's layout is picked, SpeedrunKit sets the game's own forced seed, `HMQ.LevelGenCacheForcedSeed`, to that biome's seed.
   - It turns the game's flag fallback, `HMQ.LevelGenFlagFallback`, off first. So if a seed doesn't fit your save, that load fails instead of stripping story flags from your profile (RE-083): the loading screen never finishes, `UE4SS.log` says `THE LOAD FAILED`, and you quit the game. Your profile is unchanged.
   - After the load it puts both back.
-- **The seeds,** the same in both sets, one per biome for its first visit on a fresh save. They are the shortest route to the boss in SpeedrunKit's layout table:
+- **The seeds,** the same in both sets: one per biome for its first visit, and one more for Overgrown Ruins. Each is the shortest route to the boss of its story state in SpeedrunKit's layout table:
 
   | Biome | Seed | Route |
   |---|---|---|
-  | Overgrown Ruins | `1011824799` | 21 rooms, 2,611 m to the boss |
+  | Overgrown Ruins, the tutorial (`000000000000`) | `1011824799` | 21 rooms, 2,611 m to the boss |
+  | Overgrown Ruins after the tutorial (`100100000000`) | `3447476755` | 13 rooms, 1,776 m |
   | Crimson Wastes | `2513707001` | 19 rooms, 2,219 m |
   | Derelict Citadel | `1890367152` | 14 rooms, 2,775 m, via the climb and the teleport |
   | Echoing Ruins | `11503626` | 12 rooms, 1,488 m |
   | Fractured Wastes | `1108192972` | no boss: the most max-HP pickups (11), and 37 health |
   | Abyssal Scar | `116114111` | 16 rooms, 3,589 m, via the Eye of Truth platform |
 
+- **The tutorial.** A new save's first play of Overgrown Ruins is the tutorial, story state `000000000000`. Runners play it to the first brute and restart the cycle there. The cycle after it is story state `100100000000` (FirstPlay and ChaserIntro set), the run's first real map, so it has its own seed. `srk_status` and the overlay name both states.
 - **Every other story state** gets one fixed layout too: the cycle after a death, or a save with more progress. It comes from SpeedrunKit's layout table (`others = "default"`, which is also what leaving `others` out means). `others = "random"` leaves those to the game.
 - **To change a biome's layout,** replace its seed in your own copy of a set.
-  - A biome can take a list of seeds, one per story state: `["Overgrown Ruins"] = { 1011824799, 3520016752 }`.
+  - A biome can take a list of seeds, one per story state, as the shipped sets do: `["Overgrown Ruins"] = { 1011824799, 3447476755 }`.
   - Each seed belongs to one story state, and SpeedrunKit finds which. A single Overgrown Ruins seed belongs to two, and works in both.
   - A seed that isn't a layout of that biome is ignored, with a warning in `srk_status`.
   - The editor's Layout section lists every layout with its seed.
@@ -101,8 +103,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - deaths, cycles, loads and rolls;
   - the hooks and the problems count.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `bb3679`;
-  - `glitchless`: `2a2c96`;
+  - `glitched`: `1e7233`;
+  - `glitchless`: `cccc7f`;
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.

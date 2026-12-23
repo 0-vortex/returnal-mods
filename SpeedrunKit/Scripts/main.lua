@@ -781,7 +781,9 @@ local function LayoutLines(Ar, World)
             if Flags and Entry then
                 local Folder = Seeds.Folder(Entry.order, Flags)
                 local Seed, Source = Seeds.Pick(Layout.norm, Layout.layouts, B.generator, Folder)
-                Out(Ar, string.format("  %s: story state %s, %s (%s)", B.name, Folder, Seed and tostring(Seed) or "random", Source))
+                local Named = Seeds.StateName(B.generator, Folder)
+                Out(Ar, string.format("  %s: story state %s%s, %s (%s)", B.name, Folder, Named and (" (" .. Named .. ")") or "",
+                    Seed and tostring(Seed) or "random", Source))
             else
                 Out(Ar, "  " .. B.name .. ": " .. (Entry and "the story flags can't be read now" or "not in the layout table"))
             end
@@ -901,7 +903,8 @@ local function OnBiomeStateChanged(Id, NewState)
             Source = D.source
             if D.seed and P.seed ~= D.seed then Source = "not the forced seed: a resumed cycle keeps its layout" end
         end
-        Ov.lastLoad = Name .. " " .. Where .. " (" .. Source .. ")"
+        local Named = Seeds.StateName(B.generator, P.folder)
+        Ov.lastLoad = Name .. (Named and (" (" .. Named .. ")") or "") .. " " .. Where .. " (" .. Source .. ")"
     else
         Ov.lastLoad = Name .. " - (" .. (B and "its layout could not be read" or "the game's own") .. ")"
     end
