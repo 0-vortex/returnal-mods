@@ -365,3 +365,26 @@ Nothing is built. F6 cycles none, minimal, extended. Minimal shows lines 1, 2, 4
 | 16 | Hooks registered (roll, challenge, biome, generator), and the problem count | already read |
 
 **How to draw it** (`read in code`, the UE4SS 4.0.0 docs): UE4SS's ImGui GUI opens as a separate window ("it appears as a separate window (rendered with OpenGL by default)") and is open only to C++ mods ("Expose IMGui to C++ mods"). Lua gets no GUI or drawing API. A C++ mod would need a Windows toolchain we don't install. So the overlay draws through the game's own UI: a UMG text widget, or text on the HUD canvas. Which of them works in this shipping build was asked of the RE session (23 Dec), along with lines 9, 10, 11 and 13. Key binding is settled: `RegisterKeyBind` works in game (CutRooms, TheiaFight).
+
+**The RE answers (RE-101 to RE-104, editor commit 0d41edb; all `read in code`, untested):**
+- **The HUD canvas is out.** The HUD is `ATouristHUD` (Blueprint `BP_HUD_C`). It doesn't override `DrawHUD`, and no Blueprint implements `ReceiveDrawHUD`, so nothing reflected runs while the canvas is valid.
+- **`PrintString` and on-screen debug messages are out:** both are one empty function in this build.
+- **A game text widget works on paper:** `/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C`.
+  - It is a plain `UserWidget` whose tree is one TextBlock, `TextWidget`, with `SetText`, `SetFontSize`, `SetFontFamily`, `SetShadowOffset` and `SetShadowColorAndOpacity`.
+  - 20 packages use it, the HUD's among them, so it is loaded whenever the HUD is.
+  - The stock calls exist: `WidgetBlueprintLibrary:Create`, `AddToViewport`, `SetPositionInViewport`, `SetAlignmentInViewport`, `SetVisibility` (3 = HitTestInvisible), `RemoveFromParent`.
+  - Fonts are in `/Game/UI/Fonts/`, among them the monospaced `SourceCodePro-SemiBold_Font`.
+  - Line breaks within one TextBlock: `hypothesis`.
+- **Short notices:** `TouristHUD`'s statics `HUDShowOverlayNotification` and `HUDShowNotificationMessage` show transient text, fit for "overlay: minimal".
+- **Values:**
+  - integrity: `HealthComponent:GetHealth()` and `GetMaxHealth()`;
+  - Obolites: `Inventory:GetMoney()`, a candidate until compared in game;
+  - weapon level: `ProficiencyComponent:GetLevel()`. A pickup is made at that level; an Improved pickup at +1 (85%) or +2 (15%), a shop at +3, capped at the maximum (RE-064);
+  - the game's cycle time: `TouristGameplayStatics:GetGameplayTime(WorldContext)`, the number behind the game's own session timer;
+  - deaths: `TouristGameplayStatics:GetPlayerDeathCount(WorldContext, Biome)`;
+  - the room: `TouristGameplayStatics:GetLocalPlayerRoomIndex` and `TouristHelperLibrary:GetRoomNameByIndex`.
+- **Events:**
+  - a death: `TouristPlayerState:MulticastRecordLastCharacterDeath`;
+  - a cycle: `TouristHUD:GameplayStarted` and `GameplayEnded`, where the cycle time near 0 marks a fresh cycle;
+  - also `TouristHUD:PlayerRoomChanged` and `BiomeStateChanged`.
+- **UE4SS** (`read in code`, its 4.0.0 `Types.lua`): `FText(Text)` makes the widget's text, and `Key.F6` exists.
