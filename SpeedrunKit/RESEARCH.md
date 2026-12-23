@@ -25,7 +25,7 @@ Every claim has a status:
 | R11 | Tier 1 in glitched and glitchless (23 Dec) | Every weapon's tier 1 is limited to its best trait.<br>- **Modified Sidearm SD-M8:** Snubnose Barrel.<br>- **Spitmaw Blaster:** Slug Shot.<br>- **Rotgland Lobber:** Trailing Rot.<br>- **Tachyomatic Carbine:** Critical Hit.<br>- **Hollowseeker:** Waves.<br>- **Pyroshell Caster:** Secondary Explosion.<br>- **Electropylon Driver:** Silphium Extractor.<br>- **Thermogenic Launcher:** Critical Rockets.<br>- **Coilspine Shredder:** Shattering Discs.<br>- **Dreadbound:** Fourth Shard.<br><br>The user corrected the session's proposal for the Sidearm and the Electropylon Driver, and kept the rest. |
 | R12 | The Spitmaw Blaster's alt-fire (23 Dec, from a speedrunner) | Horizontal Barrage, in glitched and glitchless, for the first shotgun of a run. Every Spitmaw Blaster gets it, since a weapon rolls when its pickup appears and the first one can't be told apart. A weapon's own alt-fire rule now wins over `disabled_altfires`. |
 | R10 | Rules sets (23 Dec) | **default:** nothing changed, every alt-fire enabled. **glitched:** Spitmaw Blaster tier 2 = Rapid Spitter. **glitchless:** Spitmaw Blaster tier 2 = Explosive Spit. **glitched and glitchless:** Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight disabled, and no locked traits (`disable_locked_traits = true`), so the Spitmaw pick appears on a fresh save too. |
-| R13 | Predictable seeds (23 Dec) | A predictable seed for biomes 1 to 6: the ways to get one, backed by facts. What must repeat, only the rooms or also what is in them, is asked. |
+| R13 | Predictable seeds (23 Dec) | A predictable seed for biomes 1 to 6: the ways to get one, backed by facts. **Only the rooms must repeat**, not what is in them (the user's answer). |
 
 What follows from the answers:
 - **R1:** a UE4SS mod is acceptable for every runner.
@@ -237,7 +237,7 @@ So the tier-2 pick is `confirmed in game` (three rolls; 1 chance in 8 by luck).
 
 ## Predictable layouts for biomes 1 to 6 (research, 23 Dec 2026)
 
-The user's next item (R13): a predictable seed for biomes 1 to 6, and the ways to get one, backed by facts. Nothing below is built.
+The user's next item (R13): a predictable seed for biomes 1 to 6, and the ways to get one, backed by facts. Only the rooms must repeat. Enemies, drops and the contents of chests and reward rooms may stay random. Nothing below is built.
 
 ### How a biome's layout is picked
 
@@ -286,11 +286,15 @@ All `read in code` (RE-001 to RE-006, RE-045 to RE-048) unless marked.
 - The editor's [seed sheet](https://github.com/0-vortex/returnal-save-editor/blob/main/research/layout-newgame/seed-sheet.md) lists five layouts per biome for a fresh profile. It rates them by distance and rooms to the boss, reward rooms and health. The six seeds of F2 and F3 came from the same folders and all loaded; two of them are on the sheet.
 - Seeds belong to a story-state folder (RE-047). A fresh profile's first-visit seeds fit a fresh-save run's first cycle. A full-unlock save (R3) has other flags, so other folders: the user's late-game profile draws Overgrown Ruins from `110111011111`. A cycle after a death may have other flags too. So a rules set needs its seeds per biome and folder. The editor's catalog of the shipped files (`catalog-shipped.tsv`) has them all.
 - Seeds above 2^31 work: F2 loaded `2513707001`. The sheet lists only smaller ones.
+- **A death changes the folder.** Each digit of a folder is one field of the biome's `<Biome>LevelGenInfo`, in reflected order, and is 1 when that flag is set (RE-047). Overgrown Ruins has twelve: `FirstPlay`, `BladeIntro`, `ActComplete02`, `ChaserIntro`, `FirstTimeSecondPlay`, `AltFireIntroduced`, `SeenMaterializer`, `MistIntroduced`, `ParasiteIntro`, `MistGatePassed`, `CitadelGateVO`, `HouseKeyFound` (`read in code`, the reflected structs).
+  - Entering Crimson Wastes on a fresh profile wrote `FirstTimeSecondPlay`, `MistIntroduced` and `ParasiteIntro` (RE-012 F; `confirmed in game` in the profile it wrote).
+  - So the cycle after a death there draws Overgrown Ruins from another folder than the first visit, and the first-visit seeds don't fit it (`read in code`).
 
 ### Proposal (not built)
 
 **Route 1.** If question 3 says the exact-file path works on a new load, route 5 replaces the console variable.
 - Each rules set gets a `seeds` table: per biome, the seed for each story-state folder. `default` has none.
+- A seed set covers every shipped folder of each biome. The first-visit folders get hand-picked seeds from the seed sheet. Every other folder gets one chosen from the editor's catalog. So a cycle after a death, and a full-unlock save, get fixed layouts too, and the same story state always gets the same layout.
 - Before each biome load, the mod sets the variable to that biome's seed for the current folder. It sets 0 when it has no seed, in a challenge, and in the Tower.
 - `srk_status` shows which seed each biome will get. The log names the layout that loaded, from the status text LayoutCheck reads.
 - The same test run also tries `-FixedSeed`.
@@ -298,8 +302,8 @@ All `read in code` (RE-001 to RE-006, RE-045 to RE-048) unless marked.
 ### Questions sent to the reverse-engineering session (23 Dec)
 
 1. Which reflected function runs before the forced-seed read on every way into a biome, and knows the destination biome? The ways are a door, a restart after a death or after the Act 1 ending, the first cycle at launch, and `-BootBiome`. Is `UBiomeManager::SetCurrentBiome` one?
-2. Can a mod get the story-state folder the search will use, before the load? Does `HMQ.LevelGenFlagFallback` change what a missing seed does?
+2. Can a mod get the story-state folder the search will use, before the load? Or, to compute it as the editor does, where are the live `GameplayFlags`, and is the folder computed from the flags as they are at the load? Does `HMQ.LevelGenFlagFallback` change what a missing seed does?
 3. Are the generator's layout path and seed (actor `+0x340`, `+0x350`) reflected properties? Would setting them on a new load make `LoadSpecificLayout` load that file whatever the story flags?
-4. What random source draws a room's sublevel variant, enemies, the contents of rewards and chests, and weapon drops? Which of them use the generator's stream in challenge mode?
+4. What random source draws a room's sublevel variant? (Narrowed on 23 Dec: only the rooms must repeat, so enemies, rewards, chests and drops were dropped.)
 5. Which folder and file does `HMQ.ForceIdenticalLevelGen` use?
 6. Does `-FixedSeed` fix anything besides `srand(0)`? Does anything reseed `rand()` at a biome load?
