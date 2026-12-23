@@ -51,6 +51,19 @@ function Seeds.BiomeArg(Text)
     return Seeds.FindBiome((T:gsub("^[Bb][Cc]_", "")))
 end
 
+-- seeds.enabled: false turns a set's fixed layouts off while its seeds stay in the file (the runners, 23 Dec 2026);
+-- left out, they are on. Returns whether they are on, and a warning for a value that is not true or false.
+function Seeds.Enabled(Raw)
+    if type(Raw) ~= "table" then return false, nil end
+    local Value = nil
+    for K, V in pairs(Raw) do
+        if type(K) == "string" and Key(K) == "enabled" then Value = V end
+    end
+    if Value == nil then return true, nil end
+    if type(Value) == "boolean" then return Value, nil end
+    return false, string.format("seeds.enabled must be true or false, not %s; the fixed layouts are off", tostring(Value))
+end
+
 function Seeds.FindBiome(Name)
     if type(Name) ~= "string" then return nil end
     local K = Key(Name)
@@ -125,7 +138,9 @@ function Seeds.Normalize(Raw, Layouts)
     local Norm = { set = {}, others = "default" }
     for _, K in ipairs(SortedKeys(Raw)) do
         local V = Raw[K]
-        if type(K) == "string" and Key(K) == "others" then
+        if type(K) == "string" and Key(K) == "enabled" then
+            -- the switch: Seeds.Enabled reads it
+        elseif type(K) == "string" and Key(K) == "others" then
             if type(V) == "string" and (Key(V) == "default" or Key(V) == "random") then
                 Norm.others = Key(V)
             else

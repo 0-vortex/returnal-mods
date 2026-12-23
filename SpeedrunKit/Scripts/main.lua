@@ -651,9 +651,19 @@ end
 local function PrepareSeeds(Ar)
     local Raw = nil
     if not State.off and State.rules then Raw = Core.Normalize(State.rules).seeds end
+    Layout.off = nil
     if Raw == nil then
         Layout.norm, Layout.warnings = nil, {}
         CloseLayoutWatch("this rules set fixes no layout")
+        return
+    end
+    -- seeds.enabled = false keeps a set's seeds in its file and leaves the layouts to the game.
+    local On, Why = Seeds.Enabled(Raw)
+    if not On then
+        Layout.norm, Layout.warnings = nil, Why and { Why } or {}
+        Layout.off = "this rules set's seeds are off: seeds.enabled = false"
+        CloseLayoutWatch("the seeds are off")
+        Out(Ar, "layouts: the game's own; " .. Layout.off .. (Why and (" (" .. Why .. ")") or ""))
         return
     end
     if not Layout.layouts then
@@ -773,7 +783,7 @@ end
 -- srk_status: what each biome would get now, and what the loads since start-up got.
 local function LayoutLines(Ar, World)
     if Layout.norm == nil then
-        Out(Ar, "layouts: the game's own (" .. (State.off and "the rules are off" or "this rules set has no seeds") .. ")")
+        Out(Ar, "layouts: the game's own (" .. (State.off and "the rules are off" or Layout.off or "this rules set has no seeds") .. ")")
     else
         Out(Ar, string.format("layouts: fixed by the set \"%s\" (others: %s)", tostring(SetName), Layout.norm.others))
         local Flags = ReadFlags(World)

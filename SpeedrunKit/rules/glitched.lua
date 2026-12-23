@@ -1,13 +1,15 @@
 -- SpeedrunKit rules set "glitched", for the glitched categories (the user, 23 Dec 2026).
 -- Everything not named here rolls as in the shipped game.
 return {
-    -- No trait ever comes locked, whatever your profile has unlocked, so the picks below appear on a
-    -- fresh save too. This applies to every weapon: any trait of a tier can roll (RE-064, RE-077).
-    disable_locked_traits = true,
+    -- Locked traits come as in the shipped game: a trait your profile hasn't unlocked comes only as the
+    -- weapon's one locked trait (the runners, 23 Dec 2026). true would let any trait of a tier roll
+    -- unlocked, so the picks below would appear on a fresh save too (RE-064, RE-077).
+    disable_locked_traits = false,
 
-    -- Every trait and alt-fire comes at level 3, the highest, whatever your profile has unlocked and
-    -- whatever the weapon level (the user, 23 Dec 2026; the game's own switch, RE-068).
-    trait_level = 3,
+    -- Trait levels are the game's own: drawn up to what your profile has unlocked and the weapon level
+    -- allows (the runners, 23 Dec 2026). 1 to 3 would give every trait and alt-fire that level, through
+    -- the game's own switch (RE-068); srk_level 1|2|3 does that while you test.
+    trait_level = -1,
 
     -- These alt-fires never roll, on any weapon. On a profile that has never entered another biome,
     -- Blast Shell is then the only alt-fire; each biome's first visit adds its own for good (RE-077).
@@ -24,7 +26,7 @@ return {
             -- The speedrunner's first shotgun (23 Dec 2026). Every Spitmaw Blaster gets it: a weapon
             -- rolls when its pickup appears, so "the first one" can't be told apart. This weapon's own
             -- rule wins over disabled_altfires above.
-            altfire = "Horizontal Barrage",
+            altfire = "Trackerswarm",           -- the runners' pick (23 Dec 2026)
         },
         ["Rotgland Lobber"] = {
             tier1 = "Trailing Rot",             -- not: Bouncing Rot, Durable Rot
@@ -40,6 +42,7 @@ return {
         },
         ["Electropylon Driver"] = {
             tier1 = "Silphium Extractor",       -- not: Obolite Extractor, Pylon Web
+            altfire = "Tendrilpod",             -- the runners' pick (23 Dec 2026); wins over disabled_altfires
         },
         ["Thermogenic Launcher"] = {
             tier1 = "Critical Rockets",         -- not: Obolite Magnet, Easy to Use
@@ -66,6 +69,9 @@ return {
     -- back (a teleport weighed as 60 m, 5 to 10 s); and AF_Flat_00, a lockdown room, is not on it.
     -- Room dressing, enemies and loot stay random. The editor's Layout section lists every seed.
     seeds = {
+        -- Off as shipped (the runners, 23 Dec 2026): the game picks every layout. true fixes biomes 1 to 6
+        -- with the seeds below.
+        enabled = false,
         ["Overgrown Ruins"]  = 3273257192, -- after the tutorial: 4,167 m walked and 2 teleports, every stop
         ["Crimson Wastes"]   = 1061790627, -- 2,237 m, 1.1 expected lockdowns
         ["Derelict Citadel"] = 3397508375, -- the fast central tower (hooks on Floor_05); same route as 1890367152

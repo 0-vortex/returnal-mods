@@ -130,6 +130,7 @@ return {
     -- section lists every layout with its seed. A seed that is no layout of its biome is ignored with
     -- a warning. Room dressing, enemies and loot stay random whatever the seed.
     -- seeds = {
+    --     enabled = true,                                  -- false keeps the seeds below but leaves the layouts to the game
     --     ["Overgrown Ruins"]  = 3273257192,               -- after the tutorial; or { 3273257192, 398916269 }
     --     ["Crimson Wastes"]   = 1061790627,
     --     ["Derelict Citadel"] = 3397508375,

@@ -44,17 +44,15 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
-| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Horizontal Barrage. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. No trait comes locked, and every trait and alt-fire comes at level 3. The layouts of biomes 1 to 6 are fixed (see [Fixed layouts](#fixed-layouts)). |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Fixed layouts for biomes 1 to 6 are in the file, switched off (see [Fixed layouts](#fixed-layouts)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
-In `glitched` and `glitchless`, everything else rolls as in the shipped game, with two exceptions that apply to every weapon:
-- **No locked traits** (`disable_locked_traits = true`): any trait of a tier can roll, whatever your profile has unlocked, and none comes locked. So the Spitmaw Blaster's tier-2 pick appears on a fresh save too.
-- **Every trait at level 3** (`trait_level = 3`): every trait and alt-fire comes at level 3, the highest, whatever your profile has unlocked and whatever the weapon level.
+In `glitched` and `glitchless`, everything else rolls as in the shipped game, the locks and the levels included (the runners' choice, 23 Dec 2026). A trait your profile hasn't unlocked comes only as the weapon's one locked trait, and a trait's level is drawn up to what your profile has unlocked and the weapon level allows. `srk_level 1|2|3` gives every trait one level while you test.
 
 ## Fixed layouts
 
-`glitched` and `glitchless` fix the layout of biomes 1 to 6: which rooms there are and how they connect, the same on every run and every machine. `default` leaves the game's own layouts.
+`glitched` and `glitchless` carry fixed layouts for biomes 1 to 6: which rooms there are and how they connect, the same on every run and every machine. They ship switched off (`enabled = false` in the set's `seeds`, the runners' choice), so the game picks every layout; set it to `true` to fix them. A set of your own without `enabled` keeps its seeds on. `default` has no seeds.
 
 - **How it works.** Just before a biome's layout is picked, SpeedrunKit sets the game's own forced seed, `HMQ.LevelGenCacheForcedSeed`, to that biome's seed.
   - It turns the game's flag fallback, `HMQ.LevelGenFlagFallback`, off first. So if a seed doesn't fit your save, that load fails instead of stripping story flags from your profile (RE-083): the loading screen never finishes, `UE4SS.log` says `THE LOAD FAILED`, and you quit the game. Your profile is unchanged.
@@ -104,8 +102,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - deaths, cycles, loads and rolls;
   - the hooks and the problems count.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `516bc0`;
-  - `glitchless`: `0c3bb3`;
+  - `glitched`: `9bd4a4`;
+  - `glitchless`: `fc2b45`;
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
@@ -156,7 +154,7 @@ trait_level = 1,                          -- every trait and alt-fire at this le
 - **Names:**
   - Weapons and traits go by their in-game names, without regard to case or spaces. The game's internal names work too.
   - A trait's name is the one it has on that weapon: the same trait can be called something else on another weapon.
-- **Which rule wins:** a weapon's own `altfire` rule wins over `disabled_altfires`. That is how the Spitmaw Blaster gets Horizontal Barrage in `glitched` and `glitchless` while the other weapons never roll it.
+- **Which rule wins:** a weapon's own `altfire` rule wins over `disabled_altfires`. That is how the Spitmaw Blaster gets Trackerswarm in `glitched` and `glitchless` while the other weapons never roll it.
 - **Mistakes:**
   - Names that are not in the pool are ignored, and `srk_status` shows a warning.
   - If none of a pool's names match, that pool keeps the game's chances.
@@ -187,9 +185,9 @@ One change at a time, from a backed-up save, with Steam offline. Before you star
 |---|---|---|
 | T0 | `srk_selftest` | `self-test: N passed, 0 failed` |
 | T1 | In a cycle, with the `default` set: `srk_status` and `srk_weapons` | `srk_status` shows these lines:<br>- "roll hook: registered"<br>- "challenge mode false, challenge active false"<br>- "field names from RE-073, confirmed by the game"<br>- the switches reported as false, -1 and false<br>- "between rolls the table holds the game's own chances"<br><br>`srk_weapons` shows your weapon as the game's weapon screen does. |
-| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled with set "glitched": …` line for each new pickup. Each pickup:<br>- has its weapon's tier-1 pick from `rules/glitched.lua`, at any weapon level;<br>- has no locked trait, and every trait and alt-fire at level 3;<br>- has no alt-fire from the five turned off, except Trackerswarm before the alt-fire tutorial (see Limits).<br><br>A Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
+| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled with set "glitched": …` line for each new pickup. Each pickup:<br>- has its weapon's tier-1 pick from `rules/glitched.lua`, at any weapon level;<br>- has its traits locked and levelled as the game would;<br>- has no alt-fire from the five turned off, except a Spitmaw Blaster's Trackerswarm, and Trackerswarm before the alt-fire tutorial (see Limits); an Electropylon Driver has Tendrilpod.<br><br>A Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
 | T3 | `srk_use glitchless`, then wait for a new Spitmaw Blaster of weapon level 5 or more | Slug Shot in tier 1 and Explosive Spit in tier 2. |
-| T4 | With `glitched` or `glitchless`: `srk_level 1`, then `srk_spawn spitmaw 2`; the same with `srk_level 2`, `srk_level 3` and `srk_level off` | Each pair of pickups has its traits and alt-fire at level 1, then 2, then 3, then 3 again, the set's own. `UE4SS.log` has `rolled with set "…" at srk_level N` for the first three pairs. |
+| T4 | With `glitched` or `glitchless`: `srk_level 1`, then `srk_spawn spitmaw 2`; the same with `srk_level 2`, `srk_level 3` and `srk_level off` | Each pair of pickups has its traits and alt-fire at level 1, then 2, then 3, then the game's own levels again. `UE4SS.log` has `rolled with set "…" at srk_level N` for the first three pairs. |
 
 Report what the commands print, including any warning.
 
@@ -203,7 +201,7 @@ Report what the commands print, including any warning.
 
   T1 and T2 check most of them. The daily-challenge check is not tested: until it is, type `srk_off` before a daily challenge, to be sure.
 - **Before the alt-fire tutorial,** while the profile lacks the flag `AltFireIntroduced`, the game gives every weapon Trackerswarm by itself, whatever the rules say. That doesn't go through the trait table.
-- **Traits your profile hasn't unlocked,** under the game's own rules (`default`, or a set without `disable_locked_traits`), can only come as the weapon's one locked trait. So on a fresh profile, a tier whose only allowed trait isn't unlocked often gives nothing. `glitched` and `glitchless` turn on "no locked traits" for that reason.
+- **Traits your profile hasn't unlocked,** under the game's own rules (`default`, or a set without `disable_locked_traits`), can only come as the weapon's one locked trait. So on a fresh profile, a tier whose only allowed trait isn't unlocked often gives nothing. `glitched` and `glitchless` leave this as the game does (the runners' choice); `disable_locked_traits = true` in your own copy changes it.
 - **Alt-fires:** seven join the pool only once your profile has entered their biome, and they stay for good (`read in code`, RE-077). "No locked traits" doesn't change that.
   - With the five that `glitched` and `glitchless` turn off, a profile that has never entered another biome gets only Blast Shell.
   - A save that has visited them all gets every allowed alt-fire from the first weapon.

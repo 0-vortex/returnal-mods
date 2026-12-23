@@ -302,6 +302,10 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
         Found = Seeds.FindBiome("CrimsonDesert")
         Check("seeds: biome by internal name", Found ~= nil and Found.generator == "CrimsonDesert_TE")
         Check("seeds: no such biome", Seeds.FindBiome("nope") == nil)
+        local OnBad, WhyBad = Seeds.Enabled({ enabled = "yes" })
+        Check("seeds.enabled", Seeds.Enabled(nil) == false and Seeds.Enabled({}) == true and Seeds.Enabled({ enabled = true }) == true
+            and Seeds.Enabled({ enabled = false }) == false and Seeds.Enabled({ Enabled = false }) == false
+            and OnBad == false and type(WhyBad) == "string")
         Check("srk_biome's argument", Seeds.BiomeArg("3") == Seeds.BIOMES[3] and Seeds.BiomeArg(" Derelict Citadel ") == Seeds.BIOMES[3]
             and Seeds.BiomeArg("BC_Citadel") == Seeds.BIOMES[3] and Seeds.BiomeArg("crimsondesert") == Seeds.BIOMES[2]
             and Seeds.BiomeArg("7") == nil and Seeds.BiomeArg("0") == nil and Seeds.BiomeArg("tower") == nil and Seeds.BiomeArg(nil) == nil)
@@ -546,8 +550,10 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
                 Check(Name .. ": Spitmaw Blaster tier 2", Fmt(Plan[SHOTGUN].Tier2) == Tier2, Fmt(Plan[SHOTGUN].Tier2))
                 local Others = 0
                 for _, W in ipairs(Core.WEAPONS) do
-                    -- The Spitmaw Blaster's own rule: Horizontal Barrage, even though the others may not roll it.
-                    local WantAlt = W.row == SHOTGUN and "0,0,0,0,0,0,0,0,0,1,0" or ALT
+                    -- The weapons' own rules (the runners): the Spitmaw Blaster's Trackerswarm, even though the others
+                    -- may not roll it, and the Electropylon Driver's Tendrilpod.
+                    local WantAlt = (W.row == SHOTGUN and "0,0,0,0,0,0,0,0,1,0,0")
+                        or (W.row == "BP_Player_PylonLauncher_WithTraits_C" and "0,0,0,0,0,1,0,0,0,0,0") or ALT
                     Check(Name .. ": alt-fires of " .. W.short, Fmt(Plan[W.row].AltFire) == WantAlt, Fmt(Plan[W.row].AltFire))
                     Check(Name .. ": tier 1 of " .. W.short, Fmt(Plan[W.row].Tier1) == T1[W.row], Fmt(Plan[W.row].Tier1))
                     for _, Pool in ipairs({ "Tier2", "Tier3", "Tier4" }) do
@@ -560,8 +566,8 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
                 end
                 Check(Name .. ": every other tier unchanged", Others == 0, Others)
                 local S, SW = Core.Switches(Set)
-                Check(Name .. ": no locked traits, every trait at level 3", S.disable_locked_traits == true
-                    and S.force_trait_level == 3 and S.one_kill_level_up == false and #SW == 0)
+                Check(Name .. ": locks and levels as in the game", S.disable_locked_traits == false
+                    and S.force_trait_level == -1 and S.one_kill_level_up == false and #SW == 0)
             end
         end
         -- The layouts: glitched and glitchless fix the six first visits, default and the template nothing.
@@ -573,6 +579,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
                 if Set then
                     local N, W = Seeds.Normalize(Set.seeds, Layouts)
                     Check(Name .. ": seeds without warnings", N ~= nil and #W == 0, W[1])
+                    Check(Name .. ": fixed layouts shipped off (seeds.enabled = false)", Seeds.Enabled(Set.seeds) == false)
                     for _, B in ipairs(Seeds.BIOMES) do
                         local First = string.rep("0", #Layouts.generators[B.generator].order)
                         local S, Src = Seeds.Pick(N, Layouts, B.generator, First)
