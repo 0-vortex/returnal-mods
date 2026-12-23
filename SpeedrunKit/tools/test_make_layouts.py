@@ -17,7 +17,8 @@ mk = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(mk)
 
 LOCAL_INPUTS = os.path.join(HERE, "inputs")
-EDITOR_INPUTS = "/Users/vortex/WebstormProjectsPersonal/returnal-save-editor/.claude/tmp/2026-12-21-layouts"
+# The editor repo next to this one: returnal-save-editor/.claude/tmp/2026-12-21-layouts.
+EDITOR_INPUTS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "returnal-save-editor", ".claude", "tmp", "2026-12-21-layouts"))
 DATA = os.environ.get("SRK_LAYOUT_INPUTS") or (
     LOCAL_INPUTS if os.path.exists(os.path.join(LOCAL_INPUTS, "catalog-shipped.tsv")) else EDITOR_INPUTS)
 CATALOG = os.path.join(DATA, "catalog-shipped.tsv")

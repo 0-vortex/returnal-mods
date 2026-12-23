@@ -26,7 +26,7 @@
   - Never write there while the game runs. Back up first, and check that no other session has a test set up there.
 - Call something working only once the user has confirmed it in game.
 - The mod never touches the two console variables while the active rules set has no `seeds`. It never forces a seed in a daily challenge or the Tower, and it writes nothing to disk.
-- The input catalog is `/Users/vortex/WebstormProjectsPersonal/returnal-save-editor/.claude/tmp/2026-12-21-layouts/catalog-shipped.tsv`. The flag orders are `levelgen-structs.json`, next to it, under `structs` → `<Biome>LevelGenInfo` → `props`, in order.
+- The input catalog is `catalog-shipped.tsv` in the editor repo's `.claude/tmp/2026-12-21-layouts/` (local copies in `tools/inputs/`). The flag orders are `levelgen-structs.json`, next to it, under `structs` → `<Biome>LevelGenInfo` → `props`, in order.
 - Biomes, by run order. Each is the in-game name, generator (catalog and status name), class, `EBiome` and internal name:
   - Overgrown Ruins, `AlienForest`, `BP_AngenLevelGen_AlienForest_C`, 1, `AlienForest`;
   - Crimson Wastes, `CrimsonDesert_TE`, `BP_AngenLevelGen_CrimsonDesert_TE_C`, 4, `CrimsonDesert`;
