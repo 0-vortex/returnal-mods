@@ -133,9 +133,9 @@ return {
     --     ["Overgrown Ruins"]  = 3273257192,               -- after the tutorial; or { 3273257192, 398916269 }
     --     ["Crimson Wastes"]   = 2513707001,
     --     ["Derelict Citadel"] = 3397508375,
-    --     ["Echoing Ruins"]    = 11503626,
-    --     ["Fractured Wastes"] = 1108192972,
-    --     ["Abyssal Scar"]     = 116114111,
+    --     ["Echoing Ruins"]    = 1519535056,
+    --     ["Fractured Wastes"] = 1262459115,
+    --     ["Abyssal Scar"]     = 2947551009,
     --     others = "default",                              -- the story states not named above; or "random". Left out: "default"
     -- },
 }

@@ -57,8 +57,9 @@ return {
     -- restarts the cycle at the tutorial's first brute, so the tutorial is left to the layout table's
     -- default (the user, 23 Dec 2026). Every other story state, such as the cycle after a death, gets the
     -- layout table's default for that state; others = "random" leaves those to the game instead. The
-    -- picks are the shortest route to the boss of their state (Fractured Wastes, which has no boss: the
-    -- most max-HP pickups). For Overgrown Ruins the route is the whole way to the boss (the user):
+    -- picks are the shortest route to the boss of their state, through every stop its door needs (the
+    -- user): Echoing Ruins' two key altars, Fractured Wastes' three keys and then its door, Abyssal Scar's
+    -- Delphic Visor, its key and the key's altar. For Overgrown Ruins the route is the whole way to the boss:
     -- AF_Altar_00 before the xeno device at AF_Reward_opened, the item at AF_Reward_Sacrifice, the
     -- sword at AF_ExitDesert_00, then AF_Altar_BossKey_01 and the boss, teleporting instead of walking
     -- back (a teleport weighed as 60 m, 5 to 10 s); and AF_Flat_00, a lockdown room, is not on it.
@@ -67,9 +68,9 @@ return {
         ["Overgrown Ruins"]  = 3273257192, -- after the tutorial: 4,167 m walked and 2 teleports, every stop
         ["Crimson Wastes"]   = 2513707001,
         ["Derelict Citadel"] = 3397508375, -- the fast central tower (hooks on Floor_05); same route as 1890367152
-        ["Echoing Ruins"]    = 11503626,
-        ["Fractured Wastes"] = 1108192972,
-        ["Abyssal Scar"]     = 116114111,
+        ["Echoing Ruins"]    = 1519535056, -- both key altars, then the red door: 2,609 m walked, 2 teleports
+        ["Fractured Wastes"] = 1262459115, -- the three keys, then the door: 3,459 m walked, 3 teleports
+        ["Abyssal Scar"]     = 2947551009, -- the Delphic Visor, the key, its altar, the boss: 7,073 m
         others = "default",
     },
 }

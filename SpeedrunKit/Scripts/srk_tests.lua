@@ -567,7 +567,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
         -- The layouts: glitched and glitchless fix the six first visits, default and the template nothing.
         if Seeds and Layouts then
             local SHIPPED = { CrimsonDesert_TE = 2513707001, Citadel = 3397508375,
-                Swamp = 11503626, IceComplex = 1108192972, UnderwaterRuins = 116114111 }
+                Swamp = 1519535056, IceComplex = 1262459115, UnderwaterRuins = 2947551009 }
             for _, Name in ipairs({ "glitched", "glitchless" }) do
                 local Set = Sets[Name]
                 if Set then
