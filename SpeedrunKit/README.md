@@ -1,8 +1,10 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.1.0 does one thing: a rules set decides which weapon traits and alt-fires can roll. It ships with sets for the glitched and glitchless categories, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.2.0 does two things. A rules set decides which weapon traits and alt-fires can roll, and it can fix the layouts of biomes 1 to 6. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
 
-**Status: built 23 Dec 2026, partly tested in game on 23 Dec.**
+**Status of 0.2.0's fixed layouts: built 23 Dec 2026, not tested in game yet.** Play your first runs with them on a copy of your profile.
+
+**Status of the weapon rules: built 23 Dec 2026, partly tested in game on 23 Dec.**
 - **Seen working:**
   - the self-test, the roll hook, reading the trait table, the switches, and the read-outs;
   - `srk_use`;
@@ -35,8 +37,8 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 
 | Set | What it changes |
 |---|---|
-| `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible. This is the set used from start-up. |
-| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Horizontal Barrage. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. No trait comes locked. |
+| `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Horizontal Barrage. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. No trait comes locked. The layouts of biomes 1 to 6 are fixed (see [Fixed layouts](#fixed-layouts)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
@@ -44,6 +46,35 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 - any trait of a tier can roll, whatever your profile has unlocked, and none comes locked;
 - a trait's level is drawn from 1 up to your profile's level for it, within the weapon level's limits. One draw per weapon may go a level higher, and with this switch it works at once;
 - so the Spitmaw Blaster's tier-2 pick appears on a fresh save too.
+
+## Fixed layouts
+
+`glitched` and `glitchless` fix the layout of biomes 1 to 6: which rooms there are and how they connect, the same on every run and every machine. `default` leaves the game's own layouts.
+
+- **How it works.** Just before a biome's layout is picked, SpeedrunKit sets the game's own forced seed, `HMQ.LevelGenCacheForcedSeed`, to that biome's seed.
+  - It turns the game's flag fallback, `HMQ.LevelGenFlagFallback`, off first. So a seed that doesn't fit your save fails that one load instead of stripping story flags from your profile (RE-083).
+  - After the load it puts both back.
+- **The seeds,** the same in both sets, one per biome for its first visit on a fresh save. They are the shortest route to the boss in SpeedrunKit's layout table:
+
+  | Biome | Seed | Route |
+  |---|---|---|
+  | Overgrown Ruins | `1011824799` | 21 rooms, 2,611 m to the boss |
+  | Crimson Wastes | `2513707001` | 19 rooms, 2,219 m |
+  | Derelict Citadel | `1890367152` | 14 rooms, 2,775 m, via the climb and the teleport |
+  | Echoing Ruins | `11503626` | 12 rooms, 1,488 m |
+  | Fractured Wastes | `1108192972` | no boss: the most max-HP pickups (11), and 37 health |
+  | Abyssal Scar | `116114111` | 16 rooms, 3,589 m, via the Eye of Truth platform |
+
+- **Every other story state** gets one fixed layout too: the cycle after a death, or a save with more progress. It comes from SpeedrunKit's layout table (`others = "default"`). `others = "random"` leaves those to the game.
+- **To change a biome's layout,** replace its seed in your own copy of a set.
+  - A biome can take a list of seeds, one per story state: `["Overgrown Ruins"] = { 1011824799, 3520016752 }`.
+  - Each seed belongs to exactly one story state, and SpeedrunKit finds which.
+  - A seed that isn't a layout of that biome is ignored, with a warning in `srk_status`.
+  - The editor's Layout section lists every layout with its seed.
+- **What stays random:** each room's dressing (hazards, props), the enemies and the loot. The game draws them as each room loads (RE-082), and no seed fixes them.
+- **What you see.** After each biome load, `UE4SS.log` has a line such as `layout Overgrown Ruins: 000000000000/x2x/1011824799 (forced)`. `srk_status` lists the seed each biome will get in your current story state.
+- **Left alone:** the daily challenge and the Tower. A resumed cycle keeps the layout it was suspended with.
+- **Don't also put `HMQ.LevelGenCacheForcedSeed` in your `Engine.ini`.** A seed left there applies at every load. With the fallback on, a load whose story state lacks that seed strips that biome's story flags from your profile (RE-083).
 
 ## What you need
 
@@ -99,13 +130,13 @@ Type these in the console.
 
 | Command | Does |
 |---|---|
-| `srk_status` | Shows the rules set, whether the roll hook is in, whether you are in a daily challenge or the Tower, and what each weapon's roll will use (with how many traits it can roll). It also counts what the rolls since start-up did, and checks that between rolls the table holds the game's own chances. |
+| `srk_status` | Shows the rules set, whether the roll hook is in, whether you are in a daily challenge or the Tower, and what each weapon's roll will use (with how many traits it can roll). It also counts what the rolls since start-up did, and checks that between rolls the table holds the game's own chances. With a set that fixes layouts, it lists the seed each biome will get in your current story state, and what the layout loads since start-up got. |
 | `srk_use NAME` | Uses `rules/NAME.lua` until the game is restarted. Without a name, it says which set is in use. |
 | `srk_apply` | Reads the set's file again. The rules apply from the next roll. |
 | `srk_off` | The game's own rolls, until `srk_apply`, `srk_use` or a restart. |
 | `srk_weapons` | Lists every weapon that exists right now, in your hand and on pickups, with its alt-fire, traits, levels and locks. |
 | `srk_spawn WEAPON [COUNT]` | Spawns that weapon's pickup in front of you, up to 10 at once, with the game's own `SpawnActor` cheat, to test a rules set: `srk_spawn spitmaw 3`. A word of the in-game name is enough. Each pickup rolls with the rules set. Refused in a daily challenge or the Tower, or when that can't be checked. |
-| `srk_selftest` | Runs the tests of the rules logic. |
+| `srk_selftest` | Runs the tests of the rules and layout logic, and checks the rules sets in your `rules` folder. |
 
 ## Testing 0.1.0
 
@@ -142,10 +173,12 @@ Report what the commands print, including any warning.
 
 ## For developers
 
-The rules logic is in `Scripts/srk_core.lua`, with no UE4SS calls. Its tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
+The rules logic is in `Scripts/srk_core.lua` and the layout logic in `Scripts/srk_seeds.lua`, both with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
 
 ```bash
-lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 ```
 
-`srk_selftest` in game leaves out the checks of the shipped sets, since your files may differ.
+`srk_selftest` runs the same checks in game, on the sets in your `rules` folder.
+
+`Scripts/srk_layouts.lua` is generated. `tools/make-layouts.py` writes it from the editor's decoded catalog of the game's shipped layout files, and records both inputs' SHA-256. Its tests: `python3 -I tools/test_make_layouts.py`.
