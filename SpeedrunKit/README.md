@@ -6,12 +6,20 @@ Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.1.0 does one thin
 - **Seen working:**
   - the self-test, the roll hook, reading the trait table, the switches, and the read-outs;
   - `srk_use`;
-  - the `glitched` set applied to a weapon's roll: a Spitmaw Blaster with Slug Shot and Blast Shell, with the table put back after the roll.
+  - the `glitched` set applied to a weapon's roll: a Spitmaw Blaster with Slug Shot and Blast Shell, with the table put back after the roll;
+  - `glitchless`, on three Spitmaw Blasters in a row: each had Slug Shot and Horizontal Barrage, the Spitmaw's own alt-fire winning over the disabled list. The Sidearm never got a disabled alt-fire.
 - **Not seen yet:**
   - a tier-2 pick (it needs weapon level 5 or more);
-  - `glitchless`;
   - the other weapons' picks;
   - the daily-challenge and Tower checks.
+
+**To test a weapon quickly,** spawn its pickup next to you with the game's own cheat, for example:
+
+```
+SpawnActor /Game/Gameplay/Collectibles/Weapons/BP_ColWpn_BionicShotgun_WithTraits.BP_ColWpn_BionicShotgun_WithTraits_C
+```
+
+It rolls through the same hook as a dropped weapon. To get tier 2, raise your weapon level first with `ModifyProficiency 1000`.
 
 See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been seen in game.
 

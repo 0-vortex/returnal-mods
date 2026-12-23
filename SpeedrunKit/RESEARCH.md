@@ -201,3 +201,25 @@ One roll is little evidence on its own: Slug Shot has 1 chance in 3 without the 
 
 The equipped Sidearm's Shockstream had been rolled at 00:05:54, under `default`, before the switch.
 
+**Third run** (23 Dec 2026, 00:52 to 01:01, the mod as at f9e40ed with `glitchless` selected in the installed `settings.lua`):
+- **The save:** the test slot `Saved_SRKTest` (launch option `-saveddirsuffix=SRKTest`) held the user's save from before the tests.
+  - Its validity file lacks `bSuspendAndResumeDataValid`, so its suspended cycle had already been used, and the game started a new cycle at Helios.
+  - The same holds for the earlier runs. The Sidearm rolled at the start of each, which a resume would not do, so the Spitmaw two rooms in was a random drop. (`confirmed in game`: the user saw a new cycle start; the flag was read in the file.)
+- **The Sidearm:** under `glitchless` it rolled Proximity Mine, then Doombringer. Neither is one of the five disabled alt-fires.
+- **Spawned Spitmaws:** three were spawned with `SpawnActor /Game/Gameplay/Collectibles/Weapons/BP_ColWpn_BionicShotgun_WithTraits.BP_ColWpn_BionicShotgun_WithTraits_C`, which went through the same roll hook. All three rolled "alt-fire Horizontal Barrage 1; Slug Shot 1".
+  - Without the mod, that alt-fire and that trait together have about 1 chance in 33.
+  - Three in a row by chance is about 1 in 36,000.
+
+| What | Result | Status |
+|---|---|---|
+| `glitchless`: the Spitmaw Blaster's tier 1 and its own alt-fire | Slug Shot and Horizontal Barrage, three rolls out of three | `confirmed in game` |
+| A weapon's own alt-fire rule winning over `disabled_altfires` | Horizontal Barrage on the Spitmaw, while the list keeps it off the others | `confirmed in game` |
+| `disabled_altfires` on another weapon | the Sidearm rolled only allowed alt-fires (two rolls) | `confirmed in game` (two rolls) |
+| A weapon pickup from `SpawnActor` | rolls through the same hook as a dropped one | `confirmed in game` |
+| A save whose suspended cycle was already used | starts a new cycle at Helios | `confirmed in game` |
+
+**Still to see:**
+- a tier-2 pick: `ModifyProficiency`, then spawn;
+- the other weapons' tier-1 picks;
+- the daily-challenge and Tower checks.
+
