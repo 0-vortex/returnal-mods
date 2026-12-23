@@ -42,14 +42,13 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
-| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Horizontal Barrage. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. No trait comes locked. The layouts of biomes 1 to 6 are fixed (see [Fixed layouts](#fixed-layouts)). |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Horizontal Barrage. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. No trait comes locked, and every trait and alt-fire comes at level 3. The layouts of biomes 1 to 6 are fixed (see [Fixed layouts](#fixed-layouts)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
-In `glitched` and `glitchless`, everything else rolls as in the shipped game, with one exception: "no locked traits" (`disable_locked_traits = true`). It applies to every weapon:
-- any trait of a tier can roll, whatever your profile has unlocked, and none comes locked;
-- a trait's level is drawn from 1 up to your profile's level for it, within the weapon level's limits. One draw per weapon may go a level higher, and with this switch it works at once;
-- so the Spitmaw Blaster's tier-2 pick appears on a fresh save too.
+In `glitched` and `glitchless`, everything else rolls as in the shipped game, with two exceptions that apply to every weapon:
+- **No locked traits** (`disable_locked_traits = true`): any trait of a tier can roll, whatever your profile has unlocked, and none comes locked. So the Spitmaw Blaster's tier-2 pick appears on a fresh save too.
+- **Every trait at level 3** (`trait_level = 3`): every trait and alt-fire comes at level 3, the highest, whatever your profile has unlocked and whatever the weapon level.
 
 ## Fixed layouts
 
@@ -102,8 +101,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - deaths, cycles, loads and rolls;
   - the hooks and the problems count.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `ffe974`;
-  - `glitchless`: `61ff42`;
+  - `glitched`: `bb3679`;
+  - `glitchless`: `2a2c96`;
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
@@ -183,7 +182,7 @@ One change at a time, from a backed-up save, with Steam offline. Before you star
 |---|---|---|
 | T0 | `srk_selftest` | `self-test: N passed, 0 failed` |
 | T1 | In a cycle, with the `default` set: `srk_status` and `srk_weapons` | `srk_status` shows these lines:<br>- "roll hook: registered"<br>- "challenge mode false, challenge active false"<br>- "field names from RE-073, confirmed by the game"<br>- the switches reported as false, -1 and false<br>- "between rolls the table holds the game's own chances"<br><br>`srk_weapons` shows your weapon as the game's weapon screen does. |
-| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled with set "glitched": …` line for each new pickup. Each pickup:<br>- has its weapon's tier-1 pick from `rules/glitched.lua`, at any weapon level;<br>- has no locked trait;<br>- has no alt-fire from the five turned off, except Trackerswarm before the alt-fire tutorial (see Limits).<br><br>A Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
+| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled with set "glitched": …` line for each new pickup. Each pickup:<br>- has its weapon's tier-1 pick from `rules/glitched.lua`, at any weapon level;<br>- has no locked trait, and every trait and alt-fire at level 3;<br>- has no alt-fire from the five turned off, except Trackerswarm before the alt-fire tutorial (see Limits).<br><br>A Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
 | T3 | `srk_use glitchless`, then wait for a new Spitmaw Blaster of weapon level 5 or more | Slug Shot in tier 1 and Explosive Spit in tier 2. |
 
 Report what the commands print, including any warning.
@@ -204,6 +203,7 @@ Report what the commands print, including any warning.
   - A save that has visited them all gets every allowed alt-fire from the first weapon.
 - **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known.
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
+- **`trait_level` is not seen in game yet.** Like the other switches it is set only for the instant of a roll, and the game reads it while it gives the traits (RE-068, read in code).
 - **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Untested.
 - **Rolls left alone when something can't be checked:** if the challenge mode or the biome can't be read, the roll is left alone and `srk_status` counts it as "unchecked".
 - **Other things that still roll:** stat blocks, and the weapon-level bonus of improved and shop weapons.

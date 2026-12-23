@@ -541,8 +541,8 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay)
                 end
                 Check(Name .. ": every other tier unchanged", Others == 0, Others)
                 local S, SW = Core.Switches(Set)
-                Check(Name .. ": no locked traits, the game's levels", S.disable_locked_traits == true
-                    and S.force_trait_level == -1 and S.one_kill_level_up == false and #SW == 0)
+                Check(Name .. ": no locked traits, every trait at level 3", S.disable_locked_traits == true
+                    and S.force_trait_level == 3 and S.one_kill_level_up == false and #SW == 0)
             end
         end
         -- The layouts: glitched and glitchless fix the six first visits, default and the template nothing.

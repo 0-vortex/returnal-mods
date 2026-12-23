@@ -2,10 +2,12 @@
 -- Everything not named here rolls as in the shipped game.
 return {
     -- No trait ever comes locked, whatever your profile has unlocked, so the picks below appear on a
-    -- fresh save too. This applies to every weapon: any trait of a tier can roll. Its level is drawn
-    -- from 1 up to your profile's level for it, within the weapon level's limits, and one draw per
-    -- weapon may go a level higher (RE-064, RE-077).
+    -- fresh save too. This applies to every weapon: any trait of a tier can roll (RE-064, RE-077).
     disable_locked_traits = true,
+
+    -- Every trait and alt-fire comes at level 3, the highest, whatever your profile has unlocked and
+    -- whatever the weapon level (the user, 23 Dec 2026; the game's own switch, RE-068).
+    trait_level = 3,
 
     -- These alt-fires never roll, on any weapon. On a profile that has never entered another biome,
     -- Blast Shell is then the only alt-fire; each biome's first visit adds its own for good (RE-077).
