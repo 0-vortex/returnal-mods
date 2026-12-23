@@ -59,15 +59,15 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, wi
 - **How it works.** Just before a biome's layout is picked, SpeedrunKit sets the game's own forced seed, `HMQ.LevelGenCacheForcedSeed`, to that biome's seed.
   - It turns the game's flag fallback, `HMQ.LevelGenFlagFallback`, off first. So if a seed doesn't fit your save, that load fails instead of stripping story flags from your profile (RE-083): the loading screen never finishes, `UE4SS.log` says `THE LOAD FAILED`, and you quit the game. Your profile is unchanged.
   - After the load it puts both back.
-- **The seeds,** the same in both sets: one per biome, for its first visit in a run. Each is the shortest route to the boss of its story state, through every stop the boss's door needs, teleporting where that saves the walk (a teleport weighed as 60 m, 5 to 10 s):
+- **The seeds,** the same in both sets: one per biome, for its first visit in a run. Each is the shortest route to the boss of its story state, through every stop the boss's door needs, teleporting where that saves the walk (a teleport weighed as 60 m, 5 to 10 s), with each expected lockdown on the route weighed as 250 m (about 30 s). A room counts once, at its chance of locking: 1 if it locks on every first visit, 1 for every Overgrown Ruins relay room (the runners see them lock), else the share of its enemy templates that carry a lockdown:
 
   | Biome | Seed | Route |
   |---|---|---|
   | Overgrown Ruins, after the tutorial (`100100000000`) | `3273257192` | 33 rooms and 4,167 m walked, with 2 teleports, through every stop the boss needs: `AF_Altar_00`, then the xeno device at `AF_Reward_opened`, the sword at `AF_ExitDesert_00`, the item at `AF_Reward_Sacrifice`, then `AF_Altar_BossKey_01` and the boss. It teleports instead of walking back, each teleport weighed as 60 m (5 to 10 s). The best of the 52 layouts with the sacrifice room and no `AF_Flat_00`, a lockdown room, on the way |
-  | Crimson Wastes | `2513707001` | 19 rooms, 2,219 m |
+  | Crimson Wastes | `1061790627` | 19 rooms, 2,237 m, and 1.1 expected lockdowns, against the earlier `2513707001`'s 2,219 m and 1.8 |
   | Derelict Citadel | `3397508375` | 14 rooms, 2,775 m, via the climb and the teleport, the shortest of 200, with the fast central tower: the lower floor `CI_CentralTower_Floor_05` has hooks that skip much of the spiral stairs. `1890367152` has the same route with the slow tower |
-  | Echoing Ruins | `1519535056` | 22 rooms and 2,609 m walked, with 2 teleports: both key altars (`SW_Altar_BiomeKey_01` and `_02`), then the boss's red door |
-  | Fractured Wastes | `1262459115` | no boss: 24 rooms and 3,459 m walked, with 3 teleports: the three keys (`IC_Key_Mainpath_00`), then the door (`IC_BiomeExit_00`) |
+  | Echoing Ruins | `2570108076` | 22 rooms and 2,631 m walked, with 2 teleports: both key altars (`SW_Altar_BiomeKey_01` and `_02`), then the boss's red door; 1 expected lockdown |
+  | Fractured Wastes | `2261624291` | no boss: 24 rooms and 3,513 m walked, with 3 teleports: the three keys (`IC_Key_Mainpath_00`), then the door (`IC_BiomeExit_00`); 4.5 expected lockdowns, one of them an arena |
   | Abyssal Scar | `2947551009` | 28 rooms, 7,073 m: the Delphic Visor (`UR_EyeOfTruthPlatform_00`), the key on its platforms (`UR_BossKey_Platforms_00`), the key's altar (`UR_Altar_BossKey_00`), then the boss. The biome has no teleporters. Without the altar it is 5,065 m, still the shortest |
 
 - **The tutorial.** A new save's first play of Overgrown Ruins is the tutorial, story state `000000000000`. Every run restarts the cycle at its first brute, so its layout doesn't matter: it gets the layout table's default. The run's first map is the cycle after it, story state `100100000000` (FirstPlay and ChaserIntro set), and that is the state the seed is for. `srk_status` and the overlay name both states.
@@ -104,8 +104,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - deaths, cycles, loads and rolls;
   - the hooks and the problems count.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `270ef5`;
-  - `glitchless`: `a3c423`;
+  - `glitched`: `516bc0`;
+  - `glitchless`: `0c3bb3`;
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.

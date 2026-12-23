@@ -131,10 +131,10 @@ return {
     -- a warning. Room dressing, enemies and loot stay random whatever the seed.
     -- seeds = {
     --     ["Overgrown Ruins"]  = 3273257192,               -- after the tutorial; or { 3273257192, 398916269 }
-    --     ["Crimson Wastes"]   = 2513707001,
+    --     ["Crimson Wastes"]   = 1061790627,
     --     ["Derelict Citadel"] = 3397508375,
-    --     ["Echoing Ruins"]    = 1519535056,
-    --     ["Fractured Wastes"] = 1262459115,
+    --     ["Echoing Ruins"]    = 2570108076,
+    --     ["Fractured Wastes"] = 2261624291,
     --     ["Abyssal Scar"]     = 2947551009,
     --     others = "default",                              -- the story states not named above; or "random". Left out: "default"
     -- },
