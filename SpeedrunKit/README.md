@@ -147,7 +147,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - integrity and Obolites;
   - the room, and with forced lockdowns its class;
   - the game's own cycle time, and FPS;
-  - your kills since the cycle started or the Tower was entered, and how many a minute in real time (0.5.2; in minimal mode too, in the Tower only);
+  - your kills since the cycle started or the Tower was entered, and how many a minute in real time (0.5.2; in minimal mode too, in the Tower only). They are counted whether the overlay is on or off, and `srk_status` says them too;
   - deaths, cycles, loads and rolls;
   - the hooks registered, of five, and the problems count.
 

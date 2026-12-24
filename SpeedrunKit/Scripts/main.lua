@@ -1856,6 +1856,9 @@ local function Status(Ar)
             .. " was unlocked on this profile yet.", Rolls.noAltFire, tostring(Rolls.noAltFireLast)))
     end
     Out(Ar, "alt-fire unlocks run again after a respawn: " .. AltFixLine())
+    local KillMinutes = Ov.killsFrom and (WallNow() - Ov.killsFrom) / 60 or nil
+    Out(Ar, string.format("kills since the cycle started or the Tower was entered: %d%s (counted whether the overlay is on or off)",
+        Ov.kills, (KillMinutes and KillMinutes > 0.05) and string.format(", %.1f a minute over %.1f minutes", Ov.kills / KillMinutes, KillMinutes) or ""))
     local Table = FindTable(false)
     if not Table then
         Out(Ar, "trait table: not loaded")
