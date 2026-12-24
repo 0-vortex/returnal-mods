@@ -1,4 +1,96 @@
-# AtropianBlade: Infinite Chaos Atropian Blade (design, approved by the user on 24 Dec 2026, not built)
+# AtropianBlade: Infinite Chaos Atropian Blade (design, approved by the user on 24 Dec 2026; amendment after check 1 proposed)
+
+> **Amended after check 1 (24 Dec 2026).** The amendment below is proposed and waits for the user's approval. Until then nothing is built where it and the approved text differ. Once approved it is folded into the sections it changes.
+
+## Amendment after check 1 (proposed, not approved)
+
+### The user's direction after the run
+
+"the chain worked but could be interrupted by damage so a maximum of 3 swings I would argue is best there, the number of melees we can speedup in the time of 1 normal melee, keeping the i-frames and general feel of the game, just boosting damage and survivability"
+
+Read as one rule for the whole mod: **at most three swings in the time of the game's one, each a whole swing with its own invulnerability.** The whirl, the fan of five and the chain of twelve go.
+
+### What check 1 showed
+
+The run was the user's, on the live save in biome 1: 468 swings in 22 minutes, no Lua error, the self-test at 27 of 27. The numbers and the lines behind them are in `atropian-blade-probe-results.md` in the shared notes ("Check 1"). In short:
+
+- **The game's own swing:** the hit window opens 0.10 s after the start and lasts 0.24 s. You can act from 0.42 s (0.45 s in the air). You are invulnerable from 0.08 s to that point. The cooldown is 1.0 s.
+- **Speed works.** At ×2 the hit window lasts 0.11 s and you can act from 0.28 s standing, 0.23 s moving, 0.24 s in the air.
+- **The cooldown write works, and 0 is the wrong value.** A standing swing is ended by the end of its cooldown. With the cooldown at 0 nothing ended it for 1.42 s, so standing swings came every 1.5 s, while moving and air swings came every 0.4 s. That is the difference the user saw. At 0.25 s a swing came every 0.29 to 0.33 s in every stance: three a second.
+- **At 0.25 s and the game's speed each swing cut the one before** while its hit window was still open. At ×2 each swing finished first.
+- **Swings per jump works:** at 3, three air swings came 0.31 s apart.
+- **Starting a swing from the mod works.** It ran as a whole swing with its cooldown.
+- **Cutting a swing and starting the next works,** but each cut drops the invulnerability for 0.16 to 0.26 s, and a hit landed in one such gap. Three of four chains stopped early because the game ended a restarted swing in the tick it started. It did the same to twelve of the user's own presses, most of them in the air. Why is asked (round 9).
+- **The repair works for hits that don't kill:** 38 hits, each repaired with one call. No hit reached 0 while it was on, so the killing hit is still unshown.
+- **The key read works** (`IsInputKeyDown` with N).
+- **The turn works for a standing swing:** it went where the character was turned. A turned swing at an enemy is not shown.
+- **The view:** the value written was still there seconds later. Whether the picture followed is the user's to say.
+- **The give did nothing visible:** no error, and the item was not held afterwards. Why is asked (round 9).
+- **Hit-stop off:** written; none of the 8 swings after it was slowed, against about half with it on. Which swings hit an enemy is not in the log.
+
+### What changes
+
+| Part | Approved | Proposed |
+|---|---|---|
+| Levels | 0 to 4 for each upgrade | speed and rate 0 to 2, cleave 0 to 3 |
+| Swing speed | ×1, ×1.5, ×2, ×3, ×4; settings up to ×10 | ×1, ×1.5, ×2; settings up to ×2 |
+| Cooldown | 1.0, 0.5, 0.25, 0.1 s, none | 1.0, 0.5, 0.25 s: one, two or three swings in the game's one second |
+| Swings per jump | 1, then no limit | 1, 2, 3 |
+| Hold | cuts each swing when its hit window closes | starts the next swing when the cooldown ends, and cuts nothing |
+| Cleave | fan of 3, fan of 5, whirl of 8, chain of 12 | three swings at most: narrow fan, wide fan, chain of three |
+| A pattern's swings | cut at the hit window's close | whole: the next starts where the one before lets you act |
+| The chain's reach | 2,000 units, height limit lifted | the game's own reach and height limit |
+| The fallback switch `bInterruptByComboButton` | kept for the hold | not needed |
+
+**Swing speed.** Level 2 is ×2, measured above. Above ×2 nothing was measured, and three swings fit in the game's second without it.
+
+**Rate.**
+- **The cooldown is never written under 0.25 s.** Below it, swings cut each other; at 0 the standing swing hangs.
+- **At rate level 2 the swing speed is ×2 at least,** whatever the speed level, so each swing finishes before the next starts.
+- **The game's items still multiply the cooldown.** Three a second stays the ceiling: when items would take it under 0.25 s, the mod holds it there. How is the plan's, after round 9's first answer.
+
+**Hold.** While melee is held, the mod starts the next swing in the step after the game's own cooldown-ended event.
+- Every swing is whole: hit window, invulnerability, exit point.
+- Starting it after that event avoids a fault of the game's own: a press that lands as the cooldown runs out can have its swing ended by the old cooldown's event. That happened 29 times in the run, and six of those swings never hit.
+- "Held" is read from the game's own state for the melee action (RE-P012, not tried from a mod), or from the key (seen working).
+
+**Cleave.**
+
+| Level | Pattern | Swings |
+|---|---|---|
+| 0 | off | one swing |
+| 1 | narrow fan | 0°, −15°, +15° |
+| 2 | wide fan | 0°, −30°, +30° |
+| 3 | chain of three | the game's own swing, then the nearest enemy in reach not yet hit, twice |
+
+- **The first swing is the game's own,** as approved. The mod starts the second and the third where the swing before lets you act (0.23 to 0.28 s at ×2).
+- **A pattern's swings play at ×2 at least.** Three take 0.7 to 0.9 s: about the game's one swing and its cooldown. At the game's speed they would take 1.3 s.
+- **After the third swing the cooldown counts,** as the rate level sets it.
+- **Invulnerability:** each swing keeps its own, from 0.08 s after its start to the point where you can act. Between two swings there is 0.08 to 0.2 s without it, as at the start of any swing in the game. Whether the mod may hold the game's own invulnerability across the three is asked (round 9); it is added only if that answer says it can be given back safely.
+- **A swing the game ends as it starts ends the pattern.**
+- Turning the character and narrowing the targeting are as approved. Both camera modes stay.
+
+**Auto-repair, the kit, the scaled items, hit-stop, the keys and "off means off"** stay as approved.
+- The kit waits for round 9's answer on the give.
+- The check after the auto-repair is built has to include a hit that would kill. In biome 1 no hit was larger than 0.9, so that check holds integrity lower.
+
+### What is still open
+
+| Question | Decides | Where |
+|---|---|---|
+| What ends a standing swing, and the smallest cooldown that still does | how the 0.25 s floor is kept with items on top | round 9, 1 and 2 |
+| Why the game ends some swings in the tick they start | how often a pattern stops short | round 9, 3 |
+| Whether a mod may hold the game's invulnerability and give it back | invulnerability across a pattern | round 9, 4 |
+| Why the give left no item | the kit | round 9, 5 |
+| Whether the picture follows the view's turn, and whether the notice shows | the locked camera; the level notices | the user saw them; the log can't |
+| A turned swing at an enemy; the enemy list with enemies near | the fans; the chain of three | the check after the cleave is built |
+
+### Order
+
+1. The probe: done.
+2. Swing speed, rate, hold, the hit-stop switch, the on-off key and the level commands. Everything it needs was seen working in check 1.
+3. The auto-repair, the kit and the scaled items.
+4. The cleave: the two fans and the chain of three, with both camera modes.
 
 ## Intent
 
@@ -478,9 +570,10 @@ The reverse-engineering session has answered most of it. The ids are those of `a
 | Round 6 | What the melee ability's level 2 changes (a lead, below) | whether the game has an upgraded blade of its own | **answered:** RE-162. Nothing on this blade |
 | — | Whether the enemy list still holds enemies that are dying | a chain swing wasted on a dying enemy | not read; check 2 shows it |
 | Round 7 | Whether items a player holds in a cycle carry into the Tower or a daily challenge, and how a mod takes a given item away again | whether the kit's items must be removed before either | **answered:** RE-168. The game strips the player itself |
-| Round 8 | The reflected call that gives the keys bound to the game's `Melee` action, remaps, mouse buttons and gamepad included | whether `melee_key = "auto"` can work, or the key has to be named in the settings | asked of Priority reversing, not read |
+| Round 8 | The reflected call that gives the keys bound to the game's `Melee` action, remaps, mouse buttons and gamepad included | whether `melee_key = "auto"` can work, or the key has to be named in the settings | **answered:** RE-P012. `HMQInputBlueprintLibrary:GetHMQInputActionKeys("Melee", …)` gives the keys; "held" is `InputPressed` on the melee ability's spec. Not tried from a mod |
+| Round 9 | After check 1: what ends a standing swing; the cooldown event that ends the next swing; swings ended as they start; the game's invulnerability calls; why the give left no item; hit-stop against a play rate set by a mod | the amendment at the top | asked of Priority reversing, not read |
 
-All of the answers are `read in code`, untested. Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
+All of the answers were `read in code`, untested, when this was approved. Check 1 has since shown some of them in game (the amendment at the top, and `atropian-blade-probe-results.md`). Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
 
 **Leads from community mods** (passed on by the main session on 24 Dec; tried in game by their authors on UE4SS 2.5.2, not checked by us). The reverse-engineering session compared them with the game's files (RE-161, RE-162):
 - **A pak that removes the sword's cooldown** (Nexus mod 98) changes 17 values and no animation.
@@ -500,14 +593,14 @@ More leads, from the community-mods session's catalogue (`community-mods-leads.m
 - **Mods that act every so many kills** (Nexus 53 and 59, not read yet): for the packaging session's heal rule, not for this mod.
 - **Held buttons and live bindings** (Native Gyro, Nexus 101; read in its code). It is a native mod: it hooks the controller's key input and asks the player's input object for the keys bound to an action, remaps included. Neither is open to UE4SS Lua as it is.
   - For this mod the hold is read with the engine's `IsInputKeyDown`, which check 1 tries with the key named in `settings.lua`.
-  - Reading the melee key by itself (`melee_key = "auto"`) needs a reflected call that gives the keys of the game's `Melee` action. Which one is asked (round 8).
+  - Reading the melee key by itself (`melee_key = "auto"`) needs a reflected call that gives the keys of the game's `Melee` action. RE-P012 names it (round 8).
 - **Dash, melee, jump by script** (dilirity/returnal-dmj, AutoHotkey): its author spaces the three presses 10 ms apart, because sent at once they failed. That fits the probe trying its cut-and-restart both at the next tick and at once.
 
 ## In-game checks
 
 Only what reading the code can't settle. Both are on the test profile, with Steam offline, after a backup and with the user's go-ahead for the install.
 
-**Check 1: the probe.** One launch, about fifteen minutes. It needs a person because only the running game shows whether UE4SS reaches these functions, and what a swing started, cut or turned by a mod looks like.
+**Check 1: the probe.** Run by the user on 24 Dec 2026, on the live save; what it showed is in the amendment at the top. As planned: one launch, about fifteen minutes. It needs a person because only the running game shows whether UE4SS reaches these functions, and what a swing started, cut or turned by a mod looks like.
 
 The probe build changes nothing by itself. It adds test commands, shows a notice for each, and logs:
 - the reflected functions and properties of the blade and of the melee ability, by name and type only, so every name here is checked before anything is built on it;
