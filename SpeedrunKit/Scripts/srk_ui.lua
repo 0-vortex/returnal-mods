@@ -794,8 +794,8 @@ local function RowOf(Rows, Id)
     return nil
 end
 
-local function SetIn(C, Key, Value)
-    if Value == nil or Value == TOP_DEFAULTS[Key] then C[Key] = nil else C[Key] = Value end
+local function SetIn(C, Name, Value)
+    if Value == nil or Value == TOP_DEFAULTS[Name] then C[Name] = nil else C[Name] = Value end
 end
 
 -- A list of names with Name added (at the end) or every name that means Type taken out.

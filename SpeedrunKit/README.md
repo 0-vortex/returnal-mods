@@ -359,17 +359,13 @@ Type these in the console.
 
 ## For developers
 
-The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua`, the overlay's in `Scripts/srk_overlay.lua`, the Nemesis fix's in `Scripts/srk_nemesis.lua`, and the set `ui` with the Settings page's rows in `Scripts/srk_ui.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua` and `Scripts/srk_ui_tests.lua`. `Scripts/srk_menu.lua` builds the page from the game's widgets. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
+The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua`, the overlay's in `Scripts/srk_overlay.lua`, the Nemesis fix's in `Scripts/srk_nemesis.lua`, and the set `ui` with the Settings page's rows in `Scripts/srk_ui.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua` and `Scripts/srk_ui_tests.lua`. `Scripts/srk_menu.lua` builds the page from the game's widgets. Run the tests, with the checks of the shipped sets and of the shipped `settings.lua` (the form the Settings page writes), in the repo's Lua container ([the repo README](../README.md#checking-the-lua-scripts)), from the repo's root:
 
 ```bash
-lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template","tower"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns"), require("srk_nemesis")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+docker compose run --rm srk-tests
 ```
 
-The tests of the set `ui` and the page's rows, with the check that the shipped `settings.lua` is the form the page writes:
-
-```bash
-lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template","tower"}) do S[n]=dofile("rules/"..n..".lua") end; local F=io.open("settings.lua","rb"); S.settingsText=F:read("a"); F:close(); local p,f=require("srk_ui_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_overlay"), require("srk_ui")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
-```
+`docker compose run --rm syntax` and `docker compose run --rm luacheck SpeedrunKit` parse and check every script, `main.lua` and `srk_menu.lua` included, which only run in game. The tests are plain Lua 5.4: [`tools/lua/srk-tests.lua`](../tools/lua/srk-tests.lua) runs them, from this folder, in any Lua 5.4 too.
 
 `srk_selftest` runs the same checks in game, on the sets in your `rules` folder.
 

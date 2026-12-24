@@ -189,13 +189,13 @@ local function StopNavigation(W)
 end
 
 local function Children(Panel)
-    local Out = {}
+    local List = {}
     local N = Try(function() return Panel:GetChildrenCount() end) or 0
     for i = 0, N - 1 do
         local C = Try(function() return Panel:GetChildAt(i) end)
-        if Valid(C) then Out[#Out + 1] = C end
+        if Valid(C) then List[#List + 1] = C end
     end
-    return Out
+    return List
 end
 
 -- A spinner's options: its Values array (TArray<FText>, as the game's own fill it at runtime: emptied, then
