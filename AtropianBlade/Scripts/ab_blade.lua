@@ -4,19 +4,22 @@
 --   hop     each further slash starts next to another enemy near you
 --   circle  each further slash starts on another side of the same enemy
 --
--- The first slash is the game's own. Each time a slash's hit window closes, the mod cuts it and
--- starts the next (the calls of the probe's chain, seen working in game on 24 Dec 2026). The last
--- slash plays out as the game plays it. The game's cooldown, its air rule and its items are not
--- touched, and nothing the mod writes outlives a move.
+-- The first slash is the game's own. Each time a slash's hit window closes, the mod makes room
+-- for the next and starts it. The last slash plays out as the game plays it. The game's cooldown
+-- and its items are not touched, and nothing the mod writes outlives a move.
 --
--- Why the next slash starts a moment after the cut, and not in the same step (RE-P018, read in
--- code): the cut leaves the old slash's montage with its end handler bound, and when that handler
--- fires after the new slash's attack it ends the new slash and leaves its loop pose playing. That
--- is the break seen in game after three. Started a few frames later, the new slash comes after it.
+-- Two ways to make room (the setting "cut"):
+--   end     ends only the melee ability, as the game does when a cooldown runs out; the next slash's
+--           own attack then replaces the old one's montage. The path of the game's next press
+--           (RE-P018, read in code). Not yet seen in game.
+--   cancel  cancels the slash, as the probe's chain did (seen in game on 24 Dec 2026). It breaks
+--           when the next slash's attack comes one frame after the cut: the cut leaves the old
+--           montage's end handler bound, and that handler then ends the new slash and leaves its
+--           loop pose playing (RE-P018). So with cancel the next slash starts "gap" ms later.
 --
--- Seen in game: the cut and restart, the play rate, the turn (for a standing slash), the view turn.
--- Not yet seen in game: the start a moment after the cut, the list of enemies with enemies near,
--- the teleport of hop and circle, and the invulnerability hold (RE-P019, read in code).
+-- Seen in game: cancel and restart, the play rate, the turn (for a standing slash), the view turn,
+-- the write of the per-jump limit. Not yet seen in game: end, the gap, the list of enemies with
+-- enemies near, the teleport of hop and circle, the invulnerability hold (RE-P019, read in code).
 --
 -- Returns function(Game, Core) -> Blade. Game is main.lua's table of finders; Core is ab_core.
 
@@ -245,6 +248,9 @@ return function(Game, Core)
         Move = nil
         GiveBack()
         if not M then return end
+        if M.air ~= nil and Same(M.sword, Game.Blade()) then
+            Call("writing MaxAirAttacksPerFlight back", function() M.sword.MaxAirAttacksPerFlight = M.air end)
+        end
         if M.view ~= 0 then TurnView(-M.view) end
         Blade.last = string.format("move %d, %s: %d of %d slashes, %s", M.id, M.mode, M.n, M.total, tostring(Why))
         Out(nil, Blade.last)
@@ -382,17 +388,23 @@ return function(Game, Core)
         -- The live ability object; the class's default object must never be cancelled (RE-158).
         local Ability = nil
         pcall(function() Ability = Abilities:GetAbilityByClass(Class, true) end)
+        local Way = Game.Settings.cut
         if Valid(Ability) then
             local Name, ClassName = tostring(NameOf(Ability)), tostring(ClassNameOf(Ability))
             if ClassName:find("^GA_Melee") ~= nil and Name:find("^Default__") == nil then
                 Cutting = true
-                Call("K2_CancelAbility", function() Ability:K2_CancelAbility() end)
+                if Way == "end" and not Call("K2_EndAbility", function() Ability:K2_EndAbility() end) then
+                    Way = "cancel" -- the call can't be made: the other way, for this slash
+                end
+                if Way == "cancel" then
+                    Call("K2_CancelAbility", function() Ability:K2_CancelAbility() end)
+                end
                 Cutting = false
             end
         end
         if Move ~= M then return end
         M.cut = true
-        local Gap = Game.Settings.gap
+        local Gap = Way == "cancel" and Game.Settings.gap or 0
         if Gap <= 0 then
             Start()
             return
@@ -427,7 +439,19 @@ return function(Game, Core)
             id = Blade.moves, mode = Game.Settings.mode, n = 1, total = Game.Settings.swings,
             base = nil, view = 0, hit = {}, target = nil, side = nil,
             window = false, pending = false, cut = false, expect = nil,
+            sword = nil, air = nil,
         }
+        -- In the air the game allows one slash a jump. For this move only, it allows the move's
+        -- slashes; the game's number goes back when the move ends.
+        local Sword = Game.Blade()
+        local Limit = nil
+        pcall(function() Limit = tonumber(Sword.MaxAirAttacksPerFlight) end)
+        if Sword and Limit ~= nil and Limit < Move.total then
+            local M = Move
+            if Call("writing MaxAirAttacksPerFlight", function() Sword.MaxAirAttacksPerFlight = M.total end) then
+                M.sword, M.air = Sword, math.floor(Limit)
+            end
+        end
     end
 
     local function OnNotifyBegin(Name)
@@ -574,8 +598,8 @@ return function(Game, Core)
         if Word == "fan" or Word == "hop" or Word == "circle" then Word, Value = "mode", Word end
         if Value == nil then
             Out(Ar, "blade: the status. blade on|off, blade fan|hop|circle, blade swings <1-3>, blade speed <1-4>, "
-                .. "blade angle <0-90>, blade reach <100-3000>, blade radius <100-1000>, blade gap <0-200>, "
-                .. "blade camera free|locked, blade iframes on|off, blade reload, blade test")
+                .. "blade angle <0-90>, blade reach <100-3000>, blade radius <100-1000>, blade cut end|cancel, "
+                .. "blade gap <0-200>, blade camera free|locked, blade iframes on|off, blade reload, blade test")
             return
         end
         if Move then EndMove("a setting changed") end

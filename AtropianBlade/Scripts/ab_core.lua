@@ -32,7 +32,7 @@ local NUMBERS = {
 local NUMBER_ORDER = { "swings", "speed", "angle", "reach", "radius", "gap" }
 local TOP_KEYS = {
     enabled = true, mode = true, swings = true, speed = true, angle = true, reach = true, radius = true,
-    gap = true, camera = true, iframes = true, keys = true, probe = true, melee_key = true,
+    gap = true, cut = true, camera = true, iframes = true, keys = true, probe = true, melee_key = true,
 }
 
 local function G(V) return string.format("%g", V) end
@@ -105,6 +105,12 @@ function Core.Settings(Raw)
         Warn("camera", Raw.camera, "\"free\" or \"locked\"", "\"free\"")
         S.camera = "free"
     end
+    if Raw.cut == nil or Raw.cut == "end" or Raw.cut == "cancel" then
+        S.cut = Raw.cut or "end"
+    else
+        Warn("cut", Raw.cut, "\"end\" or \"cancel\"", "\"end\"")
+        S.cut = "end"
+    end
     S.iframes = Bool("iframes", Raw.iframes, true)
     S.probe = Bool("probe", Raw.probe, false)
     S.melee_key = Text("melee_key", Raw.melee_key, "auto")
@@ -148,6 +154,11 @@ function Core.Set(S, Word, Value)
         S.camera = Value
         return true, "camera " .. Value
     end
+    if Word == "cut" then
+        if Value ~= "end" and Value ~= "cancel" then return false, "cut takes end or cancel" end
+        S.cut = Value
+        return true, "cut " .. Value
+    end
     if Word == "iframes" then
         if Value ~= "on" and Value ~= "off" then return false, "iframes takes on or off" end
         S.iframes = Value == "on"
@@ -171,7 +182,7 @@ function Core.StatusLines(S, Warnings, On)
     L[#L + 1] = "AtropianBlade " .. Core.VERSION .. ": " .. (On and "on" or "off") .. ", mode " .. S.mode
     L[#L + 1] = string.format("one melee press: %d slash(es) at speed x%s", S.swings, G(S.speed))
     L[#L + 1] = string.format("fan angle %s, reach %s, radius %s, gap %s ms", G(S.angle), G(S.reach), G(S.radius), G(S.gap))
-    L[#L + 1] = "camera " .. S.camera .. ", iframes " .. (S.iframes and "on" or "off")
+    L[#L + 1] = "cut " .. S.cut .. ", camera " .. S.camera .. ", iframes " .. (S.iframes and "on" or "off")
     L[#L + 1] = "keys: " .. S.keys.toggle .. " on/off, " .. S.keys.mode .. " next mode"
     L[#L + 1] = "warnings: " .. #Warnings
     for _, Warning in ipairs(Warnings) do L[#L + 1] = Warning end

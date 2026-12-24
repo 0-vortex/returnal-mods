@@ -1,6 +1,6 @@
 # AtropianBlade 0.2.0: the triple slash, three ways
 
-An experiment for Returnal on PC (UE4SS 4.0.0). One melee press makes up to three fast slashes. Nothing else of the game's melee is changed: not its cooldown, not its air rule, not its items.
+An experiment for Returnal on PC (UE4SS 4.0.0). One melee press makes up to three fast slashes. Nothing else of the game's melee is changed: not its cooldown, not its items. In the air the game allows one slash a jump; while a move runs it allows the move's three, and then its own number is back.
 
 It comes in three versions, to compare in the game:
 
@@ -32,7 +32,8 @@ Open UE4SS's console and type `blade` for the status. Each of these changes one 
 | `blade angle 30` | fan: how far the second and third slash turn |
 | `blade reach 1500` | hop and circle: how far away an enemy may be |
 | `blade radius 400` | hop and circle: how far from the enemy you appear |
-| `blade gap 0` | the pause between cutting a slash and starting the next, in milliseconds |
+| `blade cut cancel`, `blade cut end` | how a slash makes room for the next (below) |
+| `blade gap 0` | with `cut cancel`: the pause before the next slash, in milliseconds |
 | `blade camera locked`, `blade camera free` | whether the view turns with each slash |
 | `blade iframes off`, `blade iframes on` | whether you can be hurt during the move |
 
@@ -42,7 +43,10 @@ Open UE4SS's console and type `blade` for the status. Each of these changes one 
 
 - **Seen working in the game** (the test of 24 Dec 2026): cutting a slash and starting the next, the faster play, the turn for a standing slash.
 - **More than three slashes from one press breaks the game.** That is why three is the most.
-- **A likely cause of that break** (read in the game's code, RE-P018): the slash that was just cut can end the next one a moment later and leave its pose playing. So this build starts the next slash a few frames after the cut (`gap`). Whether that removes the break is for the game to show; `blade gap 0` is the old way.
+- **A likely cause of that break** (read in the game's code, RE-P018): a slash that the mod cancels can end the next one a frame later and leave its pose playing. This build has two ways round it, and the game has to show which holds:
+  - `cut end`, the start-up value: the mod ends the slash the way the game does when a cooldown runs out, and the next slash takes over.
+  - `cut cancel`: the way of the test of 24 Dec, with the next slash started a few frames later (`gap`). `blade gap 0` is exactly that test's way.
+  - If a move stops after its first slash, try the other one.
 - **Not yet seen in the game:** hop finding enemies, hop and circle moving you, and being unhurtable for the whole move. If one of them does nothing, the slash still goes where you face.
 - **By the game's code you are unhurtable only while a slash's hit window is open** (RE-P019), and a faster slash shortens that. The move asks the game for the same protection from the first slash's hit window to the last one's.
 - **Hop and circle move you without looking at the ground,** so near a ledge they can drop you.
