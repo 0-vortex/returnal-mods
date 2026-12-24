@@ -590,7 +590,10 @@ More leads, from the community-mods session's catalogue (`community-mods-leads.m
   - the camera's direction, for the free camera mode (`PlayerCameraManager:GetCameraRotation`);
   - a line-of-sight test for the chain, which the game's own target choice doesn't have.
 - **Enemies from Lua** (Str4ng3us, Nexus 111; read in its code): `FindAllOf("EnemyBase")` lists the enemies. It is the fallback for the chain's list if the enemy manager's query can't be called. The same mod deals damage with `HealthComponent:Drain`; that is way 3, and stays out.
-- **Mods that act every so many kills** (Nexus 53 and 59, not read yet): for the packaging session's heal rule, not for this mod.
+- **A kill event** (yakuzadeso, Nexus 53 and 59; read in their code): a hook on `/Script/Returnal.AdrenalineComponent:OnEnemyKilled` fires once for each enemy killed. It is for the packaging session's heal rule. This design has no use for it.
+- **Health calls their authors report working** (the same mods, and Str4ng3us): `HealthComponent:Heal(amount, true, true, 1)`, `GetHealthPercent()`, `GetMaxHealth()`, `SetMaxHealth(x)`. Check 1 has since shown `Heal(amount, false, false, 0)` repairing in game.
+- **For a check's set-up** (Str4ng3us, version 5; read in its code): it drains every enemy to 0.01 health, sets `ChangeGodMode` on enemies, and calls the pawn's `DebugToggleEnemiesCanSee()` so that enemies don't see the player. Candidates for the checks that need an enemy that stands still: a turned swing at an enemy, the chain of three. They are debug calls, so a check uses one only on the user's say.
+- **The dash paks** (Nexus 7, 8 and 97; RE-P013): data only, the dash's block list and its settings. Not used here.
 - **Held buttons and live bindings** (Native Gyro, Nexus 101; read in its code). It is a native mod: it hooks the controller's key input and asks the player's input object for the keys bound to an action, remaps included. Neither is open to UE4SS Lua as it is.
   - For this mod the hold is read with the engine's `IsInputKeyDown`, which check 1 tries with the key named in `settings.lua`.
   - Reading the melee key by itself (`melee_key = "auto"`) needs a reflected call that gives the keys of the game's `Melee` action. RE-P012 names it (round 8).
