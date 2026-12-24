@@ -1,4 +1,7 @@
--- MegaDebug 0.1.1 (23 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug". NOT RUN YET.
+-- MegaDebug 0.2.0 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and four of
+-- its dead buttons as console commands.
+--   0.2.0: md_god, md_demigod, md_killall and md_slow, built on functions that still work (not run yet).
+--          0.1.1 ran in game on 24 Dec: the menu opens, takes input, and a lot of its buttons work.
 --   0.1.1: the key is F2. F9 is CutRooms' "back to base" key; F5, F7, F8 and F6 belong to CutRooms, TheiaFight
 --          and SpeedrunKit's overlay.
 --   0.1.0: megadebug, megadebug_info (never run).
@@ -12,6 +15,14 @@
 --
 --   megadebug        show the menu, or take it away again (console command, or F2)
 --   megadebug_info   print what the mod can see; changes nothing
+--   md_god           god mode on or off: you take no damage
+--   md_demigod       demigod on or off: you take damage but don't die
+--   md_killall       kill every enemy there is now
+--   md_slow [x]      the game's speed: 1, 0.5, 0.25, then 1 again; or the factor given (0.05 to 2)
+-- The menu's own buttons for these call functions that are empty in this build (RE-105, RE-106). God
+-- mode and demigod use the player's health component, which has its own switches (seen working by a
+-- community mod's author); kill all and the speed use the cheat manager's KillAllEnemies and
+-- SetTimeDilation, which kept their code (RE-106). Both cheat commands need a cheat manager.
 --
 -- The menu's controls are the game's own. Many are empty in this build, and some write to the save:
 -- Reset Save, the developer-save buttons, Max/Reset abilities, the ciphers box, Start Challenge.
@@ -125,6 +136,120 @@ local function Toggle(Ar)
     if Valid(Menu) then Hide(Ar) else Show(Ar) end
 end
 
+-- The dead buttons, built again ---------------------------------------------------------------
+
+local KISMET = "/Script/Engine.Default__KismetSystemLibrary"
+
+-- The daily challenge has leaderboards, so these commands are refused while it runs (as SpeedrunKit
+-- refuses srk_spawn there).
+local function InChallenge(Ar)
+    local Ok, Active = pcall(function() return FindFirstOf("SocialChallengeManager"):IsChallengeModeActive() end)
+    if Ok and Active == true then
+        Out(Ar, "refused in the daily challenge")
+        return true
+    end
+    return false
+end
+
+local function Health(Ar)
+    local Player = Controller()
+    local Ok, H = pcall(function() return Player.Pawn.HealthComponent end)
+    if not Player or not Ok or not Valid(H) then
+        Out(Ar, "no player in a cycle yet: start a cycle first")
+        return nil
+    end
+    return H
+end
+
+-- A switch of the player's health component: flip it, then read it back, so a call that does
+-- nothing in this build says so.
+local function HealthSwitch(Ar, Label, Flag, Change)
+    if InChallenge(Ar) then return end
+    local H = Health(Ar)
+    if not H then return end
+    local Before = nil
+    pcall(function() Before = H[Flag] end)
+    local Want = Before ~= true
+    local Ok, Err = pcall(function() H[Change](H, Want) end)
+    local After = nil
+    pcall(function() After = H[Flag] end)
+    if not Ok then
+        Out(Ar, Label .. ": " .. Change .. " failed: " .. tostring(Err))
+    elseif After == Want then
+        Out(Ar, Label .. ": " .. (Want and "on" or "off"))
+    else
+        Out(Ar, Label .. ": " .. Change .. " ran, but " .. Flag .. " reads " .. tostring(After) .. " (it may do nothing in this build)")
+    end
+end
+
+-- A cheat command through the console, the way the menu's own buttons run theirs.
+local function Cheat(Ar, Line)
+    if InChallenge(Ar) then return false end
+    local Player = Controller()
+    local Kismet = Find(KISMET)
+    if not Player or not Kismet then
+        Out(Ar, "no player controller yet: start a cycle first")
+        return false
+    end
+    local Ok, Cheats = pcall(function() return Player.CheatManager end)
+    if not Ok or not Valid(Cheats) then
+        Out(Ar, "no cheat manager: turn on UE4SS's CheatManagerEnablerMod")
+        return false
+    end
+    local Ran, Err = pcall(function() Kismet:ExecuteConsoleCommand(Player, Line, Player) end)
+    if not Ran then Out(Ar, Line .. " failed: " .. tostring(Err)) end
+    return Ran
+end
+
+local SPEEDS = { 1, 0.5, 0.25 }
+local Speed = 1
+
+local function Slow(Ar, Given)
+    local Factor = tonumber(Given)
+    if Given ~= nil and not Factor then
+        Out(Ar, "md_slow takes a factor such as 0.5, or nothing to cycle 1, 0.5, 0.25")
+        return
+    end
+    if not Factor then
+        local Next = 1
+        for i, S in ipairs(SPEEDS) do
+            if S == Speed then Next = SPEEDS[i % #SPEEDS + 1] end
+        end
+        Factor = Next
+    end
+    Factor = math.max(0.05, math.min(2, Factor))
+    if Cheat(Ar, "SetTimeDilation " .. tostring(Factor)) then
+        Speed = Factor
+        Out(Ar, "game speed: " .. tostring(Factor))
+    end
+end
+
+local function Arg(FullCommand, Parameters)
+    local Value = type(Parameters) == "table" and Parameters[1] or nil
+    if Value == nil and type(FullCommand) == "string" then Value = FullCommand:match("^%S+%s+(%S+)") end
+    return Value
+end
+
+RegisterConsoleCommandHandler("md_god", function(FullCommand, Parameters, Ar)
+    HealthSwitch(Ar, "god mode", "bGodMode", "ChangeGodMode")
+    return true
+end)
+
+RegisterConsoleCommandHandler("md_demigod", function(FullCommand, Parameters, Ar)
+    HealthSwitch(Ar, "demigod", "bDemigodMode", "ChangeDemigodMode")
+    return true
+end)
+
+RegisterConsoleCommandHandler("md_killall", function(FullCommand, Parameters, Ar)
+    if Cheat(Ar, "KillAllEnemies") then Out(Ar, "KillAllEnemies sent") end
+    return true
+end)
+
+RegisterConsoleCommandHandler("md_slow", function(FullCommand, Parameters, Ar)
+    Slow(Ar, Arg(FullCommand, Parameters))
+    return true
+end)
+
 RegisterConsoleCommandHandler("megadebug", function(FullCommand, Parameters, Ar)
     Toggle(Ar)
     return true
@@ -142,4 +267,4 @@ RegisterKeyBind(Key.F2, function()
     end)
 end)
 
-print(TAG .. " loaded: megadebug (F2), megadebug_info\n")
+print(TAG .. " 0.2.0 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow\n")

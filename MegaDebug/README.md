@@ -1,6 +1,6 @@
 # MegaDebug
 
-Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. The mod creates the menu with the engine's stock widget functions and adds it to the screen.
+Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. The mod creates the menu with the engine's stock widget functions and adds it to the screen. Four of the menu's dead buttons come back as console commands (0.2.0).
 
 **Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0). F2 showed the menu, it took input, and a lot of its buttons worked; `UE4SS.log` had no error. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
 
@@ -10,6 +10,19 @@ Read from the game's Blueprints; seen in game only as a whole ("a lot of buttons
 - **Works:** teleport to a room picked from a list; reveal the minimap; money, clarity and keys; clear status effects; create a resume point, and the auto-save modes; first-person view; the enemies-cannot-see toggle; the debug settings panel; the loadout, meta-modifier, interactable and weapon-spawner panels; switch biome (only in a fast-boot game).
 - **Empty in this build:** god mode and every demigod or one-shot toggle, kill all enemies, spawn enemy, spawn collectible, slow motion, infinite ammo, the alt-fire toggle, damage numbers, the notification test, map copy and paste, the entitlement boxes, and the menu's own close button.
 - **Writes to your save:** Reset Save (wipes all three saves), the two developer-save buttons, Max and Reset abilities, the ciphers box, Start Challenge and the challenge tier buttons.
+
+## The dead buttons, as commands (0.2.0)
+
+The menu's own buttons for these call functions that are empty in this build. The commands use functions that still work instead. **Not run yet.**
+
+| Command | What it does | Built on |
+|---|---|---|
+| `md_god` | god mode on or off: you take no damage | the player's health component, `ChangeGodMode` (a community mod's author saw it work) |
+| `md_demigod` | demigod on or off: you take damage but don't die | the player's health component, `ChangeDemigodMode` (likewise) |
+| `md_killall` | kills every enemy there is now | the cheat manager's `KillAllEnemies`, which kept its code (RE-106) |
+| `md_slow [x]` | the game's speed: 1, 0.5, 0.25, then 1 again; or the factor you give, 0.05 to 2 | the cheat manager's `SetTimeDilation` (RE-106) |
+
+They are refused while a daily challenge runs, since it has leaderboards. Each says in the console and in `UE4SS.log` whether it took. The two god modes read the switch back, so a call that does nothing says so. Spawning enemies and items, and infinite ammo, are not here yet: spawning needs a list of the game's classes, and no working path for infinite ammo is known.
 
 ## What you need
 
@@ -28,6 +41,7 @@ To uninstall, delete the folder.
 2. Start a cycle: the menu needs a player in a biome.
 3. Press **F2**, or open the console and type `megadebug`. The same key or command takes the menu away again; the menu's own close button does nothing in this build.
 4. `megadebug_info` prints the player controller, whether the menu's class is loaded, and whether a cheat manager exists. It changes nothing.
+5. `md_god`, `md_demigod`, `md_killall` and `md_slow` work with the menu open or closed.
 
 While the menu is up, it stops your movement every frame; the game is not paused.
 
