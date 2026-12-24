@@ -598,6 +598,20 @@ More leads, from the community-mods session's catalogue (`community-mods-leads.m
 - **The dash paks** (Nexus 7, 8 and 97; RE-P013): data only, the dash's block list and its settings. Not used here.
 - **Timers and threads** (the community-mods session's reading of UE4SS 4.0.0's source, 24 Dec; not tested): a function given to `ExecuteWithDelay` or `LoopAsync` runs on UE4SS's own thread, without the lock that hooks and key binds take. Str4ng3us's mod avoids them and works from a hook on the player's `ReceiveTick`. The move (0.2.0) uses UE4SS 4.0.0's game-thread timers where the build has them, and the older call only to hand over to the game thread.
 - **The melee ability's level from Lua** (Str4ng3us, version 5): `SetAbilityLevel(asc, class, level, true)`. RE-162 found level 2 changes nothing on this blade. Not used.
+
+**The community-mods session's hand-over of 24 Dec** (at the user's request; read in code or data, not tried in game unless it says so). What each means for the move of 0.2.0:
+
+| Item | Source | For the move |
+|---|---|---|
+| The dash's numbers can be written in memory and apply from the next dash (two settings assets) | RE-P010, RE-P013; Nexus 97 | not part of the move; parked |
+| What the dash blocks: jump by a tag on `GA_Dash`, fire by an effect in the dash's settings. `GA_Melee` has the same kind of block, the tag `Player.Abilities.MeleeOff` | RE-P011, RE-P013, RE-161 | parked |
+| The no-cooldown pak's sword values: `CoolDown` 0, `bInterruptByComboButton` true, `PreviousAttackBlendOutTime` 0, `ComboInputQueueTime` 0.05, hit-stop 0 on six attacks | RE-161; JobesJoestar | check 1 showed that a write to the blade applies from the next swing (cooldown, interrupt). The blend-out time is a candidate if chained slashes blend badly. The attacks are shared assets and are not written |
+| A real press from Lua: `ServerSetInputPressed(Handle)`, the start by class, `ServerSetInputReleased(Handle)` | RE-P030 | not needed: a start by class reaches the same start as a press for melee (seen in game in check 1). The pair matters for a held dash or a short jump |
+| Knowing melee is held: `IsInputKeyDown`, or the melee ability spec's `InputPressed` | RE-P012; Native Gyro (neolud) | the move has no hold. `IsInputKeyDown` was seen working in check 1 |
+| A ray from the camera to what you look at: `KismetSystemLibrary:LineTraceSingle` from the camera manager's location along its rotation | ChaddingtonDuck (its author reports it working under UE4SS) | a candidate for aiming a slash at what you look at; not in 0.2.0 |
+| A kill event: `AdrenalineComponent:OnEnemyKilled`, once for each enemy killed by the player's own hit | RE-P028; yakuzadeso | not needed by the move; for the runners' heal rule |
+
+Their ideas are credited here and none of their code is copied.
 - **Held buttons and live bindings** (Native Gyro, Nexus 101; read in its code). It is a native mod: it hooks the controller's key input and asks the player's input object for the keys bound to an action, remaps included. Neither is open to UE4SS Lua as it is.
   - For this mod the hold is read with the engine's `IsInputKeyDown`, which check 1 tries with the key named in `settings.lua`.
   - Reading the melee key by itself (`melee_key = "auto"`) needs a reflected call that gives the keys of the game's `Melee` action. RE-P012 names it (round 8).
