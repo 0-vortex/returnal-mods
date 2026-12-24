@@ -1,10 +1,14 @@
--- MegaDebug 0.4.1 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
+-- MegaDebug 0.4.2 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
 -- buttons as console commands, spawning included.
+--   0.4.2: xN is applied as soon as the spawn returns again: the enemy has its AI controller and its
+--          settings by then, and nothing in the game puts its health back (RE-P022), so 0.4.1's wait for
+--          the controller, from a wrong reading of RE-129, is gone. UE4SS's log gets each scaled enemy's
+--          full name and its raw maximum, maximum and current health before and after, and 3 s later. A
+--          relay logs its countdown when placed and the real and game time until its enemy (RE-P023).
 --   0.4.1: after 0.4.0's first test: relays load their class by its object path (0.4.0 gave LoadAsset the
---          package path, so only relays already in memory worked); xN waits for the enemy's AI controller,
---          since the game gives an enemy its settings again then (RE-129), and goes up to x100; md_spawn
---          catches its enemies as they are made instead of searching all objects (the stutter); the
---          console says the player's room, the lockdown switch and the fields that could not be set.
+--          package path, so only relays already in memory worked); xN goes up to x100; md_spawn catches
+--          its enemies as they are made instead of searching all objects; the console says the player's
+--          room, the lockdown switch and the fields that could not be set.
 --   0.4.0: md_relay places the game's own enemy materializer, red or purple, which counts down and then
 --          brings the enemy (RE-P001 to RE-P003); xN multiplies a spawned enemy's health and damage through
 --          the game's own scaling (RE-P005, RE-P008). Not run yet.
@@ -492,9 +496,9 @@ end
 
 -- Strength. The main game has no enemy level (RE-P004); a spawned enemy's health and damage are scaled
 -- by the call the game uses for co-op, EnemyManager:DoApplyMultiplayerScalingToActor, which multiplies
--- the damage it deals and rescales its health in one go (RE-P008). An enemy made without an AI
--- controller is given its settings again when one takes it over (RE-129, PossessedBy), which puts its
--- health back, so the multiplier waits for the controller; 0.4.0 applied it at once, and the game undid it.
+-- the damage it deals and its raw maximum and current health in one go (RE-P008, RE-P022). The enemy has
+-- its AI controller and its settings when the spawn call returns, for the cheat's SpawnActor and for a
+-- materializer alike, and no path the game has puts a regular enemy's maximum back afterwards (RE-P022).
 local XN_MAX = 100
 local ManagerCache = nil
 
@@ -536,30 +540,43 @@ local function EnemyManager()
     return ManagerCache
 end
 
-local function MaxHealthOf(Enemy)
-    local Health = nil
-    pcall(function() Health = tonumber(Enemy.HealthComponent:GetMaxHealth()) end)
-    return Health
+-- An enemy's raw maximum, maximum and current health (RE-P022: GetMaxHealth is the adjusted maximum).
+local function HealthOf(Enemy)
+    local Raw, Max, Now = nil, nil, nil
+    pcall(function() Raw = tonumber(Enemy.HealthComponent:GetRawMaxHealth()) end)
+    pcall(function() Max = tonumber(Enemy.HealthComponent:GetMaxHealth()) end)
+    pcall(function() Now = tonumber(Enemy.HealthComponent:GetHealth()) end)
+    return Raw, Max, Now
 end
 
-local function HasController(Enemy)
-    local Owner = nil
-    pcall(function() Owner = Enemy.Controller end)
-    return Valid(Owner)
+local function Num(Value)
+    if type(Value) ~= "number" then return "?" end
+    if Value == math.floor(Value) then return string.format("%d", Value) end
+    return string.format("%.2f", Value)
 end
 
-local function Num(Value) return Value and string.format("%.0f", Value) or "?" end
+local function HealthText(Raw, Max, Now)
+    return string.format("raw max %s, max %s, health %s", Num(Raw), Num(Max), Num(Now))
+end
 
--- xN on one enemy once its AI controller has it (or after 10 s without one), told in UE4SS's log: the
--- maximum health before and after, and 3 s later, applied again (health only) if the game put it back.
+local function FullName(Object)
+    local Ok, Name = pcall(function() return Object:GetFullName() end)
+    return Ok and tostring(Name) or "?"
+end
+
+-- xN on one enemy, at once. Only an enemy whose raw maximum is still the health component's own default
+-- of 1 (its settings not applied yet, which RE-P022 says never happens after the spawn call) is waited
+-- for, up to 2 s. UE4SS's log gets the enemy's full name and its health before and after, and again 3 s
+-- later, applied again (health only) if anything lowered its maximum.
 local function Strengthen(Enemy, Mult, Label, Waited)
     Waited = Waited or 0
     if not Valid(Enemy) then
         Out(nil, Label .. ": gone before x" .. tostring(Mult) .. " was applied")
         return
     end
-    if not HasController(Enemy) and Waited < 10000 then
-        Later(200, function() Strengthen(Enemy, Mult, Label, Waited + 200) end)
+    local Raw = HealthOf(Enemy)
+    if (Raw == nil or Raw <= 1) and Waited < 2000 then
+        Later(100, function() Strengthen(Enemy, Mult, Label, Waited + 100) end)
         return
     end
     local Manager = EnemyManager()
@@ -567,25 +584,29 @@ local function Strengthen(Enemy, Mult, Label, Waited)
         Out(nil, Label .. ": x" .. tostring(Mult) .. " failed: the enemy manager was not found")
         return
     end
-    local Before = MaxHealthOf(Enemy)
+    local Name = FullName(Enemy)
+    local R1, M1, H1 = HealthOf(Enemy)
     local Ok, Err = pcall(function() Manager:DoApplyMultiplayerScalingToActor(Enemy, Mult, Mult) end)
     if not Ok then
         Out(nil, Label .. ": x" .. tostring(Mult) .. " failed: " .. tostring(Err))
         return
     end
-    local After = MaxHealthOf(Enemy)
-    Out(nil, string.format("%s: health and damage x%s after %.1f s, max health %s -> %s%s", Label, tostring(Mult),
-        Waited / 1000, Num(Before), Num(After), Waited >= 10000 and " (it still had no AI controller)" or ""))
+    local R2, M2, H2 = HealthOf(Enemy)
+    Out(nil, string.format("%s x%s (%s): before %s; after %s%s", Label, tostring(Mult), Name, HealthText(R1, M1, H1),
+        HealthText(R2, M2, H2), Waited > 0 and string.format(" (waited %.1f s for its settings)", Waited / 1000) or ""))
     Later(3000, function()
-        if not Valid(Enemy) then return end
-        local Now = MaxHealthOf(Enemy)
+        if not Valid(Enemy) then
+            Out(nil, Label .. ", 3 s later: gone")
+            return
+        end
+        local R3, M3, H3 = HealthOf(Enemy)
         local Again = EnemyManager()
-        if Now and After and Now > 0 and Now < After * 0.99 and Again then
-            local Redone = pcall(function() Again:DoApplyMultiplayerScalingToActor(Enemy, After / Now, 1) end)
-            Out(nil, string.format("%s, 3 s later: the game put max health back to %s; %s", Label, Num(Now),
-                Redone and ("applied again: " .. Num(MaxHealthOf(Enemy))) or "applying it again failed"))
+        if M3 and M2 and M3 > 0 and M3 < M2 * 0.99 and Again then
+            local Redone = pcall(function() Again:DoApplyMultiplayerScalingToActor(Enemy, M2 / M3, 1) end)
+            Out(nil, string.format("%s, 3 s later: lowered to %s; %s", Label, HealthText(R3, M3, H3),
+                Redone and ("applied again: " .. HealthText(HealthOf(Enemy))) or "applying it again failed"))
         else
-            Out(nil, string.format("%s, 3 s later: max health %s", Label, Num(Now)))
+            Out(nil, string.format("%s, 3 s later: %s", Label, HealthText(R3, M3, H3)))
         end
     end)
 end
@@ -704,7 +725,7 @@ local function Spawn(Ar, Rest)
     Out(Ar, string.format("spawned %d %s (%s) in front of you%s", #Caught, E.name, E.class,
         #Caught < Asked and string.format(" (%d asked for)", Asked) or ""))
     if Mult then
-        Out(Ar, string.format("x%s is applied once its AI has it; UE4SS's log says the health", tostring(Mult)))
+        Out(Ar, string.format("x%s applied; UE4SS's log has each one's health before, after and 3 s later", tostring(Mult)))
         for _, Enemy in ipairs(Caught) do Strengthen(Enemy, Mult, E.name) end
     end
 end
@@ -744,6 +765,15 @@ local NO_LOCK_BIOMES = { [3] = "Derelict Citadel", [5] = "Abyssal Scar" } -- Ena
 local Pending = {} -- [materializer address] = { mult, name, placed }, until its enemy appears
 local RelayHookDone, LockHookDone = false, false
 local LastRelay = nil -- os.time() of the last relay placed; lockdowns are logged for 5 minutes after it
+
+-- Game time (stops in a pause and slows with time dilation) and real time, in seconds (RE-P023: the
+-- countdown is an engine timer in game time).
+local function Times()
+    local Game, Real = nil, nil
+    pcall(function() Game = tonumber(Find(GAMEPLAY_STATICS):GetTimeSeconds(Controller())) end)
+    pcall(function() Real = tonumber(Find(GAMEPLAY_STATICS):GetRealTimeSeconds(Controller())) end)
+    return Game, Real
+end
 
 -- A Blueprint class by its package path, loaded when it isn't in memory yet. LoadAsset looks the asset
 -- up by its object path, /Game/A/BP_X.BP_X; 0.4.0 gave it the package path, which it never finds.
@@ -807,7 +837,12 @@ local function RegisterRelayHook(Ar)
             if not Want then return end
             Pending[Placed:GetAddress()] = nil
             local Enemy = Materialized:get()
-            Out(nil, string.format("%s materialized, %d s after its relay was placed", Want.name, os.time() - Want.placed))
+            local Game, Real = Times()
+            Out(nil, string.format("%s materialized: %s s of game time and %s s of real time after its relay was placed"
+                .. " (countdown then: %s s)", Want.name,
+                (Game and Want.game) and string.format("%.1f", Game - Want.game) or "?",
+                (Real and Want.real) and string.format("%.1f", Real - Want.real) or tostring(os.time() - Want.placed),
+                Want.left and string.format("%.1f", Want.left) or "?"))
             if Want.mult then Strengthen(Enemy, Want.mult, Want.name) end
         end)
         if not Okay then Out(nil, "after a relay: " .. tostring(Problem)) end
@@ -909,9 +944,12 @@ local function Relay(Ar, Rest)
         return
     end
     LastRelay = os.time()
-    pcall(function() Pending[Actor:GetAddress()] = { mult = Mult, name = E.name, placed = LastRelay } end)
     local Left = nil
     pcall(function() Left = tonumber(Actor.TimeLeftUntilMaterialize) end)
+    local Game, Real = Times()
+    pcall(function()
+        Pending[Actor:GetAddress()] = { mult = Mult, name = E.name, placed = LastRelay, game = Game, real = Real, left = Left }
+    end)
     Out(Ar, string.format("%s relay placed 6 m ahead (%s): %s comes in %s%s", Elite and "purple" or "red",
         Package:match("([^/]+)$"), E.name,
         Seconds and (tostring(Seconds) .. " s") or ((E.relaytime or (Elite and "3" or "15 to 30")) .. " s (the game's own)"),
@@ -988,4 +1026,4 @@ RegisterKeyBind(Key.F2, function()
     end)
 end)
 
-print(TAG .. " 0.4.1 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")
+print(TAG .. " 0.4.2 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")
