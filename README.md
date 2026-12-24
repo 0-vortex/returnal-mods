@@ -46,3 +46,27 @@ UE4SS's bundled ConsoleEnablerMod adds Unreal's console; it is on by default in 
 - Mac (CrossOver): `~/Library/Application Support/Steam/steamapps/compatdata/1649240/pfx/drive_c/users/steamuser/AppData/Local/Returnal/Steam/Saved/SaveGames`
 
 To share a save without your account details: [Anonymize and share](https://0-vortex.github.io/returnal-save-editor/#share).
+
+## Checking the Lua scripts
+
+The mods' Lua runs outside the game in one Docker container, Lua 5.4.7 (the version UE4SS 4.0.0 runs) with luacheck 1.2.0, so every machine checks the scripts the same way before a game launch. You need Docker with Compose (Docker Desktop on a Mac or Windows). From the repo's root:
+
+```bash
+docker compose run --rm syntax
+```
+
+```bash
+docker compose run --rm luacheck
+```
+
+```bash
+docker compose run --rm srk-tests
+```
+
+- `syntax` parses every `.lua` of every mod as UE4SS would load it: a file that doesn't parse stops its whole mod in game.
+- `luacheck` checks them with [`.luacheckrc`](.luacheckrc): undefined globals (it knows UE4SS's), unused values, shadowed names. Give it paths to check fewer: `docker compose run --rm luacheck SpeedrunKit`.
+- `srk-tests` runs SpeedrunKit's tests (`srk_selftest` runs the same ones in game).
+- `docker compose run --rm lua -e 'print(_VERSION)'` runs any Lua 5.4 command in the repo.
+
+The first run builds the image from [`tools/lua/Dockerfile`](tools/lua/Dockerfile): Alpine's Lua 5.4 and luacheck from LuaRocks. The containers mount the repo read-only and have no network.
+
