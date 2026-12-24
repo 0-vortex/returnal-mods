@@ -633,6 +633,359 @@ return function(Game, Core)
         Out(Ar, "reset: " .. Written .. " value(s) written back; speed, chain and repair are off")
     end)
 
+    -- The other commands (PLAN-1.md, Task 6) ------------------------------------------------------
+
+    local HOLD_AT = 0.99 -- the top of the low band, where the design's auto-repair holds integrity
+
+    local function Integrity()
+        local Health, Value = Game.Health(), nil
+        if not Health then return nil end
+        pcall(function() Value = tonumber(Health:GetHealth()) end)
+        return Value
+    end
+
+    Command("repair", "on|off", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local On = OnOffArg(Ar, Words, "repair on|off")
+        if On == nil then return end
+        Probe.state.repair = On
+        Out(Ar, On and "repair is on: each hit that leaves integrity under 0.99 is repaired inside the game's damage event"
+            or "repair is off")
+    end)
+
+    -- Inside the game's damage event, which comes after the integrity is taken and before the test
+    -- for death (RE-154). Only for the player, only while repair is on, never where it isn't allowed.
+    Probe.On("damage", function(Actor, NewHealth)
+        if not Probe.state.repair then return end
+        local Allowed, Reason = Game.Allowed()
+        if not Allowed then
+            RestoreAll(nil, Reason)
+            return
+        end
+        local Health = Game.Health()
+        if not Health then return end
+        -- The hook has already matched the player's own health component. The event's actor is
+        -- checked too when it can be read; a different one is logged and left alone.
+        if Valid(Actor) and not Same(Actor, Game.Player()) then
+            Out(nil, "repair: the event's actor is " .. tostring(ClassNameOf(Actor)) .. ", not the player; nothing repaired")
+            return
+        end
+        local Before = Integrity()
+        local Now, Heals = Before, 0
+        while Heals < 3 and Core.Repair(Now, HOLD_AT) > 0 do
+            local Amount = Core.Repair(Now, HOLD_AT)
+            local Ok = Try(nil, string.format("call Heal(%s, false, false, 0)", Show(Amount)), function()
+                Health:Heal(Amount, false, false, 0)
+            end)
+            Heals = Heals + 1
+            if not Ok then break end
+            Now = Integrity()
+        end
+        Out(nil, string.format("repair: integrity %s -> %s after %d heal(s); the event said %s",
+            Show(Before), Show(Now), Heals, Show(NewHealth)))
+    end)
+
+    Command("low", "", function(Ar)
+        if not Ready(Ar) then return end
+        local Health, Now = Game.Health(), Integrity()
+        if not Health or Now == nil then
+            Out(Ar, "low: integrity can't be read")
+            return
+        end
+        if Now <= HOLD_AT then
+            Out(Ar, "low: integrity is already " .. Show(Now))
+            return
+        end
+        local Change = HOLD_AT - Now
+        Try(Ar, string.format("call ModifyHealth(%s)", Show(Change)), function() Health:ModifyHealth(Change) end)
+        Out(Ar, "low: integrity " .. Show(Now) .. " -> " .. Show(Integrity()))
+    end)
+
+    -- The blade's attack sets, by name: every struct property of its class chain that starts with
+    -- AttackSet (RE-152 names three of the seven).
+    local function AttackSetNames(Blade)
+        local Names, Seen = {}, {}
+        pcall(function()
+            local Class, Depth = Blade:GetClass(), 0
+            while Valid(Class) and Depth < 12 do
+                Class:ForEachProperty(function(Property)
+                    local Name, Type = NameOf(Property), nil
+                    pcall(function() Type = Property:GetClass():GetFName():ToString() end)
+                    if Name and Name:find("^AttackSet") and Type == "StructProperty" and not Seen[Name] then
+                        Seen[Name] = true
+                        Names[#Names + 1] = Name
+                    end
+                end)
+                Class = Class:GetSuperStruct()
+                Depth = Depth + 1
+            end
+        end)
+        return Names
+    end
+
+    -- The targeting angles the turn command narrowed: [blade address] = { [set name] = the game's angle }.
+    local KeptAngles = {}
+
+    -- Writes the kept angles back to the player's current blade; forgets those of blades that are gone.
+    local function RestoreAngles(Ar)
+        local Blade = Game.Blade()
+        local Now = Blade and AddressOf(Blade) or nil
+        local Written = 0
+        for Address, Angles in pairs(KeptAngles) do
+            if Now ~= nil and Address == Now then
+                for SetName, Angle in pairs(Angles) do
+                    local Ok = Try(Ar, string.format("write %s.TargetingMaxAngleHorizontal back to %s", SetName, Show(Angle)), function()
+                        Blade[SetName].TargetingMaxAngleHorizontal = Angle
+                    end)
+                    if Ok then Written = Written + 1 end
+                end
+            end
+            KeptAngles[Address] = nil
+        end
+        return Written
+    end
+    Restorers[#Restorers + 1] = RestoreAngles
+
+    Probe.On("ended", function()
+        if next(KeptAngles) ~= nil then RestoreAngles(nil) end
+    end)
+
+    -- Turns the character, points the game's movement direction the same way when a movement key is
+    -- held, narrows the blade's targeting angle, and starts one swing (RE-152). The angles go back
+    -- when that swing ends, after 3 seconds at the latest, or at a reset.
+    Command("turn", "<degrees, -180 to 180; minus is left> [targeting angle, 1 to 180; 10 if left out]", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local Degrees = NumberArg(Ar, Words, -180, 180, "turn <degrees, -180 to 180; minus is left> [targeting angle, 1 to 180]")
+        if Degrees == nil then return end
+        local Angle = tonumber(Words[2]) or 10
+        if Angle ~= Angle or Angle < 1 or Angle > 180 then Angle = 10 end
+        local Player, Blade = Game.Player(), Game.Blade()
+
+        local Rotation = nil
+        Try(Ar, "call K2_GetActorRotation on the character", function()
+            local R = Player:K2_GetActorRotation()
+            Rotation = { Pitch = tonumber(R.Pitch), Yaw = tonumber(R.Yaw), Roll = tonumber(R.Roll) }
+        end)
+        if not Rotation or not Rotation.Yaw then
+            Out(Ar, "turn: the character's rotation can't be read; nothing is done")
+            return
+        end
+        local NewYaw = Core.Direction(Rotation.Yaw, Degrees)
+
+        Try(Ar, string.format("call K2_SetActorRotation(yaw %s, was %s)", Show(NewYaw), Show(Rotation.Yaw)), function()
+            Player:K2_SetActorRotation({ Pitch = Rotation.Pitch or 0, Yaw = NewYaw, Roll = Rotation.Roll or 0 }, false)
+        end)
+
+        Try(Ar, "read and, when it isn't zero, turn the player's MovementInputWorldSpace", function()
+            local Move = Player.MovementInputWorldSpace
+            local X, Y = tonumber(Move.X), tonumber(Move.Y)
+            if X ~= 0 or Y ~= 0 then
+                local Length = math.sqrt(X * X + Y * Y)
+                Move.X = math.cos(math.rad(NewYaw)) * Length
+                Move.Y = math.sin(math.rad(NewYaw)) * Length
+                Out(Ar, string.format("turn: the movement direction was (%s, %s) and is now (%s, %s)",
+                    Show(X), Show(Y), Show(tonumber(Move.X)), Show(tonumber(Move.Y))))
+            else
+                Out(Ar, "turn: no movement key is held; the swing goes by the character's facing")
+            end
+        end)
+
+        local Address = AddressOf(Blade)
+        local Sets = AttackSetNames(Blade)
+        if Address == nil or #Sets == 0 then
+            Out(Ar, "turn: no attack set found on the blade; the targeting angle is not narrowed")
+        else
+            KeptAngles[Address] = KeptAngles[Address] or {}
+            for _, SetName in ipairs(Sets) do
+                Try(Ar, string.format("write %s.TargetingMaxAngleHorizontal = %s", SetName, Show(Angle)), function()
+                    local Set = Blade[SetName]
+                    local Before = tonumber(Set.TargetingMaxAngleHorizontal)
+                    if KeptAngles[Address][SetName] == nil then KeptAngles[Address][SetName] = Before end
+                    Set.TargetingMaxAngleHorizontal = Angle + 0.0
+                    Out(Ar, string.format("turn: %s angle %s -> %s", SetName, Show(Before),
+                        Show(tonumber(Blade[SetName].TargetingMaxAngleHorizontal))))
+                end)
+            end
+            -- At the latest 3 seconds from now, should the end of the swing not be seen.
+            ExecuteWithDelay(3000, function()
+                ExecuteInGameThread(function()
+                    if next(KeptAngles) ~= nil then pcall(RestoreAngles, nil) end
+                end)
+            end)
+        end
+
+        Out(Ar, string.format("turn: the character faces %s (was %s); swing: TryActivateAbilityByClass returned %s",
+            Show(NewYaw), Show(Rotation.Yaw), Show(StartSwing(Ar))))
+    end)
+
+    Command("view", "<degrees, -180 to 180; minus is left>", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local Degrees = NumberArg(Ar, Words, -180, 180, "view <degrees, -180 to 180; minus is left>")
+        if Degrees == nil then return end
+        local Controller = Game.Controller()
+        local Before = nil
+        Try(Ar, "call GetControlRotation", function()
+            local R = Controller:GetControlRotation()
+            Before = { Pitch = tonumber(R.Pitch), Yaw = tonumber(R.Yaw), Roll = tonumber(R.Roll) }
+        end)
+        if not Before or not Before.Yaw then
+            Out(Ar, "view: the control rotation can't be read; nothing is done")
+            return
+        end
+        local NewYaw = Core.Direction(Before.Yaw, Degrees)
+        Try(Ar, string.format("call SetControlRotation(yaw %s, was %s)", Show(NewYaw), Show(Before.Yaw)), function()
+            Controller:SetControlRotation({ Pitch = Before.Pitch or 0, Yaw = NewYaw, Roll = Before.Roll or 0 })
+        end)
+        local After = nil
+        pcall(function() After = tonumber(Controller:GetControlRotation().Yaw) end)
+        Out(Ar, string.format("view: the control rotation's yaw was %s and is now %s. Did the camera follow?",
+            Show(Before.Yaw), Show(After)))
+    end)
+
+    -- Gives one item directly, with the call that writes no flag and no statistic (RE-157).
+    Command("give", "<words of an item's name>", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local Wanted = table.concat(Words, " ")
+        local Matches, All = {}, {}
+        for Name in pairs(Core.ITEMS) do
+            All[#All + 1] = Name
+            if Wanted ~= "" and Name:lower():find(Wanted, 1, true) then Matches[#Matches + 1] = Name end
+        end
+        table.sort(All)
+        table.sort(Matches)
+        if #Matches ~= 1 then
+            Out(Ar, "give: name one item. " .. (#Matches > 1 and ("These fit: " .. table.concat(Matches, ", "))
+                or ("The items: " .. table.concat(All, ", "))))
+            return
+        end
+        local Item, Code = Matches[1], Core.ITEMS[Matches[1]]
+        local Player = Game.Player()
+        local Inventory, Owner = Game.Part(Player, "Inventory"), Game.Part(Player, "MetaModifierOwnerComponent")
+        if not Inventory or not Owner then
+            Out(Ar, "give: the player's Inventory or MetaModifierOwnerComponent is not found")
+            return
+        end
+        local Name = nil
+        Try(Ar, "build FName(" .. Code .. ", EFindName.FNAME_Add) from a Lua string", function()
+            Name = FName(Code, EFindName.FNAME_Add)
+        end)
+        if Name == nil then return end
+        local function Held()
+            local Ok, Has = Try(Ar, "call Inventory:HasArtefact(" .. Code .. ")", function()
+                return Inventory:HasArtefact(Name)
+            end)
+            if Ok then return Has end
+            return nil
+        end
+        local Before = Held()
+        if Before == true then
+            Out(Ar, "give: you hold " .. Item .. " already; the game refuses a second copy (RE-155), so nothing is given")
+            return
+        end
+        Try(Ar, "call MetaModifierOwnerComponent:SpawnMetaModifier(" .. Code .. ")", function()
+            Owner:SpawnMetaModifier(Name)
+        end)
+        Out(Ar, string.format("give: %s (%s): held before %s, held now %s", Item, Code, Show(Before), Show(Held())))
+    end)
+
+    -- The query the blade itself makes of the enemy manager (RE-158).
+    Command("enemies", "[range, 100 to 20000; 2000 if left out]", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local Range = tonumber(Words[1]) or 2000
+        if Range ~= Range or Range < 100 or Range > 20000 then Range = 2000 end
+        local Player, Manager, Here = Game.Player(), nil, nil
+        Try(Ar, "call FindFirstOf(EnemyManager)", function() Manager = FindFirstOf("EnemyManager") end)
+        Try(Ar, "call K2_GetActorLocation on the character", function()
+            local L = Player:K2_GetActorLocation()
+            Here = { X = tonumber(L.X), Y = tonumber(L.Y), Z = tonumber(L.Z) }
+        end)
+        if not Valid(Manager) or not Here or not Here.X then
+            Out(Ar, "enemies: " .. (Valid(Manager) and "the player's location can't be read" or "no EnemyManager found"))
+            return
+        end
+        local List = nil
+        local Ok = Try(Ar, string.format("call GetNearbyEnemies(here, %s, nil, false)", Show(Range)), function()
+            List = Manager:GetNearbyEnemies({ X = Here.X, Y = Here.Y, Z = Here.Z }, Range + 0.0, nil, false)
+        end)
+        if not Ok then
+            Ok = Try(Ar, string.format("call GetNearbyEnemies(here, %s, an invalid object, false)", Show(Range)), function()
+                List = Manager:GetNearbyEnemies({ X = Here.X, Y = Here.Y, Z = Here.Z }, Range + 0.0, CreateInvalidObject(), false)
+            end)
+        end
+        if not Ok or List == nil then return end
+        local Count, Lines = 0, 0
+        Try(Ar, "walk the returned list of enemies", function()
+            List:ForEach(function(Index, Element)
+                Count = Count + 1
+                if Lines >= 30 then return end
+                local Enemy = Element:get()
+                local Distance = nil
+                pcall(function()
+                    local L = Enemy:K2_GetActorLocation()
+                    local DX, DY, DZ = tonumber(L.X) - Here.X, tonumber(L.Y) - Here.Y, tonumber(L.Z) - Here.Z
+                    Distance = math.sqrt(DX * DX + DY * DY + DZ * DZ)
+                end)
+                Out(Ar, string.format("enemy %d: %s, %s units away, EnemyType %s", Count, tostring(ClassNameOf(Enemy)),
+                    Distance and string.format("%.0f", Distance) or "-", Show(Read(Enemy, "EnemyType"))))
+                Lines = Lines + 1
+            end)
+        end)
+        Out(Ar, string.format("enemies: %d within %s units", Count, Show(Range)))
+    end)
+
+    -- Whether the mod can tell that melee is held: the engine's IsInputKeyDown on the key named in
+    -- settings.lua, read every 100 ms for 3 seconds and logged when it changes.
+    Command("key", "", function(Ar)
+        if not Ready(Ar) then return end
+        local KeyName = Game.Settings and Game.Settings.melee_key or "auto"
+        if KeyName == "auto" then
+            Out(Ar, "key: set melee_key in settings.lua to your melee key's UE4SS name (for example \"N\"), type blade reload, then try again")
+            return
+        end
+        local Controller = Game.Controller()
+        local Name, First = nil, nil
+        Try(Ar, "build FName(" .. KeyName .. ") from a Lua string", function() Name = FName(KeyName, EFindName.FNAME_Add) end)
+        if Name == nil then return end
+        local Ok = Try(Ar, "call IsInputKeyDown({ KeyName = " .. KeyName .. " })", function()
+            First = Controller:IsInputKeyDown({ KeyName = Name })
+        end)
+        if not Ok then return end
+        Out(Ar, "key: " .. KeyName .. " is " .. (First and "down" or "up") .. ". Press and hold melee now; changes are logged for 3 seconds.")
+        local Last, Ticks = First, 0
+        local function Tick()
+            Ticks = Ticks + 1
+            local Down = nil
+            pcall(function() Down = Controller:IsInputKeyDown({ KeyName = Name }) end)
+            if Down ~= nil and Down ~= Last then
+                Last = Down
+                Out(nil, string.format("key: %s is %s t=%.3f", KeyName, Down and "down" or "up", Game.Time()))
+            end
+            if Ticks < 30 then
+                ExecuteWithDelay(100, function() ExecuteInGameThread(Tick) end)
+            else
+                Out(nil, "key: done")
+            end
+        end
+        ExecuteWithDelay(100, function() ExecuteInGameThread(Tick) end)
+    end)
+
+    -- An FText argument, and the game's own notice. Community mods on UE4SS 2.5.2 report crashes on
+    -- FText parameters, so the README runs this last.
+    Command("notice", "", function(Ar)
+        if not Ready(Ar) then return end
+        local Hud, Controller = nil, Game.Controller()
+        pcall(function() Hud = StaticFindObject("/Script/Returnal.Default__TouristHUD") end)
+        if not Valid(Hud) then
+            Out(Ar, "notice: TouristHUD's default object is not found")
+            return
+        end
+        Out(nil, "about to pass an FText")
+        Try(Ar, "call HUDShowOverlayNotification(Controller, FText, 2)", function()
+            Hud:HUDShowOverlayNotification(Controller, FText("AtropianBlade probe"), 2.0)
+        end)
+        Out(Ar, "notice: called. Did \"AtropianBlade probe\" show on screen?")
+    end)
+
     -- Words[1] is the sub-command; none is the status.
     function Probe.Command(Ar, Words)
         local Word = Words[1]
