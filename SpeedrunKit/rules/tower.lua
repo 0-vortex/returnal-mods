@@ -1,4 +1,4 @@
--- SpeedrunKit rules set "tower": the Tower of Sisyphus, offline only (SpeedrunKit 0.6.0), with the
+-- SpeedrunKit rules set "tower": the Tower of Sisyphus, offline only (SpeedrunKit 0.6.1), with the
 -- runners' picks (24 Dec 2026).
 --
 -- To use it: srk_use tower in the console, or rules = "tower" in settings.lua. To make your own, copy this
@@ -10,6 +10,7 @@
 --     Tower too. The gun the door hands out comes with its alt-fire only (its weapon's altfire below);
 --     the tier picks show on weapons that drop;
 --   - every weapon in the Tower rolls with the picks below;
+--   - the Disgorgers are only Absolution and Dire-Beam (disabled_consumables below);
 --   - the main game is left to the game.
 -- Online, the Tower is left to the game. Keep Steam offline until a run is over: the game sends a Tower
 -- score when the run ends.

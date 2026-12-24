@@ -2364,13 +2364,14 @@ end
 -- main chunk (Lua's limit is 200).
 local RegisterConsumableHooks, ConsumablesStatus
 do
-    local ALTAR_CLASS = "BP_SuperWeapon_Altar_C"
-    local ALTAR_ROOMS = { "TT_Thinkfast_00", "TT_Thinkfast_01", "TT_Thinkfast_03", "TT_Reward_10" } -- RE-P033
-    local LOOTBOX_SPAWN = "/Script/Returnal.LootBox:LootBoxSpawn"
-    local PICKUP_BEGIN = "/Game/Gameplay/Collectibles/Consumables/BP_ColCon_Base.BP_ColCon_Base_C:ReceiveBeginPlay"
+    local K = { -- the altars' class and rooms (RE-P033), the chests' spawn, the pickups' begin play
+        altar = "BP_SuperWeapon_Altar_C", rooms = { "TT_Thinkfast_00", "TT_Thinkfast_01", "TT_Thinkfast_03", "TT_Reward_10" },
+        lootbox = "/Script/Returnal.LootBox:LootBoxSpawn",
+        pickup = "/Game/Gameplay/Collectibles/Consumables/BP_ColCon_Base.BP_ColCon_Base_C:ReceiveBeginPlay" }
     local C = { partFor = nil, rules = nil, warnings = {}, hooks = {}, pickupHook = nil, pickupTried = nil,
-        altars = 0, slots = 0, chests = 0, seen = 0, swaps = 0, problems = 0, last = "no altar seen yet",
-        pending = {} } -- [old pickup's address] = { old, from, to, x, y, z }: a replacement queued, not yet seen
+        altars = 0, slots = 0, chests = 0, seen = 0, swaps = 0, problems = 0, last = "no altar seen yet", before = nil,
+        pending = {}, -- [old pickup's address] = { old, from, to, x, y, z }: a replacement queued, not yet seen
+        done = {} } -- [pickup's address] = the pickup: handled once, so a room shown again doesn't swap it again
 
     -- The set's consumable rules, read once for each rules table; their warnings go to the log once.
     local function Rules()
@@ -2378,7 +2379,11 @@ do
         if C.partFor ~= State.rules then
             C.partFor = State.rules
             C.rules, C.warnings = Core.ConsumableRules(Core.Normalize(State.rules).disabled_consumables)
-            for _, W in ipairs(C.warnings) do Out(nil, "rules, consumables: " .. W) end
+            local Part = TowerPart()
+            if next(C.rules.swap) ~= nil and not (Part and Part.enabled) then
+                C.warnings[#C.warnings + 1] = "disabled_consumables: the Disgorgers appear only in the Tower, and this set has no Tower part"
+                    .. " that is on (tower = { enabled = true }), so they stay as the game makes them"
+            end
         end
         return C.rules
     end
@@ -2478,33 +2483,48 @@ do
         Out(nil, "Disgorgers: " .. C.last)
     end
 
-    -- Whether a pickup is within 3 m of a place.
-    local function Near(P, X, Y, Z)
+    -- Whether an actor is within Range of a place (3 m when not given).
+    local function Near(P, X, Y, Z, Range)
         local Ok, D = pcall(function()
             local L = P:K2_GetActorLocation()
             return (L.X - X) ^ 2 + (L.Y - Y) ^ 2 + (L.Z - Z) ^ 2
         end)
-        return Ok and type(D) == "number" and D < 300 ^ 2
+        return Ok and type(D) == "number" and D < (Range or 300) ^ 2
     end
 
     -- A tick after a left-out Disgorger's begin play: unless an altar holds it, the player's own loot spawner
     -- queues the allowed one at its place, with the game's "spawn this as loot" (Server_SpawnManualLoot,
-    -- shared, no fly-out, no offset). The old one stays if the new one doesn't appear within 3 seconds.
+    -- shared, no offset, flying out as the old one does). The old one stays if the new one doesn't appear
+    -- within 10 seconds.
     local function Swap(Pickup, From, To)
         if not Valid(Pickup) then return end
         local Address = Pickup:GetAddress()
         if C.pending[Address] then return end
+        C.done[Address] = Pickup
+        -- An altar's item stays: its lock holds it (by SpawnedItem, and by place in case that isn't set yet).
         local Altars = nil
-        pcall(function() Altars = FindAllOf(ALTAR_CLASS) end)
+        pcall(function() Altars = FindAllOf(K.altar) end)
         for _, Altar in ipairs(Altars or {}) do
-            local Item = nil
+            local Item, AX, AY, AZ = nil, nil, nil, nil
             pcall(function() Item = Altar.SpawnedItem end)
-            if Valid(Item) and Item:GetAddress() == Address then
+            pcall(function()
+                local L = Altar:K2_GetActorLocation()
+                AX, AY, AZ = L.X, L.Y, L.Z
+            end)
+            local Held = Valid(Item) and Item:GetAddress() == Address
+            local Close = type(AX) == "number" and Near(Pickup, AX, AY, AZ, 500)
+            if Held or Close then
                 C.last = "an altar's " .. Core.ConsumableName(From) .. " stays: the altar holds it"
                 Out(nil, "Disgorgers: " .. C.last)
                 return
             end
         end
+        -- The replacement flies out like the old one, from where the old one started.
+        local FlyOut = true
+        pcall(function()
+            local B = Pickup.bShouldFlyOut
+            if type(B) == "boolean" then FlyOut = B end
+        end)
         local Class, Spawner, X, Y, Z = ClassOf(To), nil, nil, nil, nil
         pcall(function() Spawner = PlayerController(true).Pawn.LootSpawner end)
         pcall(function()
@@ -2516,7 +2536,7 @@ do
         if not Problem then
             local Ok, Err = pcall(function()
                 Spawner:Server_SpawnManualLoot(
-                    { LootCount = 1, SpawnPolicy = 0, bFlyOut = false, bRandomSpawnOffset = false,
+                    { LootCount = 1, SpawnPolicy = 0, bFlyOut = FlyOut, bRandomSpawnOffset = false,
                         Transform = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = X, Y = Y, Z = Z },
                             Scale3D = { X = 1, Y = 1, Z = 1 } } },
                     { ActorClassName = FName(To .. "_C"), ActorClass = Class, Count = 1, bPoolable = false })
@@ -2538,9 +2558,9 @@ do
             Out(nil, "Disgorgers: " .. C.last)
         end
         if type(ExecuteInGameThreadWithDelay) == "function" then
-            ExecuteInGameThreadWithDelay(3000, Check)
+            ExecuteInGameThreadWithDelay(10000, Check)
         else
-            ExecuteWithDelay(3000, function() AtTick(Check) end)
+            ExecuteWithDelay(10000, function() AtTick(Check) end)
         end
     end
 
@@ -2573,6 +2593,8 @@ do
             if next(C.pending) ~= nil then Arrived(Pickup, Base) end
             return
         end
+        local Seen = C.done[Pickup:GetAddress()]
+        if Seen and Valid(Seen) then return end
         local Ok, Why = Applies()
         if not Ok then
             Out(nil, "Disgorgers: a " .. Core.ConsumableName(Base) .. " is left to the game: " .. tostring(Why))
@@ -2588,19 +2610,19 @@ do
     end
     local function RegisterPickupHook()
         local Fn = nil
-        pcall(function() Fn = StaticFindObject(PICKUP_BEGIN) end)
+        pcall(function() Fn = StaticFindObject(K.pickup) end)
         if not Valid(Fn) then return end
         local Address = Fn:GetAddress()
         if C.pickupHook == Address or C.pickupTried == Address then return end
         C.pickupTried = Address
-        local Ok, Err = pcall(RegisterHook, PICKUP_BEGIN, function(Context)
+        local Ok, Err = pcall(RegisterHook, K.pickup, function(Context)
             local Okay, Problem = pcall(function() AtPickup(Context:get()) end)
             if not Okay then
                 C.problems = C.problems + 1
                 Out(nil, "consumables, a pickup: " .. tostring(Problem))
             end
         end)
-        Out(nil, "hook " .. PICKUP_BEGIN .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+        Out(nil, "hook " .. K.pickup .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
         if Ok then C.pickupHook = Address end
     end
 
@@ -2612,7 +2634,7 @@ do
         local Index = Attempt(function() return tonumber(Room.RoomIndex) end)
         local Name = Attempt(function() return Room.InGameMap:GetRoomName(Index):ToString() end) or LockRoomName(Room, Index)
         local AltarRoom = type(Name) ~= "string" -- unreadable: look anyway
-        for _, Prefix in ipairs(ALTAR_ROOMS) do
+        for _, Prefix in ipairs(K.rooms) do
             if type(Name) == "string" and Name:sub(1, #Prefix) == Prefix then AltarRoom = true end
         end
         if not AltarRoom then return end
@@ -2622,7 +2644,7 @@ do
             return
         end
         local Altars = nil
-        pcall(function() Altars = FindAllOf(ALTAR_CLASS) end)
+        pcall(function() Altars = FindAllOf(K.altar) end)
         for _, Altar in ipairs(Altars or {}) do
             if Valid(Altar) then
                 local Okay, Problem = pcall(RewriteAltar, Altar, R.swap)
@@ -2652,8 +2674,8 @@ do
             or Attempt(function() return Chest.LootGroup.RowName:ToString() end)
         local Present = nil
         pcall(function() Present = #(FindAllOf("BP_ColCon_SuperWeaponBase_C") or {}) end)
-        Out(nil, string.format("Disgorgers: a chest (%s) drew %s; Disgorger pickups present right after: %s",
-            tostring(Group), table.concat(Drawn, ", "), tostring(Present)))
+        Out(nil, string.format("Disgorgers: a chest (%s) drew %s; Disgorger pickups before it: %s, right after it: %s",
+            tostring(Group), table.concat(Drawn, ", "), tostring(C.before), tostring(Present)))
     end
 
     function RegisterConsumableHooks()
@@ -2668,23 +2690,32 @@ do
             Out(nil, "hook " .. LEVEL_SHOWN .. " (consumables): " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
             if Ok then C.hooks[LEVEL_SHOWN] = true end
         end
-        if not C.hooks[LOOTBOX_SPAWN] then
-            local Ok, Err = pcall(RegisterHook, LOOTBOX_SPAWN, function() end, function(Context)
+        if not C.hooks[K.lootbox] then
+            local Ok, Err = pcall(RegisterHook, K.lootbox, function()
+                C.before = nil
+                if TOWER_BIOMES[CurrentBiome() or -1] then
+                    pcall(function() C.before = #(FindAllOf("BP_ColCon_SuperWeaponBase_C") or {}) end)
+                end
+            end, function(Context)
                 local Okay, Problem = pcall(function() AfterChest(Context:get()) end)
                 if not Okay then
                     C.problems = C.problems + 1
                     Out(nil, "consumables, after a chest: " .. tostring(Problem))
                 end
             end)
-            Out(nil, "hook " .. LOOTBOX_SPAWN .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
-            if Ok then C.hooks[LOOTBOX_SPAWN] = true end
+            Out(nil, "hook " .. K.lootbox .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+            if Ok then C.hooks[K.lootbox] = true end
         end
         RegisterPickupHook()
     end
 
-    -- srk_status's consumables lines.
-    function ConsumablesStatus(Ar)
+    -- srk_status's consumables lines; with WarningsOnly, only the set's warnings (at a rules load).
+    function ConsumablesStatus(Ar, WarningsOnly)
         local R = Rules()
+        if WarningsOnly then
+            for _, W in ipairs(R and C.warnings or {}) do Out(Ar, "rules, consumables: " .. W) end
+            return
+        end
         if not R then
             Out(Ar, "consumables: the rules are off")
             return
@@ -2698,7 +2729,7 @@ do
         Out(Ar, string.format("consumables: altars rewritten %d (%d slots), Disgorgers swapped %d, chests that drew a Disgorger %d, Disgorger pickups seen %d, %d problems; last: %s",
             C.altars, C.slots, C.swaps, C.chests, C.seen, C.problems, C.last))
         Out(Ar, "consumables: hooks: rooms shown " .. (C.hooks[LEVEL_SHOWN] and "in" or "not in") .. ", chests "
-            .. (C.hooks[LOOTBOX_SPAWN] and "in" or "not in") .. ", pickups "
+            .. (C.hooks[K.lootbox] and "in" or "not in") .. ", pickups "
             .. (C.pickupHook and "in" or "not yet (their Blueprint loads with the first consumable)"))
     end
 end
@@ -2822,7 +2853,7 @@ local function Command(Name, Action)
 end
 
 Command("srk_status", function(Ar) Status(Ar) end)
-Command("srk_apply", function(Ar) Prepare("srk_apply", Ar, nil); ReapplyLockdowns() end)
+Command("srk_apply", function(Ar) Prepare("srk_apply", Ar, nil); ReapplyLockdowns(); pcall(ConsumablesStatus, Ar, true) end)
 Command("srk_off", function(Ar) Prepare("srk_off", Ar, {}); ReapplyLockdowns() end)
 
 -- srk_use NAME: the rules set rules/NAME.lua, until the game is restarted. Nothing is written.
@@ -2846,6 +2877,7 @@ RegisterConsoleCommandHandler("srk_use", function(FullCommand, Parameters, Ar)
             Out(Ar, "kept the rules set \"" .. tostring(Previous) .. "\"")
         end
         ReapplyLockdowns()
+        pcall(ConsumablesStatus, Ar, true)
     end)
     if not Ok then Out(Ar, "srk_use failed: " .. tostring(Err)) end
     return true
@@ -3038,6 +3070,7 @@ ExecuteInGameThread(function()
     RegisterPlatformHooks()
     pcall(RegisterConsumableHooks)
     local Ok, Err = pcall(Prepare, "start-up", nil, nil)
+    pcall(ConsumablesStatus, nil, true)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
     pcall(ReapplyLockdowns)
     if View.settings.start ~= "none" then SetMode(View.settings.start) end
