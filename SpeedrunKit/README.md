@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.4 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.5 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.4.5, 24 Dec 2026:** 0.4.4, plus: the game's developer keys that UE4SS's cheat manager arms (Space's FPS display, M's debug mouse aim) are switched off. Not run in game yet.
 
 **Status of 0.4.4, 24 Dec 2026:** 0.4.3, plus: a rules file that doesn't load says so on the overlay's line 2 and in a game notice, with its line and Lua's message (two runners' files had failed silently). The speedrunners tested the 0.4.4 build, with Derelict Citadel's fast-tower draw and a rules set of their own, and it works for them (the user, 24 Dec).
 
@@ -151,6 +153,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
 - Returnal on PC (written for the Steam version).
 - UE4SS 4.0.0, set up for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal). Its bundled ConsoleEnablerMod gives you the console for the commands below.
+- **UE4SS's CheatManagerEnablerMod is not needed for runs.** It gives the player controller a cheat manager, which the retail game never makes, so the developers' cheat commands work. SpeedrunKit uses one of them only in `srk_spawn`, the testing command. To turn it off, set `CheatManagerEnablerMod : 0` in `ue4ss/Mods/mods.txt`.
+  - With it on, the game's leftover developer keys come on too (RE-163): Space, which also jumps, toggles the engine's `stat fps` and `stat unit` displays at the top right, M toggles a debug mouse aim, and the digits pick a debug enemy type. Since 0.4.5 SpeedrunKit switches those keys off on the cheat manager after each respawn and at each cycle start; the cheat commands still work. A display that is already on stays until you type `stat fps` and `stat unit` in the console.
 
 ## Install
 
@@ -208,7 +212,7 @@ Type these in the console.
 | `srk_apply` | Reads the set's file again. The rules apply from the next roll. |
 | `srk_off` | The game's own rolls, until `srk_apply`, `srk_use` or a restart. |
 | `srk_weapons` | Lists every weapon that exists right now, in your hand and on pickups, with its alt-fire, traits, levels and locks. |
-| `srk_spawn WEAPON [COUNT]` | Spawns that weapon's pickup in front of you, up to 10 at once, with the game's own `SpawnActor` cheat, to test a rules set: `srk_spawn spitmaw 3`. A word of the in-game name is enough. Each pickup rolls with the rules set. Refused in a daily challenge or the Tower, or when that can't be checked. |
+| `srk_spawn WEAPON [COUNT]` | Spawns that weapon's pickup in front of you, up to 10 at once, with the game's own `SpawnActor` cheat, to test a rules set: `srk_spawn spitmaw 3`. It needs UE4SS's CheatManagerEnablerMod. A word of the in-game name is enough. Each pickup rolls with the rules set. Refused in a daily challenge or the Tower, or when that can't be checked. |
 | `srk_level 1\|2\|3\|off` | Every trait and alt-fire that rolls from now on comes at that level, whatever the set says, until `srk_level off` or a restart. It is for testing each level with `srk_spawn`; the overlay's line 2 shows it while it is set. Rolls left alone (rules off, the daily challenge, the Tower) stay the game's own. |
 | `srk_biome 1-6\|NAME` | Takes you to that biome, the way a biome door teleports there: `srk_biome 3` or `srk_biome citadel` for Derelict Citadel. The set's layout applies there as at any biome entry. It is refused in the daily challenge and the Tower. It is a real biome switch, so the game may write story progress into your save: back it up first. Only Crimson Wastes has been switched to this way in game (through LayoutCheck's `biome_enter`, the same call). |
 | `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |

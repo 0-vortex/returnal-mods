@@ -1015,6 +1015,27 @@ end
 -- A cycle starting (srk_overlay's CycleStarted): a fresh one starts the run timer over; any other start
 -- (a resume, a continued cycle) keeps it only if it can be this cycle's, else line 12 shows -. The HUD
 -- that sent the event is the world the cycle time is read in.
+-- The game's developer keys (RE-163). UE4SS's CheatManagerEnablerMod gives the player controller a
+-- cheat manager, which the retail game never makes, with its debug key switch on from its constructor:
+-- Space, which also jumps, then toggles the stat fps and stat unit displays, M a debug mouse aim, and the
+-- digits a debug enemy type. SpeedrunKit switches it off on the controller's cheat manager after each
+-- pawn restart and at each cycle start; cheat commands such as srk_spawn's SpawnActor keep working. A
+-- display already on stays until "stat fps" and "stat unit" are typed in the console again. True when
+-- the controller has a cheat manager.
+local function DebugKeysOff(PC)
+    local Cheats = nil
+    pcall(function() Cheats = PC.CheatManager end)
+    if not Valid(Cheats) then return false end
+    local On = nil
+    pcall(function() On = Cheats.bDebugKeysEnabled end)
+    if On == true then
+        local Ok = pcall(function() Cheats.bDebugKeysEnabled = false end)
+        Out(nil, "developer keys: " .. (Ok and "switched off (Space no longer toggles stat fps and stat unit, M no longer a debug mouse aim)"
+            or "could not be switched off"))
+    end
+    return true
+end
+
 -- A rules file that didn't load, once per error at the next cycle start, as the game's own HUD notice,
 -- so it shows with the overlay off too; the overlay's line 2 and srk_status keep it.
 local function NoticeRulesError()
@@ -1029,6 +1050,7 @@ end
 
 local function OnGameplayStarted(Hud)
     Ov.starts = (Ov.starts or 0) + 1 -- a lockdown hold ends with its cycle (srk_lockdowns' Decide)
+    DebugKeysOff(PlayerController(true))
     NoticeRulesError()
     KeepPractice()
     local T = CycleTime(Hud, true)
@@ -2070,6 +2092,11 @@ RegisterConsoleCommandHandler("srk_spawn", function(FullCommand, Parameters, Ar)
             Out(Ar, "not spawned: no player controller (are you in a cycle?)")
             return
         end
+        if not DebugKeysOff(Controller) then
+            Out(Ar, "not spawned: srk_spawn uses the game's cheat command SpawnActor, which needs UE4SS's"
+                .. " CheatManagerEnablerMod (mods.txt); runs don't need it")
+            return
+        end
         local Line = "SpawnActor " .. Core.PickupClass(Weapon.row)
         for _ = 1, Count do Kismet:ExecuteConsoleCommand(Controller, Line, Controller) end
         Out(Ar, string.format("spawned %d %s pickup%s; each rolls with the rules set \"%s\" (UE4SS.log has a rolled line for each)",
@@ -2141,6 +2168,17 @@ end)
 -- script, so the roll hook is tried now and again on every pawn restart until it is in, in pcall
 -- (as TheiaFight and CutRooms do).
 local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerController:ClientRestart", function(Context, NewPawn)
+    -- The enabler makes its cheat manager in a ClientRestart hook of its own, which may run after this one.
+    local PC = nil
+    pcall(function() PC = Context:get() end)
+    if not DebugKeysOff(PC) then
+        local function Retry() DebugKeysOff(PC) end
+        if type(ExecuteInGameThreadWithDelay) == "function" then
+            ExecuteInGameThreadWithDelay(2000, Retry)
+        else
+            ExecuteWithDelay(2000, function() AtTick(Retry) end)
+        end
+    end
     if not HookDone then RegisterRollHook() end
     if not LayoutHookDone then RegisterLayoutHooks() end
     if not OverlayHookDone then RegisterOverlayHooks() end
