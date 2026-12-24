@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.7.0 does five things: a rules set decides which weapon traits and alt-fires can roll and at which level, can fix the layouts of biomes 1 to 6, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls and its Disgorgers, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.8.0 does five things: a rules set decides which weapon traits and alt-fires can roll and at which level, can fix the layouts of biomes 1 to 6, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls and its Disgorgers, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own, in a file or on SpeedrunKit's page in the game's own Settings menu.
+
+**Status of 0.8.0, 25 Dec 2026:** 0.7.0, plus a SpeedrunKit page in the game's own Settings menu (Settings, Gameplay, SPEEDRUNKIT; below, [The Settings page](#the-settings-page)) and the rules set `ui` it writes: a template copied into it, then every rule changed on the page, with the overlay settings and the console commands' switches. The overlay names `ui` with the set it was copied from and a `*` once it was changed. Not run in game yet: how the game's menu takes a category added at runtime is seen only in game.
 
 **Status of 0.7.0, 24 Dec 2026:** 0.6.1, plus trait levels by the weapon's level: with `trait_level = 0`, every trait and alt-fire comes at the level of speedrun.com's "Proficiency Requirements" table instead of the game's draw (below, [Trait levels by the weapon's level](#trait-levels-by-the-weapons-level)). The set `tower` has it, with no locked traits; `default`, `glitched` and `glitchless` are unchanged. Seen in game on 24 Dec, in the user's test with Steam offline (UE4SS.log): at proficiency 17 a Spitmaw Blaster pickup came with its alt-fire and three traits at level 2, and its shop version, at weapon level 20, with all four at level 3; in the Tower the door's sidearm had its alt-fire at level 1, and the first drop its alt-fire and one trait at level 1. Five rolls, none with another level than the table's, nothing locked. Not seen yet: an improved pickup, and the fourth trait from weapon level 25. That test was before 0.6.1 was merged in; the two together have not been run in game yet.
 
@@ -70,6 +72,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `tower` | The Tower of Sisyphus only, and only while the game is offline: the Tower's door hands out the Modified Sidearm as in the game (the runners set no start weapon), its Disgorgers are only Absolution and Dire-Beam, and the Tower's weapons roll with the runners' picks from their `phase3` file: the sidearm Homing Missile, Piercing, Shrapnel and Voidbeam, Dreadbound Fourth Shard, Expanding Shards, Explosive Shards, Damage Steal and Shieldbreaker, the others as in `glitchless`. Since 0.7.0 no trait comes locked, and every trait and alt-fire has the level speedrun.com's table gives for the weapon's level. The main game is left to the game (below, "The Tower of Sisyphus"). |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
+| `ui` | Not shipped: the set the Settings page writes, `rules/ui.lua`, made the first time you change a rule there (below, [The Settings page](#the-settings-page)). |
 
 In `glitched` and `glitchless`, everything else rolls as in the shipped game, the locks and the levels included (the runners' choice, 23 Dec 2026). A trait your profile hasn't unlocked comes only as the weapon's one locked trait, and a trait's level is drawn up to what your profile has unlocked and the weapon level allows.
 
@@ -220,6 +223,39 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 - **The FPS and timings at the top right** are not SpeedrunKit's. They are either the game's own Performance HUD, a game setting (`PerformanceHUDSettings` in `GameUserSettings.ini`), or the engine's `stat fps` and `stat unit` displays, which Space toggles while UE4SS's CheatManagerEnablerMod is on (RE-163). Since 0.4.5 SpeedrunKit switches that key off; to clear a display already on, type `stat fps` and `stat unit` in the console.
 - `srk_overlay [none|minimal|extended]` does the same from the console.
 
+## The Settings page
+
+SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gameplay, SPEEDRUNKIT**, below the game's GAMEPLAY category (0.8.0). It is made of the game's own setting rows, so you move through it like the game's: up and down, left and right to change a value, or the arrows with the mouse. The help line of each row says what it does. It sits on the Gameplay tab rather than Controls, where the Native Gyro mod adds its own category. The way it is added follows Native Gyro's (lud-berthe/Returnal-Native-Gyro, MIT, by neolud), rebuilt in Lua.
+
+- **SpeedrunKit:** the rules in effect and the start of their fingerprint, as the overlay's first line shows them, and after a change what it did. Then the switches the console commands give, as they do:
+  - **Rules set:** the set in use, also kept in `settings.lua` for the next start (`srk_use` changes it until a restart only);
+  - **Template of ui:** copies `default`, `glitched`, `glitchless` or `tower` (or the set in use, when it is one of yours) into `ui`, and uses `ui`;
+  - **Rules:** on, or off until the game is restarted (`srk_off`, `srk_apply`);
+  - **Lockdowns now:** the set's own, forced only or every lockdown, until a restart (`srk_lockdowns`);
+  - **Practice start:** off, or the proficiency cycles start at, until a restart (`srk_proficiency`);
+  - **Overlay now:** none, minimal or extended (`srk_overlay`, F6).
+- **Overlay:** its mode at start-up, its place, font size, refresh and key, kept in `settings.lua`. The place, size and refresh apply at once; a new key from the next start.
+- **Rules of ui:** every rule a set can have, each one changed writes `ui`:
+  - locked traits, the trait level, the one-kill unlock and forced lockdowns;
+  - each alt-fire: allowed, or never on any weapon (`disabled_altfires`);
+  - each Disgorger: allowed, or replaced by an allowed one (`disabled_consumables`);
+  - a weapon, then its alt-fire, its four tiers and one trait it never rolls: the game's own, or one of the pool by name;
+  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` stay "kept: 103 seeds, one drawn"), and the other story states;
+  - the Tower part, Tower only, and the Tower's start weapon.
+
+  A rule the page can't show by itself, such as a pool with chances (`{ ["Leech Rounds"] = 1, ["Payload Rounds"] = 0.5 }`), shows as `custom: ...` and stays as it is until you pick another value.
+
+**The set `ui`.** The page reads and writes one rules set, `rules/ui.lua`, and uses it from the first change:
+- The first change on the page copies the set in use into `ui` and changes it there. The template row copies a set into `ui` on purpose. Every later change writes `ui` again, and `settings.lua` gets `rules = "ui"`, so the next start uses it too.
+- A copy that replaces a changed `ui`, or one you wrote by hand, keeps the old one as `rules/ui-backup.lua` (`srk_use ui-backup` uses it).
+- The file is written whole, in one fixed form, 0.4 s after the last change on the page. Its header names the set it was copied from and the fingerprint of the rules as copied: the same rules always give the same file, whatever order the changes came in. You can edit it by hand like any set; `srk_apply` reads it again, and the page keeps your edit.
+
+**Checking a run's rules.** The overlay's first line shows `ui:glitched` for a `ui` that is `glitched` as copied, and `ui:glitched*` once any rule differs, with the fingerprint of `rules/ui.lua` after it. A runner shares that file; anyone can load it, or hash it (FNV-1a, Windows line endings read as Unix ones), and compare the first six hex digits with the recording. An unchanged copy of a shipped set always has the same fingerprint, so a moderator doesn't even need the file: `srk_page prints` lists them for the shipped sets of this version. `srk_status` gives the whole fingerprint and that of the rules as copied.
+
+**What it writes:** `rules/ui.lua`, `rules/ui-backup.lua` when a copy replaces a changed `ui`, and `settings.lua`, written again in full with its shipped comments: comments of your own there are not kept. Each is written to a `.tmp` file first, then moved over the old one. Nothing of the game's own settings is read or written: the game saves a Gameplay setting only from the rows its tab ties to the save game when it is made, and SpeedrunKit's rows are tied to nothing.
+
+**Not known until it is seen in game:** whether the menu moves to the added category with the keyboard, a controller and the mouse, and keeps its own index for it. While SpeedrunKit's page is shown, it sets the tab's category index to its own, so the menu's **Restore Defaults** prompt, which resets the game's Gameplay settings when that index is 0, does nothing there; `srk_page` says whether it had to. After a pop-up such as that prompt, the menu may put the focus back on a Gameplay row. To turn the page off, set `page = false` in `settings.lua`.
+
 ## What you need
 
 - Returnal on PC (written for the Steam version).
@@ -240,7 +276,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
    - In the game's console, `srk_status` tells you all of it.
    - Pickups roll as soon as they appear, so weapons that appeared before the hook was in rolled with the game's own chances.
 
-To uninstall, delete the folder.
+To update, copy the new folder over the old one but keep your `rules/ui.lua` (it is not in the zip, so a copy over the folder keeps it) and your `settings.lua`. To uninstall, delete the folder.
 
 ## Your own rules set
 
@@ -287,7 +323,8 @@ Type these in the console.
 | `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |
 | `srk_lockdowns forced\|all\|off` | Forced lockdowns only, or every lockdown as in the game, whatever the set says, until `srk_lockdowns off` or a restart; to test it. Without a word it shows the state. |
 | `srk_proficiency 0-30\|off` | Practice starts: a cycle that starts in Overgrown Ruins or Echoing Ruins begins at that proficiency, from your next cycle or death, until `srk_proficiency off` or a restart. The overlay's first line says "practice" while it is on. |
-| `srk_selftest` | Runs the tests of the rules, layout, overlay, lockdown and Nemesis logic, and checks the rules sets in your `rules` folder. |
+| `srk_selftest` | Runs the tests of the rules, layout, overlay, lockdown and Nemesis logic and of the set `ui` and the Settings page's rows, and checks the rules sets in your `rules` folder. |
+| `srk_page [prints\|build]` | The Settings page: whether it was built, each step of the last build, and the Gameplay tab's categories and index. `prints` lists the fingerprint `ui` has as an unchanged copy of each shipped set; `build` builds the page on a Gameplay tab that is open now. |
 
 ## Limits and what is not known yet
 
@@ -322,10 +359,16 @@ Type these in the console.
 
 ## For developers
 
-The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua`, the overlay's in `Scripts/srk_overlay.lua` and the Nemesis fix's in `Scripts/srk_nemesis.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
+The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua`, the overlay's in `Scripts/srk_overlay.lua`, the Nemesis fix's in `Scripts/srk_nemesis.lua`, and the set `ui` with the Settings page's rows in `Scripts/srk_ui.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua` and `Scripts/srk_ui_tests.lua`. `Scripts/srk_menu.lua` builds the page from the game's widgets. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
 
 ```bash
 lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template","tower"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns"), require("srk_nemesis")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+```
+
+The tests of the set `ui` and the page's rows, with the check that the shipped `settings.lua` is the form the page writes:
+
+```bash
+lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template","tower"}) do S[n]=dofile("rules/"..n..".lua") end; local F=io.open("settings.lua","rb"); S.settingsText=F:read("a"); F:close(); local p,f=require("srk_ui_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_overlay"), require("srk_ui")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 ```
 
 `srk_selftest` runs the same checks in game, on the sets in your `rules` folder.

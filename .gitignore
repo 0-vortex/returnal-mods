@@ -1,2 +1,6 @@
 .DS_Store
 .idea/
+# SpeedrunKit writes these in the game folder; a copy of the folder into the game must not carry them
+SpeedrunKit/rules/ui.lua
+SpeedrunKit/rules/ui-backup.lua
+SpeedrunKit/**/*.tmp
