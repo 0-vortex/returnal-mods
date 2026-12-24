@@ -143,6 +143,76 @@ return function(Game, Core)
         return string.format("t=%.3f cd=%s pos=%s yaw=%s", Game.Time(), Cd, Pos, Facing)
     end
 
+    -- What the probe wrote on a blade, kept so it can be written back ------------------------------
+
+    -- By the blade's address: { values = { [property] = the game's value }, order = { property, ... } }.
+    -- A new blade starts with the game's values, so it is never given another blade's numbers.
+    local Kept = {}
+
+    local function AddressOf(Object)
+        local Ok, Address = pcall(function() return Object:GetAddress() end)
+        return Ok and Address or nil
+    end
+
+    -- Keeps the current blade's value of a property the first time, then writes the new one.
+    -- The caller has run Ready.
+    local function WriteBlade(Ar, Name, Value)
+        local Blade = Game.Blade()
+        local Before, Address = Read(Blade, Name), AddressOf(Blade)
+        if Before == nil or Address == nil then
+            Out(Ar, Name .. " can't be read on this blade; nothing is written")
+            return false
+        end
+        Kept[Address] = Kept[Address] or { values = {}, order = {} }
+        local Slot = Kept[Address]
+        if Slot.values[Name] == nil then
+            Slot.values[Name] = Before
+            Slot.order[#Slot.order + 1] = Name
+        end
+        local Ok = Try(Ar, string.format("write the blade's %s = %s", Name, Show(Value)), function()
+            Blade[Name] = Value
+        end)
+        if Ok then
+            Out(Ar, string.format("%s is now %s (it was %s; the game's %s is kept for reset)", Name,
+                Show(Read(Blade, Name)), Show(Before), Show(Slot.values[Name])))
+        end
+        return Ok
+    end
+
+    -- More to put back at a reset; PLAN-1.md's Task 6 adds the attack sets' angles here.
+    local Restorers = {}
+
+    -- Writes every kept value back to the player's current blade, forgets the values of blades that
+    -- are gone (never written to: their memory may be someone else's by now), and switches every
+    -- state off. Also run when the Tower or a daily challenge is entered, and at a pawn restart.
+    local function RestoreAll(Ar, Why)
+        local Blade = Game.Blade()
+        local Now = Blade and AddressOf(Blade) or nil
+        local Written = 0
+        for Address, Slot in pairs(Kept) do
+            if Now ~= nil and Address == Now then
+                for _, Name in ipairs(Slot.order) do
+                    local Value = Slot.values[Name]
+                    local Ok = Try(Ar, string.format("write the blade's %s back to %s", Name, Show(Value)), function()
+                        Blade[Name] = Value
+                    end)
+                    if Ok then Written = Written + 1 end
+                end
+            end
+            Kept[Address] = nil
+        end
+        for _, Restorer in ipairs(Restorers) do
+            local Ok, Count = pcall(Restorer, Ar)
+            if Ok and type(Count) == "number" then Written = Written + Count end
+        end
+        local HadState = Probe.state.speed ~= 1 or Probe.state.chain ~= nil or Probe.state.repair
+        Probe.state.speed, Probe.state.chain, Probe.state.repair = 1, nil, false
+        if Written > 0 or HadState then
+            Out(Ar, string.format("probe reset (%s): %d value(s) written back, every state off", tostring(Why), Written))
+        end
+        return Written
+    end
+
     -- The hooks ----------------------------------------------------------------------------------
 
     -- Whether a hook's object is the player's own.
@@ -231,11 +301,15 @@ return function(Game, Core)
         table.insert(Handlers[Key], Handler)
     end
 
-    -- Every state off: at a pawn restart, and when the Tower or a daily challenge is entered.
+    -- At a pawn restart: every state off, and what was written on a blade that is still the player's
+    -- is put back.
     function Probe.Restarted()
-        Probe.state.speed = 1
-        Probe.state.chain = nil
-        Probe.state.repair = false
+        RestoreAll(nil, "a pawn restart")
+    end
+
+    -- When the Tower or a daily challenge is entered (main.lua's hooks): the same, with the reason.
+    function Probe.Left(Why)
+        RestoreAll(nil, Why)
     end
 
     -- The commands -------------------------------------------------------------------------------
@@ -249,7 +323,7 @@ return function(Game, Core)
     local function Ready(Ar)
         local Allowed, Reason = Game.Allowed()
         if not Allowed then
-            Probe.Restarted()
+            RestoreAll(Ar, Reason)
             Out(Ar, "not allowed: " .. tostring(Reason))
             return false
         end
@@ -387,6 +461,177 @@ return function(Game, Core)
         if Probe.state.repair then On[#On + 1] = "repair" end
         Out(Ar, "states on: " .. (#On > 0 and table.concat(On, "; ") or "none"))
     end
+
+    -- The swing commands (PLAN-1.md, Task 5) ------------------------------------------------------
+
+    -- A number argument within a range, or nil after saying what is wanted.
+    local function NumberArg(Ar, Words, Min, Max, Usage)
+        local Value = tonumber(Words[1])
+        if Value == nil or Value ~= Value or Value < Min or Value > Max then
+            Out(Ar, "usage: blade probe " .. Usage)
+            return nil
+        end
+        return Value
+    end
+
+    -- true for "on", false for "off", or nil after saying what is wanted.
+    local function OnOffArg(Ar, Words, Usage)
+        if Words[1] == "on" then return true end
+        if Words[1] == "off" then return false end
+        Out(Ar, "usage: blade probe " .. Usage)
+        return nil
+    end
+
+    Command("cooldown", "<seconds, 0 to 10>", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local Seconds = NumberArg(Ar, Words, 0, 10, "cooldown <seconds, 0 to 10>")
+        if Seconds ~= nil then WriteBlade(Ar, "CoolDown", Seconds + 0.0) end -- a float, for a float property
+    end)
+
+    Command("air", "<swings per jump, 1 to 999>", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local Count = NumberArg(Ar, Words, 1, 999, "air <swings per jump, 1 to 999>")
+        if Count ~= nil then WriteBlade(Ar, "MaxAirAttacksPerFlight", math.floor(Count)) end
+    end)
+
+    Command("hitstop", "on|off", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local On = OnOffArg(Ar, Words, "hitstop on|off")
+        if On ~= nil then WriteBlade(Ar, "bUseTimeDilations", On) end
+    end)
+
+    Command("interrupt", "on|off", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local On = OnOffArg(Ar, Words, "interrupt on|off")
+        if On ~= nil then WriteBlade(Ar, "bInterruptByComboButton", On) end
+    end)
+
+    -- The swing's own animation plays faster from the moment its hit window opens. The rate is set
+    -- on the playing montage of the character's animation instance: no asset is written, and the
+    -- next swing starts at the game's rate again.
+    Command("speed", "<factor, 1 to 10; 1 is off>", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local Factor = NumberArg(Ar, Words, 1, 10, "speed <factor, 1 to 10; 1 is off>")
+        if Factor == nil then return end
+        Probe.state.speed = Factor
+        Out(Ar, Factor == 1 and "speed is off: swings play at the game's rate"
+            or ("speed x" .. Show(Factor) .. ": set at each swing's MeleeDamageWindow notify"))
+    end)
+
+    Probe.On("notify_begin", function(Name)
+        if Name ~= "MeleeDamageWindow" or Probe.state.speed == 1 then return end
+        local Allowed, Reason = Game.Allowed()
+        if not Allowed then
+            RestoreAll(nil, Reason)
+            return
+        end
+        local Anim = AnimInstance()
+        local Montage = CurrentMontage(Anim)
+        if not Montage then
+            Out(nil, "speed: no current montage on the character; nothing set")
+            return
+        end
+        local Factor = Probe.state.speed
+        Try(nil, string.format("call Montage_SetPlayRate(%s, %s)", tostring(NameOf(Montage)), Show(Factor)), function()
+            Anim:Montage_SetPlayRate(Montage, Factor)
+        end)
+    end)
+
+    -- Starts one swing through the game's melee ability, as a press does (RE-153).
+    local function StartSwing(Ar)
+        local Abilities, Class = Game.Abilities(), Game.MeleeClass()
+        if not Abilities or not Class then
+            Out(Ar, "swing: " .. (Class and "no ability system on the player" or "class GA_Melee_C not found"))
+            return nil
+        end
+        local Ok, Started = Try(Ar, "call TryActivateAbilityByClass(GA_Melee, true)", function()
+            return Abilities:TryActivateAbilityByClass(Class, true)
+        end)
+        if not Ok then return nil end
+        return Started
+    end
+
+    Command("swing", "", function(Ar)
+        if not Ready(Ar) then return end
+        Out(Ar, "swing: TryActivateAbilityByClass returned " .. Show(StartSwing(Ar)))
+    end)
+
+    -- The live melee ability object, or nil with the reason. The class's default object must never
+    -- be cancelled (RE-158).
+    local function LiveAbility()
+        local Abilities, Class = Game.Abilities(), Game.MeleeClass()
+        if not Abilities or not Class then return nil, "no ability system, or class GA_Melee_C not found" end
+        local Ok, Ability = Try(nil, "call GetAbilityByClass(GA_Melee, true)", function()
+            return Abilities:GetAbilityByClass(Class, true)
+        end)
+        if not Ok or not Valid(Ability) then return nil, "GetAbilityByClass gave no object" end
+        local Name, ClassName = tostring(NameOf(Ability)), tostring(ClassNameOf(Ability))
+        if ClassName:find("^GA_Melee") == nil or Name:find("^Default__") ~= nil then
+            return nil, "GetAbilityByClass gave " .. Name .. " of class " .. ClassName .. ", not a live GA_Melee"
+        end
+        return Ability, Name
+    end
+
+    -- One cut and restart: cancel the running swing, clear the cooldown, start the next (RE-153).
+    local function CutAndRestart()
+        local Chain = Probe.state.chain
+        if not Chain or Chain.left <= 0 then return end
+        local Allowed, Reason = Game.Allowed()
+        if not Allowed then
+            RestoreAll(nil, Reason)
+            return
+        end
+        local Blade = Game.Blade()
+        local Ability, Name = LiveAbility()
+        if not Blade or not Ability then
+            Probe.state.chain = nil
+            Out(nil, "chain: stopped, " .. (Blade and tostring(Name) or "no blade"))
+            return
+        end
+        local Before = Game.Time()
+        local CutOk = Try(nil, "call K2_CancelAbility on " .. Name, function() Ability:K2_CancelAbility() end)
+        Try(nil, "write the blade's CoolDownRemaining = 0", function() Blade.CoolDownRemaining = 0.0 end)
+        local Started = StartSwing(nil)
+        local After = Game.Time()
+        Chain.done = Chain.done + 1
+        Chain.left = Chain.left - 1
+        Chain.first = Chain.first or Before
+        Out(nil, string.format("chain: swing %d of %d, cut ok=%s, start returned %s, t=%.3f to %.3f",
+            Chain.done, Chain.total, tostring(CutOk), Show(Started), Before, After))
+        if Chain.left <= 0 then
+            local Elapsed = After - Chain.first
+            Out(nil, string.format("chain: %d swings in %.3f s, %s a second", Chain.total, Elapsed,
+                (Chain.total > 1 and Elapsed > 0) and string.format("%.2f", (Chain.total - 1) / Elapsed) or "-"))
+            Probe.state.chain = nil
+        end
+    end
+
+    -- Each time the hit window of a swing closes, while a chain is on. By default the steps are only
+    -- scheduled here and run at the next engine tick, so nothing is cancelled or started from inside
+    -- the game's own notify call; with "now" they run here.
+    Probe.On("notify_end", function(Name)
+        local Chain = Probe.state.chain
+        if Name ~= "MeleeDamageWindow" or not Chain or Chain.left <= 0 then return end
+        if Chain.now then CutAndRestart() else Game.AtTick(CutAndRestart) end
+    end)
+
+    Command("chain", "<swings, 1 to 50> [now]", function(Ar, Words)
+        if not Ready(Ar) then return end
+        local Count = NumberArg(Ar, Words, 1, 50, "chain <swings, 1 to 50> [now]")
+        if Count == nil then return end
+        Count = math.floor(Count)
+        Probe.state.chain = { left = Count, total = Count, done = 0, now = Words[2] == "now", first = nil }
+        Out(Ar, string.format("chain of %d is on (%s): press melee once at an enemy. Each time a hit window closes, the "
+            .. "swing is cut and the next is started.", Count,
+            Probe.state.chain.now and "inside the notify" or "at the next tick"))
+    end)
+
+    -- Writes back what the probe wrote, and switches every state off. Allowed everywhere: it only
+    -- gives the blade its own values back.
+    Command("reset", "", function(Ar)
+        local Written = RestoreAll(Ar, "blade probe reset")
+        Out(Ar, "reset: " .. Written .. " value(s) written back; speed, chain and repair are off")
+    end)
 
     -- Words[1] is the sub-command; none is the status.
     function Probe.Command(Ar, Words)

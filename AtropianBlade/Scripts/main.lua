@@ -22,6 +22,7 @@ local HELPERS_CDO = "/Script/Returnal.Default__TouristHelperLibrary"
 local ENGINE_STATICS_CDO = "/Script/Engine.Default__GameplayStatics"
 local CHALLENGE_START = "/Script/Returnal.SocialChallengeManager:StartChallenge"
 local CLIENT_RESTART = "/Script/Engine.PlayerController:ClientRestart"
+local BIOME_CHANGED = "/Script/Returnal.TouristGameState:OnBiomeChanged"
 local MELEE_CLASS = "/Game/Gameplay/Abilities/GA_Melee.GA_Melee_C"
 local TOWER_BIOMES = { [13] = true, [14] = true } -- TimelessTower, TimelessTower_Open (RE-076)
 
@@ -247,16 +248,32 @@ end)
 -- The game's classes may not exist yet when UE4SS starts mods, and a failed RegisterHook stops the
 -- script, so every hook is tried in pcall, now and again on every pawn restart until it is in
 -- (as SpeedrunKit and TheiaFight do).
+local BiomeHookDone = false
 local function RegisterFrameHooks()
-    if ChallengeHookDone then return end
-    local Ok, Err = pcall(RegisterHook, CHALLENGE_START, function()
-        if not ChallengeStarted then
-            ChallengeStarted = true
-            Out(nil, "a daily challenge starts: nothing is written or called until the game is restarted")
-        end
-    end)
-    ChallengeHookDone = Ok
-    Out(nil, "hook " .. CHALLENGE_START .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+    if not ChallengeHookDone then
+        local Ok, Err = pcall(RegisterHook, CHALLENGE_START, function()
+            if not ChallengeStarted then
+                ChallengeStarted = true
+                Out(nil, "a daily challenge starts: nothing is written or called until the game is restarted")
+                if Probe then pcall(Probe.Left, "a daily challenge starts") end
+            end
+        end)
+        ChallengeHookDone = Ok
+        Out(nil, "hook " .. CHALLENGE_START .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+    end
+    -- Every way into a biome comes through OnBiomeChanged (RE-079). Into the Tower, or into a biome
+    -- that can't be read, the probe puts back what it wrote and switches its states off.
+    if not BiomeHookDone then
+        local Ok, Err = pcall(RegisterHook, BIOME_CHANGED, function(Context, NewBiome)
+            local Id = nil
+            pcall(function() Id = tonumber(NewBiome:get()) end)
+            if (Id == nil or TOWER_BIOMES[Id]) and Probe then
+                pcall(Probe.Left, Id == nil and "a biome that can't be read is entered" or "the Tower is entered")
+            end
+        end)
+        BiomeHookDone = Ok
+        Out(nil, "hook " .. BIOME_CHANGED .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+    end
 end
 
 local OkRestart, ErrRestart = pcall(RegisterHook, CLIENT_RESTART, function(Context, NewPawn)
