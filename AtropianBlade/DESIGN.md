@@ -124,7 +124,7 @@ Read in code and data. Not tested in game.
   - an `FText` parameter. SpeedrunKit's overlay passes them, and that is not seen in game yet;
   - reading a property UE4SS can't convert, which crashes the game and which `pcall` can't catch.
 
-  So the mod reads only values of types it knows (number, bool, name, vector, rotator, object), and the probe tries each caution once.
+  So the mod reads only values of types it knows (number, bool, name, vector, rotator, object). The probe tries the first two cautions once each, and never the third.
 
 ## Approaches
 
