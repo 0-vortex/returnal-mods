@@ -1054,7 +1054,7 @@ local Tower = {
     playerDefaults = nil, -- the player's class defaults, once found
     online = nil, onlineWhy = nil, -- the game's last answer, and why there was none
     doors = 0, swaps = 0, restores = 0, problems = 0, last = "the door not used yet",
-    gearHooked = false, gearTries = 0, doorHook = nil, doorTried = nil, -- RemoveGear's hook; the door's Interact, by address
+    gearHooked = false, gearTries = 0, doorHook = nil, doorTried = nil, doorTries = 0, -- RemoveGear's hook; the door's Interact, by address
 }
 local TowerPart, TowerAllows, TowerStateText, TowerNow, DefaultGunLine, RegisterTowerHooks, TowerOnBiomeChanged,
     TowerRulesChanged, TowerStatus
@@ -1322,11 +1322,11 @@ do
         Out(nil, "Tower: " .. Tower.last)
     end
 
-    -- The door, both ways: RemoveGear (native and reflected) from the start, and the door's own Interact
-    -- once its Blueprint is loaded (with the first biome's Tower room), hooked again if the Blueprint is
-    -- loaded anew. One try for each; RemoveGear's up to three.
+    -- The door: RemoveGear (native and reflected) from the start, up to three tries; the door's own Interact
+    -- as a backup, only while RemoveGear's hook is out, once its Blueprint is loaded (with the first biome's
+    -- Tower room), and again if the Blueprint is loaded anew.
     function RegisterTowerHooks()
-        local function Hook(Path, Via, After)
+        local function Hook(Path, Via, After, Quiet)
             local Ok, Err = pcall(RegisterHook, Path, function()
                 local Okay, Problem = pcall(AtTowerDoor, Via, After)
                 if not Okay then
@@ -1334,20 +1334,29 @@ do
                     Out(nil, "Tower, at the door (" .. Via .. "): " .. tostring(Problem))
                 end
             end)
-            Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+            if Ok or not Quiet then
+                Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+            else
+                Out(nil, "hook " .. Path .. ": not yet (its Blueprint is still loading); tried again later")
+            end
             return Ok
         end
         if not Tower.gearHooked and Tower.gearTries < 3 then
             Tower.gearTries = Tower.gearTries + 1
             Tower.gearHooked = Hook(REMOVE_GEAR, "RemoveGear", false) == true
         end
+        -- The door's own Interact only while RemoveGear's hook is out (0.8.1): it is a backup, and a
+        -- Blueprint function can exist before it can be hooked (UFunction::Func 0x0 while its Blueprint is
+        -- still loading, seen 25 Dec), so up to three quiet tries for each loaded copy.
+        if Tower.gearHooked then return end
         local Fn = nil
         pcall(function() Fn = StaticFindObject(TOWER_DOOR_INTERACT) end)
         if Valid(Fn) then
             local Address = Fn:GetAddress()
-            if Tower.doorHook ~= Address and Tower.doorTried ~= Address then
-                Tower.doorTried = Address
-                if Hook(TOWER_DOOR_INTERACT, "its Interact", true) then Tower.doorHook = Address end
+            if Tower.doorTried ~= Address then Tower.doorTried, Tower.doorTries = Address, 0 end
+            if Tower.doorHook ~= Address and Tower.doorTries < 3 then
+                Tower.doorTries = Tower.doorTries + 1
+                if Hook(TOWER_DOOR_INTERACT, "its Interact", true, Tower.doorTries < 3) then Tower.doorHook = Address end
             end
         end
     end
@@ -1422,7 +1431,8 @@ do
         Out(Ar, string.format("Tower: rolls with the set in the Tower %d, left alone in the Tower %d, main-game rolls left alone by a set for the Tower %d",
             Rolls.inTower, Rolls.tower, Rolls.towerOnly))
         Out(Ar, "Tower: door hooks: RemoveGear " .. (Tower.gearHooked and "in" or "not in")
-            .. ", the door's Interact " .. (Tower.doorHook and "in" or "not yet (its Blueprint loads with the first biome's Tower room)"))
+            .. ", the door's Interact " .. (Tower.doorHook and "in" or (Tower.gearHooked and "not needed (RemoveGear's is in)"
+                or "not yet (its Blueprint loads with the first biome's Tower room)")))
         Out(Ar, "Tower: the default gun now: " .. DefaultGunLine())
     end
 end
