@@ -416,6 +416,10 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         local Nothing = Overlay.Compose("minimal", {})
         Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
         Check("overlay: none", Overlay.Compose("none", Full) == "")
+        local Practising = { version = "0.4.0", set = "glitchless", fingerprint = "fc966b00", practice = 15 }
+        Check("overlay: a practice start shows on the first line",
+            Overlay.Compose("minimal", Practising):find("^SpeedrunKit 0%.4%.0 | glitchless | fc966b | practice P15\n") ~= nil,
+            Overlay.Compose("minimal", Practising))
         local Ext = Overlay.Compose("extended", Full)
         local Count = select(2, Ext:gsub("\n", "\n")) + 1
         Check("overlay: extended has fifteen lines", Count == 15, Count)

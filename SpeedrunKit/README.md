@@ -97,6 +97,15 @@ With `random_lockdowns = false` in a set, as in `glitched` and `glitchless`, onl
 - **Left to the game:** with the rules off, in a daily challenge and in the Tower, as for rolls.
 - `srk_lockdowns forced|all|off` switches it in game, until `srk_lockdowns off` (the set's own) or a restart. `srk_status` shows the switch, your room and its class, and the locks it sees. The overlay's line 2 says "forced lockdowns" while it is on, and the extended room line gives the room's class.
 
+## Practice starts
+
+`srk_proficiency 15` makes a cycle that starts in Overgrown Ruins or Echoing Ruins begin at proficiency 15, from your next cycle or death, until `srk_proficiency off` or a restart of the game. Any level from 0 to 30 works. The cap is then the normal 30 in both, so Overgrown Ruins plays like an Echoing Ruins start. **Not run yet.**
+
+- **How:** the game's own start table (`DA_ProficiencySettings`) has one entry per starting biome, with a starting level and a cap: Overgrown Ruins 0 with a cap of 15, Echoing Ruins 15 with the normal cap. The game reads it when your character appears and at each death. SpeedrunKit changes the two entries in memory, and puts back what they held with `srk_proficiency off`. Nothing is written to a file (RE-P014).
+- **Left alone:** the Tower's entry, and the daily challenge, which reads none of them.
+- **On the overlay:** while it is on, the first line ends with "practice P15", so a practice run can't pass as a normal one. `srk_status` says it too.
+- **Credit:** the idea is djoole's, from the Nexus mod [Start Biome 1 with 15 proficiency](https://www.nexusmods.com/returnal/mods/91), a pak that makes the same change for Overgrown Ruins. SpeedrunKit uses none of its files.
+
 ## Overlay
 
 F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, left-justified and outlined in black, on the right edge a fifth of the way down by default, where the game's own Performance HUD sits: the game's own HUD fills the four corners. It takes no input. While it is off, only a few light hooks run, each keeping a line or a number for when it is shown.
@@ -195,6 +204,7 @@ Type these in the console.
 | `srk_biome 1-6\|NAME` | Takes you to that biome, the way a biome door teleports there: `srk_biome 3` or `srk_biome citadel` for Derelict Citadel. The set's layout applies there as at any biome entry. It is refused in the daily challenge and the Tower. It is a real biome switch, so the game may write story progress into your save: back it up first. Only Crimson Wastes has been switched to this way in game (through LayoutCheck's `biome_enter`, the same call). |
 | `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |
 | `srk_lockdowns forced\|all\|off` | Forced lockdowns only, or every lockdown as in the game, whatever the set says, until `srk_lockdowns off` or a restart; to test it. Without a word it shows the state. |
+| `srk_proficiency 0-30\|off` | Practice starts: a cycle that starts in Overgrown Ruins or Echoing Ruins begins at that proficiency, from your next cycle or death, until `srk_proficiency off` or a restart. The overlay's first line says "practice" while it is on. |
 | `srk_selftest` | Runs the tests of the rules, layout, overlay and lockdown logic, and checks the rules sets in your `rules` folder. |
 
 ## Testing 0.1.0

@@ -133,7 +133,8 @@ end
 -- The text of each line, by name.
 local LINES = {
     title = function(S) return "SpeedrunKit " .. V(S.version) .. SEP .. V(S.set) .. SEP
-        .. (type(S.fingerprint) == "string" and S.fingerprint:sub(1, 6) or "-") end,
+        .. (type(S.fingerprint) == "string" and S.fingerprint:sub(1, 6) or "-")
+        .. (type(S.practice) == "number" and (SEP .. "practice P" .. math.floor(S.practice)) or "") end,
     state = function(S) return V(S.state) end,
     stateAndWarnings = function(S) return V(S.state) .. SEP .. "warnings " .. V(S.warnings) end,
     layout = function(S) return "layout " .. V(S.layout) end,

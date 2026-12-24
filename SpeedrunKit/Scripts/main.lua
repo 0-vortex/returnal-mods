@@ -934,10 +934,71 @@ local function OnBiomeStateChanged(Id, NewState)
     end
 end
 
+-- Practice starts (RE-P014) -------------------------------------------------------------------------
+-- srk_proficiency N: a cycle that starts in Overgrown Ruins or Echoing Ruins begins at proficiency N,
+-- with the normal cap of 30, as djoole's Nexus mod 91 does for Overgrown Ruins with a pak (the idea is
+-- theirs; none of their files is used). The game's own start table is changed in memory:
+-- DA_ProficiencySettings.Defaults has one entry per restart biome, and the game reads it when the
+-- player's proficiency component begins play and at each death. Nothing is written to a file, and a
+-- restart of the game undoes it. The Tower's entry is left alone, and the daily challenge reads none of
+-- them (RE-P014). While it is on, the overlay's first line says "practice".
+local PROFICIENCY_SETTINGS = "/Game/Gameplay/Data/DA_ProficiencySettings.DA_ProficiencySettings"
+local PRACTICE_BIOMES = { [1] = "Overgrown Ruins", [2] = "Echoing Ruins" } -- RestartBiome, as EBiome (srk_seeds)
+local Practice = { level = nil, original = nil } -- original: [EBiome] = { level =, cap = }, from before the first change
+
+local function ProficiencySettings()
+    local Ok, Asset = pcall(function() return StaticFindObject(PROFICIENCY_SETTINGS) end)
+    if Ok and Valid(Asset) then return Asset end
+    local PC = PlayerController(true)
+    Ok, Asset = pcall(function() return PC.Pawn.ProficiencyComponent.Settings end)
+    return (Ok and Valid(Asset)) and Asset or nil
+end
+
+-- Sets the two restart biomes' entries: Level and OverrideMaxLevel from Want(EBiome, original), and
+-- reads them back. Returns the lines to show, or nil and why.
+local function WriteStarts(Want)
+    local Asset = ProficiencySettings()
+    if not Asset then return nil, "the game's proficiency settings are not loaded yet: start a cycle first" end
+    local Lines, Seen = {}, 0
+    local Ok, Err = pcall(function()
+        local Defaults = Asset.Defaults
+        for i = 1, Defaults:GetArrayNum() do
+            local Entry = Defaults[i]
+            local Biome = tonumber(Entry.RestartBiome)
+            if Biome and PRACTICE_BIOMES[Biome] then
+                Seen = Seen + 1
+                Practice.original = Practice.original or {}
+                if not Practice.original[Biome] then
+                    Practice.original[Biome] = { level = tonumber(Entry.Level), cap = tonumber(Entry.OverrideMaxLevel) }
+                end
+                local Level, Cap = Want(Biome, Practice.original[Biome])
+                Entry.Level = Level
+                Entry.OverrideMaxLevel = Cap
+                local NowLevel, NowCap = tonumber(Entry.Level), tonumber(Entry.OverrideMaxLevel)
+                Lines[#Lines + 1] = string.format("%s: starts at %s, cap %s%s", PRACTICE_BIOMES[Biome], tostring(NowLevel),
+                    (NowCap and NowCap >= 0) and tostring(NowCap) or "30 (the normal one)",
+                    (NowLevel == Level and NowCap == Cap) and "" or " (the write did not hold)")
+            end
+        end
+    end)
+    if not Ok then return nil, "the start table could not be changed: " .. tostring(Err) end
+    if Seen == 0 then return nil, "the start table has no entry for Overgrown Ruins or Echoing Ruins" end
+    return Lines
+end
+
+-- The practice level again after a cycle starts, in case the table was loaded anew.
+local function KeepPractice()
+    if not Practice.level then return end
+    local Level = Practice.level
+    local Lines, Why = WriteStarts(function() return Level, -1 end)
+    if not Lines then Out(nil, "practice start: " .. tostring(Why)) end
+end
+
 -- A cycle starting (srk_overlay's CycleStarted): a fresh one starts the run timer over; any other start
 -- (a resume, a continued cycle) keeps it only if it can be this cycle's, else line 12 shows -. The HUD
 -- that sent the event is the world the cycle time is read in.
 local function OnGameplayStarted(Hud)
+    KeepPractice()
     local T = CycleTime(Hud, true)
     local Stage = Seeds.Stage(Valid(Hud) and ReadFlags(Hud) or nil) -- the tutorial, or the restart that leaves it
     local Timer, Fresh = Overlay.CycleStarted(Ov.timer or Ov.pending, T, WallNow(), Ov.biomeName, Stage)
@@ -1466,7 +1527,7 @@ end
 local function Snapshot(Mode, Slow)
     local S = View.cache
     local PC = PlayerController(Slow)
-    S.version, S.set, S.fingerprint = Core.VERSION, SetName, State.fingerprint
+    S.version, S.set, S.fingerprint, S.practice = Core.VERSION, SetName, State.fingerprint, Practice.level
     if Slow or S.state == nil then S.state = Attempt(function() return OverlayState(PC) end) end
     S.layout, S.where = Ov.lastLoad, Ov.lastWhere
     if Ov.timer then
@@ -1660,6 +1721,7 @@ local function Status(Ar)
         .. (State.off and "off (srk_off: the game's own rolls; srk_apply or srk_use turns them back on)"
             or ("\"" .. tostring(SetName) .. "\" (" .. tostring(RulesPath) .. ")"))
         .. (State.rulesError and (" (" .. State.rulesError .. ")") or ""))
+    Out(Ar, "practice start: " .. (Practice.level and ("proficiency " .. Practice.level .. " (srk_proficiency off ends it)") or "off"))
     Out(Ar, "roll hook: " .. (HookDone and "registered" or "not registered yet (it registers when you spawn)")
         .. "; challenge-start hook: " .. (ChallengeHookDone and "registered" or "not registered"))
     local World = nil
@@ -1835,6 +1897,47 @@ RegisterConsoleCommandHandler("srk_lockdowns", function(FullCommand, Parameters,
         LockdownLines(Ar)
     end)
     if not Ok then Out(Ar, "srk_lockdowns failed: " .. tostring(Err)) end
+    return true
+end)
+-- srk_proficiency 0..30|off: the practice start above, until srk_proficiency off or a restart.
+RegisterConsoleCommandHandler("srk_proficiency", function(FullCommand, Parameters, Ar)
+    local Ok, Err = pcall(function()
+        local Word = type(Parameters) == "table" and Parameters[1] or nil
+        if Word == nil and type(FullCommand) == "string" then Word = FullCommand:match("^%S+%s+(%S+)") end
+        Word = Word ~= nil and tostring(Word):lower() or nil
+        local Level = Word and tonumber(Word) or nil
+        if Word == "off" then
+            if not Practice.level then
+                Out(Ar, "practice start: off already; cycles start at the game's own proficiency")
+                return
+            end
+            local Lines, Why = WriteStarts(function(_, Original) return Original.level, Original.cap end)
+            if not Lines then
+                Out(Ar, "practice start: " .. tostring(Why))
+                return
+            end
+            Practice.level = nil
+            Out(Ar, "practice start off: the game's own start values again, from your next cycle or death")
+            for _, Line in ipairs(Lines) do Out(Ar, "  " .. Line) end
+            return
+        end
+        if Level == nil or Level ~= math.floor(Level) or Level < 0 or Level > 30 then
+            Out(Ar, "srk_proficiency 0 to 30: cycles started in Overgrown Ruins or Echoing Ruins begin at that proficiency;"
+                .. " srk_proficiency off: the game's own. Now: "
+                .. (Practice.level and ("proficiency " .. Practice.level) or "off"))
+            return
+        end
+        local Lines, Why = WriteStarts(function() return Level, -1 end)
+        if not Lines then
+            Out(Ar, "practice start: " .. tostring(Why))
+            return
+        end
+        Practice.level = Level
+        Out(Ar, string.format("practice start: proficiency %d from your next cycle or death, until srk_proficiency off"
+            .. " or a restart; the overlay says \"practice\"", Level))
+        for _, Line in ipairs(Lines) do Out(Ar, "  " .. Line) end
+    end)
+    if not Ok then Out(Ar, "srk_proficiency failed: " .. tostring(Err)) end
     return true
 end)
 Command("srk_weapons", function(Ar) Weapons(Ar) end)
