@@ -18,7 +18,8 @@
 --          md_killall now ends each enemy through its health component, and md_slow adds a request to the
 --          game's own time dilation manager (RE-P036, RE-P041); neither needs a cheat manager any more.
 --          md_spawn loads a class before watching for it, so xN also works for an enemy not in memory yet.
---          Not run yet.
+--          Ran in game on 25 Dec: the screen route, the instant reopens, the menu's own close key, md_slow,
+--          md_money, md_give, md_spawn's cleared switch, md_ability and md_killall, by the log (README).
 --   0.5.0: md_biome, SpeedrunKit's srk_biome, now that SpeedrunKit keeps only what a run needs; md_spawn
 --          stands in for srk_spawn (a weapon pickup rolls with SpeedrunKit's rules when it is installed).
 --   0.4.4: switches the game's developer keys off on the cheat manager (Space's stat displays, M's debug
