@@ -936,9 +936,10 @@ end
 -- and the game's own goes back when a biome outside the Tower is entered, before that biome's player
 -- exists (RE-P025). The game is asked whether it is online at the door, at each biome change into the
 -- Tower and at each roll there; online, or when it can't be asked, the Tower is left to the game as before
--- 0.6.0. A run whose connection changes partway can mix the two, and whether an offline run uploads its
--- score later is not known (README, Limits). Only what the rest of the file calls is a local of the main
--- chunk, which is near Lua's limit of 200.
+-- 0.6.0. The game submits the score when the run ends, with no connection check of its own, and keeps
+-- nothing it couldn't send (RE-P029), so a connection that comes back before the end is not covered
+-- (README, Limits). Only what the rest of the file calls is a local of the main chunk, which is near Lua's
+-- limit of 200.
 local Tower = {
     partFor = nil, part = nil, warnings = {}, -- the set's part, read once for each rules table
     entering = false, -- from the door until the next biome change: rolls are the Tower's

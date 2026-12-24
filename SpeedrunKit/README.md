@@ -138,7 +138,7 @@ New in 0.6.0, for the runners' Tower practice: a set can have a Tower part, and 
 
 - **A start weapon.** The Tower's door takes your gear and hands out the default gun (RE-168). Just before it does, SpeedrunKit puts the set's `start_weapon` there, in the player and in the class defaults a restart's new player copies, so every restart inside the Tower starts with it too. Entering any biome outside the Tower puts the game's own back. The "just before" comes from a hook on `RemoveGear`, a native function, whose callback runs before it. The door Blueprint's own `Interact` is hooked too, but a Blueprint hook's callback runs after the function, so on its own it covers only the restarts. The technique is yakuzadeso's, from [Custom Starting Weapons](https://www.nexusmods.com/returnal/mods/54), in SpeedrunKit's own code.
 - **The set's rolls.** That gun, and every weapon you pick up in the Tower, rolls with the set's weapon picks; in `tower`, glitchless's. Tower weapons roll from the same table as any other (RE-076).
-- **Offline only.** SpeedrunKit asks the game's own `IsConnectedToServers` at the door, when the Tower starts and at each roll. Online, or when it can't be asked, the Tower is left to the game, so a run that starts online gets none of the set's rules. A run whose connection changes partway can mix the two, and whether an offline run uploads its score later is not known yet. The overlay's line 2 says which: "Tower rules on, offline, start Electropylon Driver" or "left to the game (Tower, online)".
+- **Offline only.** SpeedrunKit asks the game's own `IsConnectedToServers` at the door, when the Tower starts and at each roll. Online, or when it can't be asked, the Tower is left to the game, so a run that starts online gets none of the set's rules. The game submits a Tower score when the run ends, with no connection check of its own (RE-P029), so keep Steam offline until the run is over. Offline, the game's own submit fails and the game keeps nothing to send later; what Sony's leaderboard layer does with it is not known yet. The overlay's line 2 says which: "Tower rules on, offline, start Electropylon Driver" or "left to the game (Tower, online)".
 - **The main game:** `only = true` leaves the main game's rolls, layouts and lockdowns to the game, whatever else the set has (`srk_lockdowns` still works, as a command you type). Line 2 then says "rules for the Tower only". `tower` has it.
 
 Any set can have a Tower part: `tower = { enabled = true, only = false, start_weapon = "..." }` (`template.lua` explains it). Without one, as in `glitched` and `glitchless`, the Tower is left to the game. Since 0.6.0 a roll between the Tower's door and the Tower counts as the Tower's too.
@@ -165,7 +165,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - integrity and Obolites;
   - the room, and with forced lockdowns its class;
   - the game's own cycle time, and FPS;
-  - your kills since the cycle started or the Tower was entered, and how many a minute in real time (0.5.2; in minimal mode too, in the Tower only). They are counted whether the overlay is on or off, and `srk_status` says them too;
+  - your kills since the cycle started or the Tower was entered, and how many a minute in real time (0.5.2; in minimal mode too, in the Tower only). A kill counts when the enemy dies from your own hit; one killed by a hazard, a fall or another enemy doesn't (RE-P028). They are counted whether the overlay is on or off, and `srk_status` says them too;
   - deaths, cycles, loads and rolls;
   - the hooks registered, of five, and the problems count.
 
@@ -276,8 +276,9 @@ Type these in the console.
   - whether the Tower starts at all with Steam offline;
   - whether the game's `IsConnectedToServers` says false then. If it says true, the Tower part never runs;
   - whether the door's hand-out reads the default gun, as Custom Starting Weapons suggests, and whether the start weapon's traits come from its roll at the door;
-  - whether an offline run can upload its score later (asked of reverse engineering);
-  - co-op: only your own game is changed.
+  - what Sony's leaderboard layer does with a score it couldn't send. The game submits a Tower score when the run ends, with no connection check of its own, and keeps nothing it couldn't send (RE-P029). So the checks at the door, at the Tower's start and at each roll don't cover a connection that comes back before the run ends: keep Steam offline until the run is over.
+- **Your profile's local Tower bests** (best phase, room and score) are written by any scored run, online or not (RE-P029), so a run with a set's Tower part can set them.
+- **Co-op in the Tower, not tried:** the host rolls every player's weapons, the guest's too (RE-P031), so the host's set covers the guest's weapons. The start weapon goes into the class defaults that both players' restarts copy.
 - **Rolls left alone when something can't be checked:** if the challenge mode or the biome can't be read, the roll is left alone and `srk_status` counts it as "unchecked".
 - **Other things that still roll:** stat blocks, and the weapon-level bonus of improved and shop weapons.
 

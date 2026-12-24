@@ -5,8 +5,9 @@
 --   - the Tower's door hands out start_weapon instead of the Modified Sidearm SD-M8, and so does every
 --     restart inside the Tower;
 --   - that gun, and every weapon picked up in the Tower, rolls with the picks below.
--- Online, or when SpeedrunKit can't tell, the Tower is left to the game (README, "The Tower of Sisyphus",
--- has what that covers and what isn't known yet).
+-- Online, or when SpeedrunKit can't tell, the Tower is left to the game. Keep Steam offline until a run is
+-- over: the game sends a Tower score when the run ends (README, "The Tower of Sisyphus", has what that
+-- covers and what isn't known yet).
 --
 -- start_weapon takes a weapon's in-game name: Modified Sidearm SD-M8, Spitmaw Blaster, Rotgland Lobber,
 -- Tachyomatic Carbine, Hollowseeker, Pyroshell Caster, Electropylon Driver, Thermogenic Launcher,
