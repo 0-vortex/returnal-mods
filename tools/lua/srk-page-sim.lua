@@ -237,6 +237,14 @@ Check("ui is glitchless", (Read("/tmp/srk/rules/ui.lua") or ""):find("\n-- from:
 Fake.Run(7)
 Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.8.0") == "ui:glitchless be51fe", Shown(Tab2, "SpeedrunKit 0.8.0"))
 
+-- 0.7.0's trait level by the weapon's level, in the tower set
+Check("the trait level offers by weapon level", Row(Tab2, "Trait level") and Row(Tab2, "Trait level").values[2] == "by weapon level")
+Check("tower into ui", Pick(Tab2, "Template of ui", "tower"))
+Check("tower's trait level shown", Shown(Tab2, "Trait level") == "by weapon level", Shown(Tab2, "Trait level"))
+Check("tower's locked traits shown", Shown(Tab2, "Locked traits") == "none locked", Shown(Tab2, "Locked traits"))
+Check("tower's part shown", Shown(Tab2, "Tower part") == "on, offline only" and Shown(Tab2, "Tower only") == "yes")
+Check("tower in ui.lua", (Read("/tmp/srk/rules/ui.lua") or ""):find("trait_level = 0,", 1, true) ~= nil)
+
 -- The console ----------------------------------------------------------------------------------------
 local Prints = Output("srk_page prints")
 for Name, Print in pairs({ default = "6e4109", glitched = "5eb215", glitchless = "be51fe", tower = "e454ac" }) do
