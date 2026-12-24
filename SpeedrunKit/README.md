@@ -224,6 +224,7 @@ Report what the commands print, including any warning.
   - the daily-challenge and Tower checks.
 
   T1 and T2 check most of them. The daily-challenge check is not tested: until it is, type `srk_off` before a daily challenge, to be sure.
+- **Before alt-fires are unlocked,** while the profile lacks the flag `AltFireUnlocked`, the game rolls no traits at all: every weapon comes bare, whatever the rules say (RE-151; seen 24 Dec on an early test profile).
 - **Before the alt-fire tutorial,** while the profile lacks the flag `AltFireIntroduced`, the game gives every weapon Trackerswarm by itself, whatever the rules say. That doesn't go through the trait table.
 - **Traits your profile hasn't unlocked,** under the game's own rules (`default`, or a set without `disable_locked_traits`), can only come as the weapon's one locked trait. So on a fresh profile, a tier whose only allowed trait isn't unlocked often gives nothing. `glitched` and `glitchless` leave this as the game does (the runners' choice); `disable_locked_traits = true` in your own copy changes it.
 - **Alt-fires:** seven join the pool only once your profile has entered their biome, and they stay for good (`read in code`, RE-077). "No locked traits" doesn't change that.
