@@ -125,9 +125,13 @@ function Seeds.FoldersOf(Layouts, Generator, Seed)
 end
 
 -- A rules set's seeds, checked against the layout table:
--- { set = { [generator] = { [folder] = seed } }, others = "default" | "random" }, and the warnings.
+-- { set = { [generator] = { [folder] = seed } }, others = "default" | "random",
+--   drawn = { [generator] = { [folder] = number of seeds the seed was drawn from } } }, and the warnings.
+-- A biome takes one seed or a list. Each seed belongs to the story states whose folder holds it; when a
+-- list gives one story state several seeds, one of them is drawn at random, with Random(n) (1 to n;
+-- math.random unless given), so each rules load draws again (the runners, 24 Dec 2026).
 -- No seeds gives nil: the rules set fixes no layout.
-function Seeds.Normalize(Raw, Layouts)
+function Seeds.Normalize(Raw, Layouts, Random)
     local Warnings = {}
     local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
     if Raw == nil then return nil, Warnings end
@@ -135,7 +139,8 @@ function Seeds.Normalize(Raw, Layouts)
         Warn("seeds must be a table, not %s; no layout is fixed", type(Raw))
         return nil, Warnings
     end
-    local Norm = { set = {}, others = "default" }
+    local Norm = { set = {}, others = "default", drawn = {} }
+    local Candidates = {} -- [generator] = { [folder] = { seed, ... } in the list's order }
     for _, K in ipairs(SortedKeys(Raw)) do
         local V = Raw[K]
         if type(K) == "string" and Key(K) == "enabled" then
@@ -154,8 +159,8 @@ function Seeds.Normalize(Raw, Layouts)
                 Warn("seeds[%q] must be a seed or a list of seeds; ignored", B.name)
             else
                 local List = type(V) == "table" and V or { V }
-                local Set = Norm.set[B.generator] or {}
-                Norm.set[B.generator] = Set
+                local Set = Candidates[B.generator] or {}
+                Candidates[B.generator] = Set
                 for _, Seed in ipairs(List) do
                     if math.type(Seed) ~= "integer" then
                         Warn("seeds[%q]: %s is not a whole number; ignored", B.name, tostring(Seed))
@@ -172,11 +177,14 @@ function Seeds.Normalize(Raw, Layouts)
                                 Elsewhere and (" (it is one of " .. Elsewhere .. ")") or "")
                         end
                         for _, Folder in ipairs(In) do
-                            if Set[Folder] then
-                                Warn("seeds[%q]: %d and %d are both for the story state %s; %d is used",
-                                    B.name, Set[Folder], Seed, Folder, Set[Folder])
+                            local Pool = Set[Folder] or {}
+                            Set[Folder] = Pool
+                            local Again = false
+                            for _, Had in ipairs(Pool) do Again = Again or Had == Seed end
+                            if Again then
+                                Warn("seeds[%q]: %d is given twice; it counts once", B.name, Seed)
                             else
-                                Set[Folder] = Seed
+                                Pool[#Pool + 1] = Seed
                             end
                         end
                     end
@@ -184,7 +192,28 @@ function Seeds.Normalize(Raw, Layouts)
             end
         end
     end
+    Random = Random or math.random
+    for _, Generator in ipairs(SortedKeys(Candidates)) do
+        for _, Folder in ipairs(SortedKeys(Candidates[Generator])) do
+            local Pool = Candidates[Generator][Folder]
+            local Index = 1
+            if #Pool > 1 then
+                local Ok, Drawn = pcall(Random, #Pool)
+                if Ok and math.type(Drawn) == "integer" and Drawn >= 1 and Drawn <= #Pool then Index = Drawn end
+                Norm.drawn[Generator] = Norm.drawn[Generator] or {}
+                Norm.drawn[Generator][Folder] = #Pool
+            end
+            Norm.set[Generator] = Norm.set[Generator] or {}
+            Norm.set[Generator][Folder] = Pool[Index]
+        end
+    end
     return Norm, Warnings
+end
+
+-- How many seeds the seed of Generator's Folder was drawn from, or nil when the set gave it one.
+function Seeds.Drawn(Norm, Generator, Folder)
+    local D = type(Norm) == "table" and Norm.drawn and Norm.drawn[Generator] or nil
+    return D and D[Folder] or nil
 end
 
 -- The seed for a load of Generator in Folder, and where it comes from:

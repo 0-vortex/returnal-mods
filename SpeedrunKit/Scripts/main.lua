@@ -146,6 +146,9 @@ end
 
 local Core = Load("srk_core")
 local Seeds = Load("srk_seeds")
+-- A rules set's list of seeds for one story state draws one at each rules load (srk_seeds' Normalize),
+-- so the draws must differ between start-ups.
+pcall(math.randomseed, os.time())
 local Overlay = Load("srk_overlay")
 local Lockdowns = Load("srk_lockdowns")
 
@@ -687,6 +690,19 @@ local function PrepareSeeds(Ar)
         Norm and ("fixed by the set \"" .. tostring(SetName) .. "\"") or "the game's own", #Warnings,
         #Warnings > 0 and " (srk_status lists them)" or ""))
     for i = 1, math.min(#Warnings, 5) do Out(Ar, "  " .. Warnings[i]) end
+    -- A story state given several seeds got one at random for this load (srk_seeds' Normalize).
+    for _, B in ipairs(Norm and Seeds.BIOMES or {}) do
+        local Drawn = Norm.drawn[B.generator] or {}
+        local Folders = {}
+        for Folder in pairs(Drawn) do Folders[#Folders + 1] = Folder end
+        table.sort(Folders)
+        for _, Folder in ipairs(Folders) do
+            local Named = Seeds.StateName(B.generator, Folder)
+            Out(Ar, string.format("layouts: %s, story state %s%s: %d, drawn at random from %d seeds for this load"
+                .. " (srk_apply draws again)", B.name, Folder, Named and (" (" .. Named .. ")") or "",
+                Norm.set[B.generator][Folder], Drawn[Folder]))
+        end
+    end
 end
 
 -- Waits until the load under way is over (Seeds.Outcome), logs it, then puts both variables back.
@@ -797,8 +813,10 @@ local function LayoutLines(Ar, World)
                 local Folder = Seeds.Folder(Entry.order, Flags)
                 local Seed, Source = Seeds.Pick(Layout.norm, Layout.layouts, B.generator, Folder)
                 local Named = Seeds.StateName(B.generator, Folder)
-                Out(Ar, string.format("  %s: story state %s%s, %s (%s)", B.name, Folder, Named and (" (" .. Named .. ")") or "",
-                    Seed and tostring(Seed) or "random", Source))
+                local Drawn = Seeds.Drawn(Layout.norm, B.generator, Folder)
+                Out(Ar, string.format("  %s: story state %s%s, %s (%s%s)", B.name, Folder, Named and (" (" .. Named .. ")") or "",
+                    Seed and tostring(Seed) or "random", Source,
+                    (Drawn and Source == "set") and (", drawn from " .. Drawn .. " for this load") or ""))
             else
                 Out(Ar, "  " .. B.name .. ": " .. (Entry and "the story flags can't be read now" or "not in the layout table"))
             end

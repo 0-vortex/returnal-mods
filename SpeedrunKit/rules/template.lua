@@ -126,9 +126,11 @@ return {
     -- The layouts of biomes 1 to 6, through the game's own forced seed. Leave seeds out to keep the
     -- game's own layouts (the default set does). A biome takes one seed, or a list of seeds, one for
     -- each story state you want fixed (for example a fresh save's first visit and a full-unlock save):
-    -- a seed belongs to one story state (one Overgrown Ruins seed to two), and SpeedrunKit finds which. The editor's Layout
-    -- section lists every layout with its seed. A seed that is no layout of its biome is ignored with
-    -- a warning. Room dressing, enemies and loot stay random whatever the seed.
+    -- a seed belongs to one story state (one Overgrown Ruins seed to two), and SpeedrunKit finds which.
+    -- Several seeds for the same story state are a draw: each read of the rules (start-up, srk_apply,
+    -- srk_use) picks one of them at random, as glitched and glitchless do for Derelict Citadel's fast
+    -- towers. The editor's Layout section lists every layout with its seed. A seed that is no layout of
+    -- its biome is ignored with a warning. Room dressing, enemies and loot stay random whatever the seed.
     -- Lockdowns: false keeps only the ones that come every time, except Overgrown Ruins' big rooms
     -- before the teleporter (README, "Forced lockdowns only").
     -- random_lockdowns = false,

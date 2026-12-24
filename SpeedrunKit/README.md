@@ -1,8 +1,10 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.2 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.3 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
 
-**Status of 0.4.2, 24 Dec 2026:** 0.4.0, plus three changes. Forced lockdowns also open Overgrown Ruins' big rooms before the teleporter (the runners' clips); the shotgun and healer obelisk rooms still lock. Practice starts come with `srk_proficiency`. The log tells a weapon that already had its traits from a roll. The first two aren't run in game yet. (0.4.1, given out on 24 Dec only as a zip, opened every Overgrown Ruins lockdown; 0.4.2 replaces it.)
+**Status of 0.4.3, 24 Dec 2026:** 0.4.2, plus seed lists: when a set gives one story state several seeds, each read of the rules draws one of them at random. `glitched` and `glitchless` now draw Derelict Citadel's first visit from its 103 fast-tower layouts, and leave every other layout to the game. Not run in game yet.
+
+**Status of 0.4.2, 24 Dec 2026:** 0.4.0, plus three changes. Forced lockdowns also open Overgrown Ruins' big rooms before the teleporter (the runners' clips); the shotgun and healer obelisk rooms still lock. That worked as intended in game (the user, 24 Dec). Practice starts come with `srk_proficiency`, not run in game yet. The log tells a weapon that already had its traits from a roll. (0.4.1, given out on 24 Dec only as a zip, opened every Overgrown Ruins lockdown; 0.4.2 replaces it.)
 
 **Status of 0.4.0, 24 Dec 2026:** the runners' `glitched` and `glitchless`, with their fixed layouts switched off. The overlay is seen in game, on the right, left-justified and outlined. Forced lockdowns only: its hooks register and the room switch reads each room and its class in game, but a random room with its doors open isn't seen yet.
 
@@ -48,7 +50,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
-| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Fixed layouts for biomes 1 to 6 are in the file, switched off (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Derelict Citadel's first visit is one of its 103 fast-tower layouts, drawn at random at each read of the rules; every other layout is the game's own (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
@@ -56,12 +58,12 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, th
 
 ## Fixed layouts
 
-`glitched` and `glitchless` carry fixed layouts for biomes 1 to 6: which rooms there are and how they connect, the same on every run and every machine. They ship switched off (`enabled = false` in the set's `seeds`, the runners' choice), so the game picks every layout; set it to `true` to fix them. A set of your own without `enabled` keeps its seeds on. `default` has no seeds.
+A rules set can fix a biome's layout: which rooms there are and how they connect, the same on every run and every machine. `glitched` and `glitchless` fix one since 0.4.3: Derelict Citadel's first visit is one of the 103 layouts whose central tower is the fast one (six grapple hooks and a floater on its lower floor, `CI_CentralTower_Floor_05`), drawn at random each time SpeedrunKit reads the rules (the runners, 24 Dec 2026). Every other layout is the game's own (`others = "random"`). The single picks of 0.2.0 for all six biomes, below, are kept in both files, commented out. `enabled = false` in a set's `seeds` keeps them in the file and leaves every layout to the game; a set of your own without `enabled` keeps its seeds on. `default` has no seeds.
 
 - **How it works.** Just before a biome's layout is picked, SpeedrunKit sets the game's own forced seed, `HMQ.LevelGenCacheForcedSeed`, to that biome's seed.
   - It turns the game's flag fallback, `HMQ.LevelGenFlagFallback`, off first. So if a seed doesn't fit your save, that load fails instead of stripping story flags from your profile (RE-083): the loading screen never finishes, `UE4SS.log` says `THE LOAD FAILED`, and you quit the game. Your profile is unchanged.
   - After the load it puts both back.
-- **The seeds,** the same in both sets: one per biome, for its first visit in a run. Each is the shortest route to the boss of its story state, through every stop the boss's door needs, teleporting where that saves the walk (a teleport weighed as 60 m, 5 to 10 s), with each expected lockdown on the route weighed as 250 m (about 30 s). A room counts once, at its chance of locking: 1 if it locks on every first visit, 1 for every Overgrown Ruins relay room (the runners see them lock), else the share of its enemy templates that carry a lockdown:
+- **The single picks of 0.2.0,** commented out in both sets: one per biome, for its first visit in a run. Each is the shortest route to the boss of its story state, through every stop the boss's door needs, teleporting where that saves the walk (a teleport weighed as 60 m, 5 to 10 s), with each expected lockdown on the route weighed as 250 m (about 30 s). A room counts once, at its chance of locking: 1 if it locks on every first visit, 1 for every Overgrown Ruins relay room (the runners see them lock), else the share of its enemy templates that carry a lockdown:
 
   | Biome | Seed | Route |
   |---|---|---|
@@ -72,11 +74,11 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, th
   | Fractured Wastes | `2261624291` | no boss: 24 rooms and 3,513 m walked, with 3 teleports: the three keys (`IC_Key_Mainpath_00`), then the door (`IC_BiomeExit_00`); 4.5 expected lockdowns, one of them an arena |
   | Abyssal Scar | `2947551009` | 28 rooms, 7,073 m: the Delphic Visor (`UR_EyeOfTruthPlatform_00`), the key on its platforms (`UR_BossKey_Platforms_00`), the key's altar (`UR_Altar_BossKey_00`), then the boss. The biome has no teleporters. Without the altar it is 5,065 m, still the shortest |
 
-- **The tutorial.** A new save's first play of Overgrown Ruins is the tutorial, story state `000000000000`. Every run restarts the cycle at its first brute, so its layout doesn't matter: it gets the layout table's default. The run's first map is the cycle after it, story state `100100000000` (FirstPlay and ChaserIntro set), and that is the state the seed is for. `srk_status` and the overlay name both states.
+- **The tutorial.** A new save's first play of Overgrown Ruins is the tutorial, story state `000000000000`. Every run restarts the cycle at its first brute, so its layout doesn't matter: with the single picks and `others = "default"`, it gets the layout table's default. The run's first map is the cycle after it, story state `100100000000` (FirstPlay and ChaserIntro set), and that is the state the seed is for. `srk_status` and the overlay name both states.
 - **Every other story state** gets one fixed layout too: the cycle after a death, or a save with more progress. It comes from SpeedrunKit's layout table (`others = "default"`, which is also what leaving `others` out means). `others = "random"` leaves those to the game.
 - **To change a biome's layout,** replace its seed in your own copy of a set.
-  - A biome can take a list of seeds, one per story state: `["Overgrown Ruins"] = { 3273257192, 398916269 }`.
-  - Each seed belongs to one story state, and SpeedrunKit finds which. A single Overgrown Ruins seed belongs to two, and works in both.
+  - A biome can take a list of seeds: `["Overgrown Ruins"] = { 3273257192, 398916269 }`. Each seed belongs to one story state, and SpeedrunKit finds which; a single Overgrown Ruins seed belongs to two, and works in both.
+  - **Several seeds for one story state are a draw** (since 0.4.3): each time SpeedrunKit reads the rules, at start-up or with `srk_apply` or `srk_use`, it draws one of them at random, and that one is the layout until the next read. The log says which seed was drawn, from how many, and `srk_status` lists it as `drawn from N for this load`; the overlay's "next" lines show it. A seed given twice counts once.
   - A seed that isn't a layout of that biome is ignored, with a warning in `srk_status`.
   - The editor's Layout section lists every layout with its seed.
 - **What stays random:** each room's dressing (hazards, props), the enemies and the loot. The game draws them as each room loads (RE-082), and no seed fixes them.
@@ -133,8 +135,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `97a012` (`ad9d91` in 0.4.0);
-  - `glitchless`: `1cdfd1` (`fc966b` in 0.4.0);
+  - `glitched`: `d74165` (`97a012` in 0.4.2, `ad9d91` in 0.4.0);
+  - `glitchless`: `5ae6ec` (`1cdfd1` in 0.4.2, `fc966b` in 0.4.0);
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.

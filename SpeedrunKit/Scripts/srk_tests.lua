@@ -323,10 +323,23 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         local N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 30, 40 }, others = "default" }, L)
         Check("seeds: normalize a list", N ~= nil and N.set.AlienForest["00"] == 30 and N.set.AlienForest["10"] == 40
             and N.others == "default" and #W == 0, W and W[1])
-        -- Each ignored with a warning: a second seed of one folder (the first wins), a seed in no folder,
-        -- another biome's seed, a fraction, two out of range, a key that is no biome, and a bad others.
-        N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 10, 30, 99, 7, 1.5, -3, 4294967296 }, Overgrwn = 1, others = "sometimes" }, L)
+        -- Each ignored with a warning: a seed given twice, a seed in no folder, another biome's seed, a
+        -- fraction, two out of range, a key that is no biome, and a bad others. 10 and 30 share a folder,
+        -- so one of them is drawn (here the first).
+        N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 10, 30, 10, 99, 7, 1.5, -3, 4294967296 }, Overgrwn = 1, others = "sometimes" },
+            L, function() return 1 end)
         Check("seeds: normalize warnings", N ~= nil and N.set.AlienForest["00"] == 10 and N.others == "default" and #W == 8, W and #W)
+        N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 10, 20, 30 } }, L, function() return 2 end)
+        Check("seeds: a story state given several seeds draws one", N ~= nil and N.set.AlienForest["00"] == 20
+            and Seeds.Drawn(N, "AlienForest", "00") == 3 and #W == 0, W and W[1])
+        N = Seeds.Normalize({ ["Overgrown Ruins"] = { 10, 20, 30, 40 } }, L, function() return 3 end)
+        Check("seeds: a list over two story states draws only where it gives several", N.set.AlienForest["00"] == 30
+            and N.set.AlienForest["10"] == 40 and Seeds.Drawn(N, "AlienForest", "10") == nil)
+        N = Seeds.Normalize({ ["Overgrown Ruins"] = { 10, 20 } }, L, function() return 99 end)
+        Check("seeds: a draw out of range takes the first", N.set.AlienForest["00"] == 10)
+        local Seen = {}
+        for _ = 1, 40 do Seen[Seeds.Normalize({ ["Overgrown Ruins"] = { 10, 20, 30 } }, L).set.AlienForest["00"]] = true end
+        Check("seeds: math.random draws each of three within 40 reads", Seen[10] and Seen[20] and Seen[30])
         Check("seeds: normalize nothing", Seeds.Normalize(nil, L) == nil)
         N, W = Seeds.Normalize("x", L)
         Check("seeds: normalize a non-table", N == nil and #W == 1)
@@ -588,30 +601,29 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
                     and S.force_trait_level == -1 and S.one_kill_level_up == false and #SW == 0)
             end
         end
-        -- The layouts: glitched and glitchless fix the six first visits, default and the template nothing.
+        -- The layouts: glitched and glitchless draw Derelict Citadel's first visit from the 103 fast
+        -- towers and leave every other layout to the game; default and the template fix nothing.
         if Seeds and Layouts then
-            local SHIPPED = { CrimsonDesert_TE = 1061790627, Citadel = 3397508375,
-                Swamp = 2570108076, IceComplex = 2261624291, UnderwaterRuins = 2947551009 }
             for _, Name in ipairs({ "glitched", "glitchless" }) do
                 local Set = Sets[Name]
                 if Set then
-                    local N, W = Seeds.Normalize(Set.seeds, Layouts)
+                    local N, W = Seeds.Normalize(Set.seeds, Layouts, function() return 1 end)
                     Check(Name .. ": seeds without warnings", N ~= nil and #W == 0, W[1])
-                    Check(Name .. ": fixed layouts shipped off (seeds.enabled = false)", Seeds.Enabled(Set.seeds) == false)
+                    Check(Name .. ": seeds on, every other layout to the game", Seeds.Enabled(Set.seeds) == true
+                        and N ~= nil and N.others == "random")
                     for _, B in ipairs(Seeds.BIOMES) do
                         local First = string.rep("0", #Layouts.generators[B.generator].order)
                         local S, Src = Seeds.Pick(N, Layouts, B.generator, First)
-                        if B.generator == "AlienForest" then
-                            -- The tutorial: left to the table's default, since every run restarts at the first brute.
-                            Check(Name .. ": the tutorial gets the table's default", Src == "default", tostring(S) .. " " .. tostring(Src))
+                        if B.generator == "Citadel" then
+                            Check(Name .. ": Derelict Citadel's first visit draws from the 103 fast towers", Src == "set"
+                                and Seeds.Drawn(N, "Citadel", First) == 103, tostring(S) .. " " .. tostring(Src))
                         else
-                            Check(Name .. ": first visit of " .. B.name, S == SHIPPED[B.generator] and Src == "set",
+                            Check(Name .. ": first visit of " .. B.name .. " left to the game", S == nil and Src == "random",
                                 tostring(S) .. " " .. tostring(Src))
                         end
                     end
-                    -- The run's first map: Overgrown Ruins after the tutorial, left by a restart at the first brute.
                     local After, AfterSrc = Seeds.Pick(N, Layouts, "AlienForest", "100100000000")
-                    Check(Name .. ": Overgrown Ruins after the tutorial", After == 3273257192 and AfterSrc == "set",
+                    Check(Name .. ": Overgrown Ruins after the tutorial left to the game", After == nil and AfterSrc == "random",
                         tostring(After) .. " " .. tostring(AfterSrc))
                 end
             end
