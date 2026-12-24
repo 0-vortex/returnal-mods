@@ -3,7 +3,7 @@ return {
     -- The rules set used from start-up: the name of a file in the rules folder, without ".lua".
     -- Shipped: "default" (the game's own rolls and layouts), "glitched" and "glitchless" (their
     -- weapon rules and fixed layouts for biomes 1 to 6), and "tower" (the Tower of Sisyphus only,
-    -- offline only: a start weapon and glitchless's picks). In game, srk_use NAME switches to another
+    -- offline only, with the runners' weapon picks). In game, srk_use NAME switches to another
     -- set until the game is restarted.
     rules = "default",
 

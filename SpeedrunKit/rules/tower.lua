@@ -5,9 +5,10 @@
 -- file to another name in this folder, for example mytower.lua, and type srk_use mytower.
 --
 -- While the game says it is offline:
---   - the Tower's door hands out start_weapon instead of the Modified Sidearm SD-M8, and so does every
---     restart inside the Tower. That gun comes with its alt-fire only (its weapon's altfire below); the
---     tier picks show on weapons that drop;
+--   - the Tower's door hands out the Modified Sidearm SD-M8, as in the game (the runners' choice). A
+--     weapon's in-game name in start_weapon hands out that gun instead, at every restart inside the
+--     Tower too. The gun the door hands out comes with its alt-fire only (its weapon's altfire below);
+--     the tier picks show on weapons that drop;
 --   - every weapon in the Tower rolls with the picks below;
 --   - the main game is left to the game.
 -- Online, the Tower is left to the game. Keep Steam offline until a run is over: the game sends a Tower
@@ -16,7 +17,7 @@ return {
     tower = {
         enabled = true,
         only = true,                            -- true: the main game is left to the game
-        start_weapon = "Electropylon Driver",   -- a weapon's in-game name, as below; "" keeps the sidearm
+        start_weapon = "",                      -- "" keeps the sidearm; or a weapon's in-game name, as below
     },
 
     -- These alt-fires never roll; a weapon's own altfire below wins over this list. Blast Shell,

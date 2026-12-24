@@ -759,7 +759,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
     -- The set tower (0.6.0): the Tower only, with the runners' picks from their phase3 file (24 Dec 2026).
     if Sets and Sets.tower then
         local Part, PW = Core.TowerPart(Sets.tower.tower)
-        Check("tower set: its Tower part", Part ~= nil and Part.enabled == true and Part.only == true and Part.start ~= nil
+        Check("tower set: its Tower part", Part ~= nil and Part.enabled == true and Part.only == true and Part.start == nil
             and #PW == 0, PW[1])
         local Plan, Warnings = Resolve(Sets.tower)
         Check("tower set: no warnings", #Warnings == 0, Warnings[1])
