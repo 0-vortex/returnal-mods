@@ -56,7 +56,7 @@ If the new hook doesn't fire, step 1's level stands: right for ordinary pickups,
 ## Known, and not known yet
 
 - **Known since 0.6.0's test:** a hook on a native function catches a call from a Blueprint in this game (`RemoveGear`, called by the Tower's door; RESEARCH.md, R48).
-- **Seen in game on 24 Dec** (RESEARCH.md, R53): the levels of the table, the hook during the roll and nothing locked. Not seen yet: an Improved pickup, and the fourth trait from weapon level 25.
+- **Seen in game on 24 Dec** (RESEARCH.md, R54): the levels of the table, the hook during the roll and nothing locked. Not seen yet: an Improved pickup, and the fourth trait from weapon level 25.
 
 ## To check it
 

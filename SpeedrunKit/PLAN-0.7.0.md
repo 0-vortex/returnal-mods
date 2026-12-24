@@ -102,7 +102,7 @@ end
 
 ### Task 4: the set `tower`, the docs and the version
 
-**Files:** Modify `SpeedrunKit/rules/tower.lua`, `SpeedrunKit/rules/template.lua`, `SpeedrunKit/README.md`, `SpeedrunKit/RESEARCH.md` (row R52), `SpeedrunKit/Scripts/srk_core.lua` (`Core.VERSION`), the header of `SpeedrunKit/Scripts/main.lua`. Test `SpeedrunKit/Scripts/srk_tests.lua` ("The set tower").
+**Files:** Modify `SpeedrunKit/rules/tower.lua`, `SpeedrunKit/rules/template.lua`, `SpeedrunKit/README.md`, `SpeedrunKit/RESEARCH.md` (row R53), `SpeedrunKit/Scripts/srk_core.lua` (`Core.VERSION`), the header of `SpeedrunKit/Scripts/main.lua`. Test `SpeedrunKit/Scripts/srk_tests.lua` ("The set tower").
 
 - [ ] **Step 1: Write the failing test**
 
