@@ -35,6 +35,6 @@ return {
     },
     repair = { on = false, hold_at = 0.99 },
 
-    melee_key = "auto",   -- or a UE4SS key name, such as "N"; the probe's key read needs a name
+    melee_key = "auto",   -- or the key's Unreal name, such as "N", "LeftMouseButton" or "SpaceBar"; the probe's key read needs one
     keys = { toggle = "F4", cleave = "F3" },   -- Shift + the cleave key switches the camera
 }

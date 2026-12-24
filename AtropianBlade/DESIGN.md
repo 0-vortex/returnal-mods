@@ -369,7 +369,7 @@ return {
     },
     repair = { on = false, hold_at = 0.99 },
 
-    melee_key = "auto",   -- or a UE4SS key name, if the game's binding can't be read
+    melee_key = "auto",   -- or the key's Unreal name ("N", "LeftMouseButton"), if the game's binding can't be read
     keys = { toggle = "F4", cleave = "F3" },   -- Shift + the cleave key switches the camera
 }
 ```
@@ -384,6 +384,7 @@ return {
 ## How it works
 
 - **Finding the blade.** The player's `CurrentMeleeWeapon` (RE-149). With no blade, at the title, in a menu or in a cutscene, the mod does nothing.
+  - "No blade" is not how the mod knows it is at the title. SpeedrunKit's in-game log of 23 Dec shows biome 0 there, with a blade already set up for a character. So the mod also does nothing in biome 0.
 - **Writing and restoring.**
   - Everything the mod writes belongs to one blade, to one modifier on the player, or to the player's health. A new blade or a new modifier starts with the game's values.
   - A new blade passes `PlayerWeapon:MulticastSetupWeaponForPlayer` (RE-153; SpeedrunKit has seen the blade pass there in game). The mod writes its values then, and checks them again before each swing.
@@ -469,6 +470,7 @@ The reverse-engineering session has answered most of it. The ids are those of `a
 | Round 5 | The live ability object; the height limits; Adrenaline Fury's numbers; the low band's time limit; a fall out of the world | the cut; the chain; scaled items; the auto-repair | **answered:** RE-158, RE-159, RE-154 |
 | Round 6 | What the melee ability's level 2 changes (a lead, below) | whether the game has an upgraded blade of its own | **answered:** RE-162. Nothing on this blade |
 | — | Whether the enemy list still holds enemies that are dying | a chain swing wasted on a dying enemy | not read; check 2 shows it |
+| Round 7 | Whether items a player holds in a cycle carry into the Tower or a daily challenge, and how a mod takes a given item away again | whether the kit's items must be removed before either | asked, not read |
 
 All of the answers are `read in code`, untested. Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
 

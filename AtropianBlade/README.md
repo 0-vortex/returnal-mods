@@ -15,7 +15,7 @@ The Infinite Chaos Atropian Blade for Returnal on PC: a faster swing, a higher r
 
 1. Back up your save folder ([where it is](https://github.com/0-vortex/returnal-mods#save-folders)). For check 1, use a separate profile.
 2. Copy the `AtropianBlade` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, the folder that holds `mods.txt`. The `enabled.txt` file inside makes UE4SS start it with the game.
-3. In `Mods/AtropianBlade/settings.lua`, set `melee_key` to your melee key's UE4SS name, such as `"N"`. The probe's key read needs it.
+3. In `Mods/AtropianBlade/settings.lua`, set `melee_key` to your melee key's Unreal name, such as `"N"`, `"LeftMouseButton"` or `"SpaceBar"`. The probe's key read needs it.
 4. Put Steam in offline mode, as for every mod here.
 
 To uninstall, delete the folder.
@@ -30,9 +30,9 @@ Type these in the console. The answers go to the console and to `ue4ss/UE4SS.log
 | `blade test` | The self-test of the pure logic. Expected: `self-test: 27 passed, 0 failed` |
 | `blade reload` | Reads `settings.lua` again |
 | `blade probe` | The probe's status: each hook and how often it fired, the blade's values, your integrity, the states that are on |
-| `blade probe names` | Writes the functions and properties of the blade, the melee ability, your health and more to `UE4SS.log`, by name and type |
+| `blade probe names` | Writes the functions and properties of the blade, the melee ability, your health and more to `UE4SS.log`, by name and type. In a cycle only |
 
-The probe's test commands each make one write or one call. They refuse without a blade, and in the Tower and a daily challenge.
+The probe's test commands each make one write or one call. They refuse without a blade, at the title, and in the Tower and a daily challenge.
 
 | Command | Does |
 |---|---|
@@ -55,37 +55,44 @@ The probe's test commands each make one write or one call. They refuse without a
 
 ## Check 1
 
-About fifteen minutes, in one launch, on a profile that has the sword. Type each line in the console, then do what follows it. If the game crashes, stop there: the last lines of `UE4SS.log` say what was being tried.
+About fifteen minutes, in one launch, on a profile that has the sword. Type each line in the console, then do what follows it.
+
+- **If the game crashes,** stop there: the last lines of `UE4SS.log` say what was being tried.
+- **If you die,** the probe's values and states are gone with that character. Type the last command again.
 
 1. **At the title.** Wait until `UE4SS.log` shows `[AtropianBlade] 0.1.0-probe loaded` (UE4SS takes about 2 minutes). Then:
    - `blade test`. Expected: `self-test: 27 passed, 0 failed`.
-   - `blade`. Expected: the settings, then `allowed: no` and `blade: none`, since no cycle is running.
+   - `blade`. Expected: the settings, then `allowed: no (no biome: the title, or between biomes; biome 0)`. The blade line may already say `found`: the title screen has a character with a blade.
 2. **In a cycle, with the sword.**
-   - `blade`. Expected: `allowed: yes` and `blade: found`.
+   - `blade`. Expected: `allowed: yes`, with the biome's number, and `blade: found`.
    - `blade probe`. Expected: each hook `in`.
 3. **Plain swings.** Swing three times at an enemy and three times at nothing. Then hold melee for two seconds.
 4. **The names.** `blade probe names`.
-5. **The killing hit.**
+5. **A swing with no press.** Facing an enemy: `blade probe swing`. Note whether your character swung.
+6. **The killing hit.**
    - `blade probe low`, then let an enemy hit you until one more hit would kill you. `blade probe` shows your integrity.
    - `blade probe repair on`, then take that hit. A fall into a pit counts too: the game treats it as a hit of 0.7.
    - Note whether you lived. Then `blade probe repair off`.
-6. **Cut and restart.**
+7. **Cut and restart.**
    - `blade probe chain 6`, then press melee once at an enemy.
+   - `blade probe`. Expected: `states on: none`. If a chain is still on, `blade probe reset`.
    - `blade probe chain 6 now`, then press melee once at an enemy.
-7. **The blade's values.**
-   - `blade probe speed 2`, then two swings.
-   - `blade probe hitstop off`, then two swings at an enemy.
+   - `blade probe` again, with the same check.
+8. **The blade's values.**
+   - `blade probe speed 2`, then two swings. Then `blade probe speed 1`.
+   - `blade probe hitstop off`, then two swings at an enemy. Then `blade probe hitstop on`.
    - `blade probe cooldown 0.25`, then four swings.
-   - `blade probe cooldown 0` and `blade probe interrupt on`, then press melee as fast as you can for three seconds. Then `blade probe interrupt off`.
-8. **Aiming.**
+   - `blade probe cooldown 0` and `blade probe interrupt on`, then press melee as fast as you can for three seconds.
+   - `blade probe air 3`, then jump and press melee as often as you can before you land. Then `blade probe interrupt off`.
+9. **Aiming.**
    - With an enemy straight ahead and none to your right: `blade probe turn 90`.
    - `blade probe view 90`.
-9. **Items, enemies, the key.**
+10. **Items, enemies, the key.**
    - `blade probe give emergency melee`.
    - `blade probe enemies`.
    - `blade probe key`, then press and hold melee.
-10. **The notice, last,** because it is the likeliest to crash: `blade probe notice`.
-11. `blade probe reset`, then quit.
+11. **The notice, last,** because it is the likeliest to crash: `blade probe notice`.
+12. `blade probe reset`, then quit.
 
 **What to send back:** `UE4SS.log`, and six things you saw:
 - whether you lived through the killing hit;
@@ -100,8 +107,10 @@ About fifteen minutes, in one launch, on a profile that has the sword. Type each
 - **By itself, nothing.** Its hooks only write lines to `UE4SS.log`.
 - **By your commands,** in memory only: the values of your current blade, the speed of a swing's animation while it plays, your character's and your view's direction, your integrity, and one item on you. It writes no file, no save and no flag.
 - **It never writes a shared game object,** such as an attack or an animation that every blade uses, the Tower's and the daily challenge's included.
-- **In the Tower and in a daily challenge** every probe command refuses, and what the probe wrote is put back when you enter either. So it is for the rest of the game session once a daily challenge has been started.
+- **In the Tower and in a daily challenge** every probe command refuses, and what the probe wrote is put back when you enter either, and again before any swing there. So it is for the rest of the game session once a daily challenge has been started.
+- **At the title** the probe refuses too: the game reads no biome there.
 - **Kills are the game's own.** A kill with the blade counts in your profile as in any play. `blade probe give` uses the game's call that records nothing (read in code, RE-157).
+- **A given item stays for that cycle,** as a collected one would. Whether it would carry into the Tower is not read yet, so don't enter the Tower in a cycle where you gave one.
 
 ## Not known yet
 

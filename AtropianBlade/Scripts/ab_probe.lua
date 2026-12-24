@@ -69,11 +69,22 @@ return function(Game, Core)
         return Ok and Equal or false
     end
 
+    -- Why a read gave nothing, said once for each distinct reason, so a "-" in the log can be explained.
+    local Problems = {}
+    local function Problem(What, Err)
+        local Line = What .. ": " .. tostring(Err)
+        if not Problems[Line] then
+            Problems[Line] = true
+            Out(nil, "probe: " .. Line .. " (said once)")
+        end
+    end
+
     -- A number, boolean or object property of an object, by a name this file gives. nil if unreadable.
     local function Read(Object, Name)
         if not Valid(Object) then return nil end
         local Ok, Value = pcall(function() return Object[Name] end)
         if Ok then return Value end
+        Problem("reading " .. tostring(Name), Value)
         return nil
     end
 
@@ -97,7 +108,7 @@ return function(Game, Core)
     local function Once(What)
         if not Announced[What] then
             Announced[What] = true
-            Out(nil, "about to " .. What .. " (said once; it is read at every event line)")
+            Out(nil, "about to " .. What .. " (said once)")
         end
     end
 
@@ -105,21 +116,37 @@ return function(Game, Core)
         local Player = Game.Player()
         if not Player then return nil end
         local Ok, Anim = pcall(function() return Player.Mesh:GetAnimInstance() end)
-        return Ok and Valid(Anim) and Anim or nil
+        if not Ok then
+            Problem("calling Mesh:GetAnimInstance", Anim)
+            return nil
+        end
+        if not Valid(Anim) then
+            Problem("calling Mesh:GetAnimInstance", "no valid animation instance")
+            return nil
+        end
+        return Anim
     end
 
     -- The montage the character plays now, or nil.
     local function CurrentMontage(Anim)
         if not Anim then return nil end
         local Ok, Montage = pcall(function() return Anim:GetCurrentActiveMontage() end)
-        return Ok and Valid(Montage) and Montage or nil
+        if not Ok then
+            Problem("calling GetCurrentActiveMontage", Montage)
+            return nil
+        end
+        return Valid(Montage) and Montage or nil
     end
 
     local function Yaw()
         local Player = Game.Player()
         if not Player then return nil end
         local Ok, Value = pcall(function() return Player:K2_GetActorRotation().Yaw end)
-        return Ok and tonumber(Value) or nil
+        if not Ok then
+            Problem("calling K2_GetActorRotation", Value)
+            return nil
+        end
+        return tonumber(Value)
     end
 
     -- t: real seconds. cd: the blade's remaining cooldown. pos: how far the character's current
@@ -133,9 +160,10 @@ return function(Game, Core)
         local Anim = AnimInstance()
         local Montage = CurrentMontage(Anim)
         if Montage then
-            pcall(function()
+            local Ok, Err = pcall(function()
                 Pos = string.format("%.3f(%s)", Anim:Montage_GetPosition(Montage), tostring(NameOf(Montage)))
             end)
+            if not Ok then Problem("calling Montage_GetPosition", Err) end
         end
         Once("call K2_GetActorRotation on the character")
         local Y = Yaw()
@@ -145,8 +173,10 @@ return function(Game, Core)
 
     -- What the probe wrote on a blade, kept so it can be written back ------------------------------
 
-    -- By the blade's address: { values = { [property] = the game's value }, order = { property, ... } }.
-    -- A new blade starts with the game's values, so it is never given another blade's numbers.
+    -- By the blade's address: { name = that blade's object name, values = { [property] = the game's
+    -- value }, order = { property, ... }, angles = { [attack set] = the game's targeting angle } }.
+    -- A record stays until its values are back on its blade. Nothing is ever written to a blade that
+    -- is not the player's current one: a blade that is gone may be someone else's memory by now.
     local Kept = {}
 
     local function AddressOf(Object)
@@ -154,17 +184,52 @@ return function(Game, Core)
         return Ok and Address or nil
     end
 
+    -- The record of this blade and its address; with Make, a new record when there is none. A record
+    -- under this address with another blade's name belonged to a blade that is gone: it is dropped.
+    local function SlotOf(Blade, Make)
+        local Address, Name = AddressOf(Blade), NameOf(Blade)
+        if Address == nil or Name == nil then return nil, nil end
+        local Slot = Kept[Address]
+        if Slot and Slot.name ~= Name then
+            Kept[Address] = nil
+            Slot = nil
+        end
+        if not Slot and Make then
+            Slot = { name = Name, values = {}, order = {}, angles = {} }
+            Kept[Address] = Slot
+        end
+        return Slot, Address
+    end
+
+    -- How many values are recorded for the player's current blade, and for other blades.
+    local function KeptCounts()
+        local Mine, Others = 0, 0
+        local Blade = Game.Blade()
+        local Current = nil
+        if Blade then Current = SlotOf(Blade, false) end
+        for _, Slot in pairs(Kept) do
+            local Count = #Slot.order
+            for _ in pairs(Slot.angles) do Count = Count + 1 end
+            if Slot == Current then Mine = Mine + Count else Others = Others + Count end
+        end
+        return Mine, Others
+    end
+
     -- Keeps the current blade's value of a property the first time, then writes the new one.
     -- The caller has run Ready.
     local function WriteBlade(Ar, Name, Value)
         local Blade = Game.Blade()
-        local Before, Address = Read(Blade, Name), AddressOf(Blade)
-        if Before == nil or Address == nil then
-            Out(Ar, Name .. " can't be read on this blade; nothing is written")
+        local Before = Read(Blade, Name)
+        if type(Before) ~= "number" and type(Before) ~= "boolean" then
+            Out(Ar, string.format("%s can't be read as a number or a switch on this blade (it reads as %s); nothing is written",
+                Name, type(Before)))
             return false
         end
-        Kept[Address] = Kept[Address] or { values = {}, order = {} }
-        local Slot = Kept[Address]
+        local Slot = SlotOf(Blade, true)
+        if not Slot then
+            Out(Ar, "the blade's address or name can't be read; nothing is written")
+            return false
+        end
         if Slot.values[Name] == nil then
             Slot.values[Name] = Before
             Slot.order[#Slot.order + 1] = Name
@@ -179,36 +244,63 @@ return function(Game, Core)
         return Ok
     end
 
-    -- More to put back at a reset; PLAN-1.md's Task 6 adds the attack sets' angles here.
-    local Restorers = {}
+    -- Writes the narrowed targeting angles of the player's current blade back. Gives how many.
+    local function RestoreAngles(Ar)
+        local Blade = Game.Blade()
+        if not Blade then return 0 end
+        local Slot, Address = SlotOf(Blade, false)
+        if not Slot then return 0 end
+        local Written = 0
+        for SetName, Angle in pairs(Slot.angles) do
+            local Ok = Try(Ar, string.format("write %s.TargetingMaxAngleHorizontal back to %s", SetName, Show(Angle)), function()
+                Blade[SetName].TargetingMaxAngleHorizontal = Angle
+            end)
+            if Ok then
+                Slot.angles[SetName] = nil
+                Written = Written + 1
+            end
+        end
+        if #Slot.order == 0 and next(Slot.angles) == nil then Kept[Address] = nil end
+        return Written
+    end
 
-    -- Writes every kept value back to the player's current blade, forgets the values of blades that
-    -- are gone (never written to: their memory may be someone else's by now), and switches every
-    -- state off. Also run when the Tower or a daily challenge is entered, and at a pawn restart.
+    -- Writes every value recorded for the player's current blade back to it, and switches every
+    -- state off. A value whose write fails stays recorded. Records of other blades stay too: they
+    -- go back when that blade is the player's again. Also run when the Tower or a daily challenge is
+    -- entered, at a pawn restart, and before a swing starts where the probe isn't allowed.
     local function RestoreAll(Ar, Why)
         local Blade = Game.Blade()
-        local Now = Blade and AddressOf(Blade) or nil
         local Written = 0
-        for Address, Slot in pairs(Kept) do
-            if Now ~= nil and Address == Now then
+        if Blade then
+            Written = RestoreAngles(Ar)
+            local Slot, Address = SlotOf(Blade, false)
+            if Slot then
+                local Left = {}
                 for _, Name in ipairs(Slot.order) do
                     local Value = Slot.values[Name]
                     local Ok = Try(Ar, string.format("write the blade's %s back to %s", Name, Show(Value)), function()
                         Blade[Name] = Value
                     end)
-                    if Ok then Written = Written + 1 end
+                    if Ok then
+                        Slot.values[Name] = nil
+                        Written = Written + 1
+                    else
+                        Left[#Left + 1] = Name
+                    end
                 end
+                Slot.order = Left
+                if #Left == 0 and next(Slot.angles) == nil then Kept[Address] = nil end
             end
-            Kept[Address] = nil
-        end
-        for _, Restorer in ipairs(Restorers) do
-            local Ok, Count = pcall(Restorer, Ar)
-            if Ok and type(Count) == "number" then Written = Written + Count end
         end
         local HadState = Probe.state.speed ~= 1 or Probe.state.chain ~= nil or Probe.state.repair
         Probe.state.speed, Probe.state.chain, Probe.state.repair = 1, nil, false
-        if Written > 0 or HadState then
-            Out(Ar, string.format("probe reset (%s): %d value(s) written back, every state off", tostring(Why), Written))
+        local Mine, Others = KeptCounts()
+        if Written > 0 or HadState or Mine > 0 then
+            Out(Ar, string.format("probe reset (%s): %d value(s) written back, every state off%s", tostring(Why), Written,
+                Mine > 0 and (", " .. Mine .. " value(s) could not be written back and stay recorded") or ""))
+        end
+        if Others > 0 and Ar ~= nil then
+            Out(Ar, Others .. " value(s) are recorded for a blade that is not yours now; they go back when it is yours again")
         end
         return Written
     end
@@ -267,10 +359,23 @@ return function(Game, Core)
         local Hook = Probe.hooks[Key]
         Hook.fired = Hook.fired + 1
         local Ok, Err = pcall(Handle, Key, Context, A1, A2, A3)
-        if not Ok and not Hook.handlerError then
-            Hook.handlerError = tostring(Err)
-            Out(nil, "probe: the handler of hook " .. Key .. " failed (said once): " .. tostring(Err))
+        if not Ok then
+            Hook.errors = (Hook.errors or 0) + 1
+            if not Hook.handlerError then
+                Hook.handlerError = tostring(Err)
+                Out(nil, "probe: the handler of hook " .. Key .. " failed (said once): " .. tostring(Err))
+            end
         end
+    end
+
+    -- Before a swing starts: where the probe isn't allowed, what it wrote goes back first, so not
+    -- even one swing in the Tower or a daily challenge reads a probe's number.
+    local function Guard()
+        if next(Kept) == nil and Probe.state.speed == 1 and Probe.state.chain == nil and not Probe.state.repair then
+            return
+        end
+        local Allowed, Reason = Game.Allowed()
+        if not Allowed then RestoreAll(nil, Reason) end
     end
 
     -- Registers each hook that isn't in yet, each in its own pcall. Safe to call again: main.lua
@@ -280,7 +385,9 @@ return function(Game, Core)
         for _, Key in ipairs(ORDER) do
             local Hook = Probe.hooks[Key]
             if not Hook.ok then
-                local Ok, Err = pcall(RegisterHook, Hook.path, function() end,
+                local Before = function() end
+                if Key == "start" then Before = function() pcall(Guard) end end
+                local Ok, Err = pcall(RegisterHook, Hook.path, Before,
                     function(Context, A1, A2, A3) Fire(Key, Context, A1, A2, A3) end)
                 Hook.ok = Ok
                 Hook.err = (not Ok) and tostring(Err) or nil
@@ -338,35 +445,46 @@ return function(Game, Core)
     -- objects the design builds on. To UE4SS.log; no property value is read.
     local function TypeOf(Property)
         local Type = "?"
-        pcall(function() Type = Property:GetClass():GetFName():ToString() end)
+        local Ok, Err = pcall(function() Type = Property:GetClass():GetFName():ToString() end)
+        if not Ok then Problem("names: reading a property's type", Err) end
         if Type == "StructProperty" then
-            pcall(function() Type = Type .. " " .. Property:GetStruct():GetFName():ToString() end)
+            Ok, Err = pcall(function() Type = Type .. " " .. Property:GetStruct():GetFName():ToString() end)
+            if not Ok then Problem("names: reading a struct property's struct", Err) end
         elseif Type == "ObjectProperty" or Type == "ClassProperty" then
-            pcall(function() Type = Type .. " " .. Property:GetPropertyClass():GetFName():ToString() end)
+            Ok, Err = pcall(function() Type = Type .. " " .. Property:GetPropertyClass():GetFName():ToString() end)
+            if not Ok then Problem("names: reading an object property's class", Err) end
         end
         return Type
     end
 
     local function ListClass(Class, Count)
         local ClassName = tostring(NameOf(Class))
-        pcall(function()
+        local Ok, Err = pcall(function()
             Class:ForEachFunction(function(Function)
                 local Params = {}
-                pcall(function()
+                local OkParams, ErrParams = pcall(function()
                     Function:ForEachProperty(function(Param)
                         Params[#Params + 1] = tostring(NameOf(Param)) .. ": " .. TypeOf(Param)
                     end)
                 end)
-                Out(nil, string.format("fn %s:%s(%s)", ClassName, tostring(NameOf(Function)), table.concat(Params, ", ")))
+                local List = table.concat(Params, ", ")
+                if not OkParams then
+                    -- "?" is "the list could not be read", not "no parameters".
+                    List = "?"
+                    Problem("names: listing a function's parameters", ErrParams)
+                end
+                Out(nil, string.format("fn %s:%s(%s)", ClassName, tostring(NameOf(Function)), List))
                 Count.lines = Count.lines + 1
             end)
         end)
-        pcall(function()
+        if not Ok then Problem("names: listing the functions of " .. ClassName, Err) end
+        Ok, Err = pcall(function()
             Class:ForEachProperty(function(Property)
                 Out(nil, string.format("prop %s.%s: %s", ClassName, tostring(NameOf(Property)), TypeOf(Property)))
                 Count.lines = Count.lines + 1
             end)
         end)
+        if not Ok then Problem("names: listing the properties of " .. ClassName, Err) end
     end
 
     -- An object's class and its parents, while they are the game's own (/Game/ or /Script/Returnal.).
@@ -393,6 +511,7 @@ return function(Game, Core)
     end
 
     Command("names", "", function(Ar)
+        if not Ready(Ar) then return end
         local Count = { lines = 0 }
         local Player, Abilities = Game.Player(), Game.Abilities()
         local Ability, Manager = nil, nil
@@ -420,29 +539,22 @@ return function(Game, Core)
         "CoolDown", "CoolDownRemaining", "MaxAirAttacksPerFlight", "bUseTimeDilations",
         "bInterruptByComboButton", "MaxElevationForGroundTargets",
     }
-    local function Status(Ar)
-        local Allowed, Reason = Game.Allowed()
-        Out(Ar, Allowed and "allowed: yes" or ("allowed: no (" .. tostring(Reason) .. ")"))
-        for _, Key in ipairs(ORDER) do
-            local Hook = Probe.hooks[Key]
-            if Hook.ok then
-                Out(Ar, string.format("%s: in, fired %d%s", Key, Hook.fired,
-                    Hook.handlerError and (" (handler error: " .. Hook.handlerError .. ")") or ""))
-            else
-                Out(Ar, string.format("%s: not in (%s)", Key, tostring(Hook.err or "not tried yet")))
-            end
-        end
+    local function StatusOfGame(Ar)
         local Blade = Game.Blade()
         if not Blade then
             Out(Ar, "no blade: are you in a cycle, with the sword?")
         else
             local Parts = {}
-            for _, Name in ipairs(BLADE_VALUES) do Parts[#Parts + 1] = Name .. " " .. Show(Read(Blade, Name)) end
+            for _, Name in ipairs(BLADE_VALUES) do
+                Once("read the blade's " .. Name)
+                Parts[#Parts + 1] = Name .. " " .. Show(Read(Blade, Name))
+            end
             Out(Ar, "blade " .. tostring(ClassNameOf(Blade)) .. ": " .. table.concat(Parts, ", "))
         end
         local Health = Game.Health()
         if Health then
             local Now, Max = nil, nil
+            Once("call GetHealth and GetMaxHealth on the health component")
             pcall(function() Now = tonumber(Health:GetHealth()) end)
             pcall(function() Max = tonumber(Health:GetMaxHealth()) end)
             Out(Ar, "integrity " .. Show(Now) .. " of " .. Show(Max))
@@ -450,11 +562,33 @@ return function(Game, Core)
         local Abilities, Class = Game.Abilities(), Game.MeleeClass()
         if Abilities and Class then
             local Active = nil
+            Once("call IsAbilityActive(GA_Melee) on the ability system")
             pcall(function() Active = Abilities:IsAbilityActive(Class) end)
             Out(Ar, "melee ability active: " .. Show(Active))
         else
             Out(Ar, "melee ability: " .. (Class and "no ability system" or "class GA_Melee_C not found"))
         end
+    end
+
+    local function Status(Ar)
+        local Allowed = Game.Allowed()
+        Out(Ar, Game.AllowedLine())
+        for _, Key in ipairs(ORDER) do
+            local Hook = Probe.hooks[Key]
+            if Hook.ok then
+                Out(Ar, string.format("%s: in, fired %d%s", Key, Hook.fired, Hook.handlerError
+                    and string.format(" (%d handler error(s), the first: %s)", Hook.errors or 1, Hook.handlerError) or ""))
+            else
+                Out(Ar, string.format("%s: not in (%s)", Key, tostring(Hook.err or "not tried yet")))
+            end
+        end
+        if Allowed then
+            StatusOfGame(Ar)
+        else
+            Out(Ar, "the blade's values, your integrity and the ability are not read here")
+        end
+        local Mine, Others = KeptCounts()
+        Out(Ar, string.format("kept for reset: %d value(s) of this blade, %d of another blade", Mine, Others))
         local On = {}
         if Probe.state.speed ~= 1 then On[#On + 1] = "speed x" .. Show(Probe.state.speed) end
         if Probe.state.chain then On[#On + 1] = "chain, " .. Show(Probe.state.chain.left) .. " left" end
@@ -596,8 +730,15 @@ return function(Game, Core)
         Chain.done = Chain.done + 1
         Chain.left = Chain.left - 1
         Chain.first = Chain.first or Before
+        Chain.lastCut = After
         Out(nil, string.format("chain: swing %d of %d, cut ok=%s, start returned %s, t=%.3f to %.3f",
             Chain.done, Chain.total, tostring(CutOk), Show(Started), Before, After))
+        if Started ~= true then
+            -- Left on, the chain would cut whatever swing comes next.
+            Probe.state.chain = nil
+            Out(nil, "chain: stopped, the start was refused")
+            return
+        end
         if Chain.left <= 0 then
             local Elapsed = After - Chain.first
             Out(nil, string.format("chain: %d swings in %.3f s, %s a second", Chain.total, Elapsed,
@@ -612,6 +753,11 @@ return function(Game, Core)
     Probe.On("notify_end", function(Name)
         local Chain = Probe.state.chain
         if Name ~= "MeleeDamageWindow" or not Chain or Chain.left <= 0 then return end
+        if Chain.lastCut and Game.Time() - Chain.lastCut > 2 then
+            Probe.state.chain = nil
+            Out(nil, "chain: stopped, more than 2 s since its last cut")
+            return
+        end
         if Chain.now then CutAndRestart() else Game.AtTick(CutAndRestart) end
     end)
 
@@ -620,7 +766,7 @@ return function(Game, Core)
         local Count = NumberArg(Ar, Words, 1, 50, "chain <swings, 1 to 50> [now]")
         if Count == nil then return end
         Count = math.floor(Count)
-        Probe.state.chain = { left = Count, total = Count, done = 0, now = Words[2] == "now", first = nil }
+        Probe.state.chain = { left = Count, total = Count, done = 0, now = Words[2] == "now", first = nil, lastCut = nil }
         Out(Ar, string.format("chain of %d is on (%s): press melee once at an enemy. Each time a hit window closes, the "
             .. "swing is cut and the next is started.", Count,
             Probe.state.chain.now and "inside the notify" or "at the next tick"))
@@ -630,7 +776,9 @@ return function(Game, Core)
     -- gives the blade its own values back.
     Command("reset", "", function(Ar)
         local Written = RestoreAll(Ar, "blade probe reset")
-        Out(Ar, "reset: " .. Written .. " value(s) written back; speed, chain and repair are off")
+        local Mine, Others = KeptCounts()
+        Out(Ar, string.format("reset: %d value(s) written back; speed, chain and repair are off; still recorded: %d of this blade, %d of another",
+            Written, Mine, Others))
     end)
 
     -- The other commands (PLAN-1.md, Task 6) ------------------------------------------------------
@@ -664,11 +812,11 @@ return function(Game, Core)
         end
         local Health = Game.Health()
         if not Health then return end
-        -- The hook has already matched the player's own health component. The event's actor is
-        -- checked too when it can be read; a different one is logged and left alone.
+        -- The hook has already matched the player's own health component, and the heal goes to that
+        -- component. An event actor that is not the player's pawn is only logged.
         if Valid(Actor) and not Same(Actor, Game.Player()) then
-            Out(nil, "repair: the event's actor is " .. tostring(ClassNameOf(Actor)) .. ", not the player; nothing repaired")
-            return
+            Problem("repair: the event's actor is " .. tostring(ClassNameOf(Actor)) .. ", not the player's pawn",
+                "repaired anyway, since the health component is the player's")
         end
         local Before = Integrity()
         local Now, Heals = Before, 0
@@ -723,31 +871,9 @@ return function(Game, Core)
         return Names
     end
 
-    -- The targeting angles the turn command narrowed: [blade address] = { [set name] = the game's angle }.
-    local KeptAngles = {}
-
-    -- Writes the kept angles back to the player's current blade; forgets those of blades that are gone.
-    local function RestoreAngles(Ar)
-        local Blade = Game.Blade()
-        local Now = Blade and AddressOf(Blade) or nil
-        local Written = 0
-        for Address, Angles in pairs(KeptAngles) do
-            if Now ~= nil and Address == Now then
-                for SetName, Angle in pairs(Angles) do
-                    local Ok = Try(Ar, string.format("write %s.TargetingMaxAngleHorizontal back to %s", SetName, Show(Angle)), function()
-                        Blade[SetName].TargetingMaxAngleHorizontal = Angle
-                    end)
-                    if Ok then Written = Written + 1 end
-                end
-            end
-            KeptAngles[Address] = nil
-        end
-        return Written
-    end
-    Restorers[#Restorers + 1] = RestoreAngles
-
+    -- When the turned swing ends, the narrowed angles go back.
     Probe.On("ended", function()
-        if next(KeptAngles) ~= nil then RestoreAngles(nil) end
+        if next(Kept) ~= nil then RestoreAngles(nil) end
     end)
 
     -- Turns the character, points the game's movement direction the same way when a movement key is
@@ -790,17 +916,17 @@ return function(Game, Core)
             end
         end)
 
-        local Address = AddressOf(Blade)
+        local Slot, Address = SlotOf(Blade, true)
         local Sets = AttackSetNames(Blade)
-        if Address == nil or #Sets == 0 then
+        if not Slot or #Sets == 0 then
             Out(Ar, "turn: no attack set found on the blade; the targeting angle is not narrowed")
         else
-            KeptAngles[Address] = KeptAngles[Address] or {}
             for _, SetName in ipairs(Sets) do
                 Try(Ar, string.format("write %s.TargetingMaxAngleHorizontal = %s", SetName, Show(Angle)), function()
                     local Set = Blade[SetName]
                     local Before = tonumber(Set.TargetingMaxAngleHorizontal)
-                    if KeptAngles[Address][SetName] == nil then KeptAngles[Address][SetName] = Before end
+                    if Before == nil then error("the angle of " .. SetName .. " can't be read as a number") end
+                    if Slot.angles[SetName] == nil then Slot.angles[SetName] = Before end
                     Set.TargetingMaxAngleHorizontal = Angle + 0.0
                     Out(Ar, string.format("turn: %s angle %s -> %s", SetName, Show(Before),
                         Show(tonumber(Blade[SetName].TargetingMaxAngleHorizontal))))
@@ -808,11 +934,11 @@ return function(Game, Core)
             end
             -- At the latest 3 seconds from now, should the end of the swing not be seen.
             ExecuteWithDelay(3000, function()
-                ExecuteInGameThread(function()
-                    if next(KeptAngles) ~= nil then pcall(RestoreAngles, nil) end
-                end)
+                ExecuteInGameThread(function() pcall(RestoreAngles, nil) end)
             end)
         end
+        -- A record that holds nothing is not kept.
+        if Slot and #Slot.order == 0 and next(Slot.angles) == nil then Kept[Address] = nil end
 
         Out(Ar, string.format("turn: the character faces %s (was %s); swing: TryActivateAbilityByClass returned %s",
             Show(NewYaw), Show(Rotation.Yaw), Show(StartSwing(Ar))))
@@ -912,23 +1038,35 @@ return function(Game, Core)
                 List = Manager:GetNearbyEnemies({ X = Here.X, Y = Here.Y, Z = Here.Z }, Range + 0.0, CreateInvalidObject(), false)
             end)
         end
-        if not Ok or List == nil then return end
+        if not Ok then return end
+        if List == nil then
+            Out(Ar, "enemies: GetNearbyEnemies returned nothing")
+            return
+        end
+        Out(Ar, "enemies: GetNearbyEnemies returned a " .. type(List))
         local Count, Lines = 0, 0
-        Try(Ar, "walk the returned list of enemies", function()
-            List:ForEach(function(Index, Element)
-                Count = Count + 1
-                if Lines >= 30 then return end
-                local Enemy = Element:get()
-                local Distance = nil
-                pcall(function()
-                    local L = Enemy:K2_GetActorLocation()
-                    local DX, DY, DZ = tonumber(L.X) - Here.X, tonumber(L.Y) - Here.Y, tonumber(L.Z) - Here.Z
-                    Distance = math.sqrt(DX * DX + DY * DY + DZ * DZ)
-                end)
-                Out(Ar, string.format("enemy %d: %s, %s units away, EnemyType %s", Count, tostring(ClassNameOf(Enemy)),
-                    Distance and string.format("%.0f", Distance) or "-", Show(Read(Enemy, "EnemyType"))))
-                Lines = Lines + 1
+        -- An element is the enemy itself (a plain table of results), or a wrapper to unwrap (a TArray).
+        local function Visit(Index, Element)
+            Count = Count + 1
+            if Lines >= 30 then return end
+            local Enemy = nil
+            if not pcall(function() Enemy = Element:get() end) or not Valid(Enemy) then Enemy = Element end
+            local Distance = nil
+            pcall(function()
+                local L = Enemy:K2_GetActorLocation()
+                local DX, DY, DZ = tonumber(L.X) - Here.X, tonumber(L.Y) - Here.Y, tonumber(L.Z) - Here.Z
+                Distance = math.sqrt(DX * DX + DY * DY + DZ * DZ)
             end)
+            Out(Ar, string.format("enemy %d: %s, %s units away, EnemyType %s", Count, tostring(ClassNameOf(Enemy)),
+                Distance and string.format("%.0f", Distance) or "-", Show(Read(Enemy, "EnemyType"))))
+            Lines = Lines + 1
+        end
+        Try(Ar, "walk the returned list of enemies", function()
+            if type(List) == "table" then
+                for Index, Element in ipairs(List) do Visit(Index, Element) end
+            else
+                List:ForEach(Visit)
+            end
         end)
         Out(Ar, string.format("enemies: %d within %s units", Count, Show(Range)))
     end)
@@ -939,7 +1077,7 @@ return function(Game, Core)
         if not Ready(Ar) then return end
         local KeyName = Game.Settings and Game.Settings.melee_key or "auto"
         if KeyName == "auto" then
-            Out(Ar, "key: set melee_key in settings.lua to your melee key's UE4SS name (for example \"N\"), type blade reload, then try again")
+            Out(Ar, "key: set melee_key in settings.lua to your melee key's Unreal name (for example \"N\" or \"LeftMouseButton\"), type blade reload, then try again")
             return
         end
         local Controller = Game.Controller()
@@ -980,10 +1118,10 @@ return function(Game, Core)
             return
         end
         Out(nil, "about to pass an FText")
-        Try(Ar, "call HUDShowOverlayNotification(Controller, FText, 2)", function()
+        local Ok = Try(Ar, "call HUDShowOverlayNotification(Controller, FText, 2)", function()
             Hud:HUDShowOverlayNotification(Controller, FText("AtropianBlade probe"), 2.0)
         end)
-        Out(Ar, "notice: called. Did \"AtropianBlade probe\" show on screen?")
+        if Ok then Out(Ar, "notice: called. Did \"AtropianBlade probe\" show on screen?") end
     end)
 
     -- Words[1] is the sub-command; none is the status.

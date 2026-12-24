@@ -178,16 +178,26 @@ local function CurrentBiome()
     return Biome
 end
 
--- true, or false and the reason. An answer that can't be read counts as "not allowed".
+-- true, or false and the reason; then the biome's number when it was read. An answer that can't be
+-- read counts as "not allowed". Biome 0 is no biome: the title screen reads 0, and a character with
+-- a blade already exists there (SpeedrunKit's log of 23 Dec), so the probe would otherwise act on it.
 function Game.Allowed()
-    if ChallengeStarted then return false, "a daily challenge was started this session" end
+    if ChallengeStarted then return false, "a daily challenge was started this session", nil end
     if InChallenge() ~= false or ChallengeActive() ~= false then
-        return false, "a daily challenge is on, or it could not be checked"
+        return false, "a daily challenge is on, or it could not be checked", nil
     end
     local Biome = CurrentBiome()
-    if Biome == nil then return false, "the biome could not be read" end
-    if TOWER_BIOMES[Biome] then return false, "the Tower" end
-    return true
+    if Biome == nil then return false, "the biome could not be read", nil end
+    if Biome == 0 then return false, "no biome: the title, or between biomes", 0 end
+    if TOWER_BIOMES[Biome] then return false, "the Tower", Biome end
+    return true, nil, Biome
+end
+
+-- The same answer as one line, for the two statuses.
+function Game.AllowedLine()
+    local Allowed, Reason, Biome = Game.Allowed()
+    if Allowed then return "allowed: yes (biome " .. tostring(Biome) .. ")" end
+    return "allowed: no (" .. tostring(Reason) .. (Biome ~= nil and ("; biome " .. tostring(Biome)) or "") .. ")"
 end
 
 -- The settings ------------------------------------------------------------------------------------
@@ -205,8 +215,7 @@ local Probe = nil -- ab_probe.lua, loaded below
 
 local function Status(Ar)
     for _, Line in ipairs(Core.StatusLines(Game.Settings, Game.Warnings)) do Out(Ar, Line) end
-    local Allowed, Reason = Game.Allowed()
-    Out(Ar, Allowed and "allowed: yes" or ("allowed: no (" .. tostring(Reason) .. ")"))
+    Out(Ar, Game.AllowedLine())
     Out(Ar, Game.Blade() and "blade: found" or "blade: none (are you in a cycle, with the sword?)")
 end
 
@@ -261,14 +270,15 @@ local function RegisterFrameHooks()
         ChallengeHookDone = Ok
         Out(nil, "hook " .. CHALLENGE_START .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
     end
-    -- Every way into a biome comes through OnBiomeChanged (RE-079). Into the Tower, or into a biome
-    -- that can't be read, the probe puts back what it wrote and switches its states off.
+    -- Every way into a biome comes through OnBiomeChanged (RE-079). Into the Tower, into no biome, or
+    -- into one that can't be read, the probe puts back what it wrote and switches its states off.
     if not BiomeHookDone then
         local Ok, Err = pcall(RegisterHook, BIOME_CHANGED, function(Context, NewBiome)
             local Id = nil
             pcall(function() Id = tonumber(NewBiome:get()) end)
-            if (Id == nil or TOWER_BIOMES[Id]) and Probe then
-                pcall(Probe.Left, Id == nil and "a biome that can't be read is entered" or "the Tower is entered")
+            if (Id == nil or Id == 0 or TOWER_BIOMES[Id]) and Probe then
+                pcall(Probe.Left, TOWER_BIOMES[Id or -1] and "the Tower is entered"
+                    or "no biome, or one that can't be read, is entered")
             end
         end)
         BiomeHookDone = Ok
