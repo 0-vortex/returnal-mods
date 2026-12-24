@@ -1,18 +1,21 @@
--- AtropianBlade: the Infinite Chaos Atropian Blade, a UE4SS Lua mod for Returnal on PC. DESIGN.md has
--- the design; PLAN-1.md this build.
+-- AtropianBlade: the Infinite Chaos Atropian Blade, a UE4SS Lua mod for Returnal on PC.
 --
--- This is 0.1.0-probe: a test build that changes nothing by itself. It has the mod's pure logic
--- (ab_core.lua) with its self-test, and a probe (ab_probe.lua) that logs how a swing runs and tries,
--- one console command at a time, each game call the design rests on.
+-- This is 0.2.0, an experiment: one melee press makes up to three fast slashes (ab_blade.lua), in
+-- one of three ways to compare in game: fan, hop, circle. Nothing else of the game's melee is changed.
 --
---   blade            the status: the settings as read, whether the mod may act here, whether a blade is found
---   blade test       the self-test of the pure logic
+--   F4               the move on or off (off is the game's own melee)
+--   F3               the next way: fan, hop, circle
+--   blade            the status
+--   blade on|off, blade fan|hop|circle, blade swings <1-3>, blade speed <1-4>, blade angle <0-90>,
+--   blade reach <n>, blade radius <n>, blade camera free|locked, blade iframes on|off
+--   blade test       the self-test of the pure logic (ab_core.lua)
 --   blade reload     reads settings.lua again
---   blade probe ...  the probe (ab_probe.lua); "blade probe" alone shows its status
+--
+-- With probe = true in settings.lua the test probe of check 1 (ab_probe.lua) is loaded in place of
+-- the move: blade probe ...
 --
 -- Nothing is written or called in the Tower or in a daily challenge, nor for the rest of the game
 -- session once a daily challenge has been started (RE-076). The mod writes no file.
--- Status: built 24 Dec 2026, not run in game. The game's names are read in code (RE-149 to RE-160).
 
 local UEHelpers = require("UEHelpers")
 
@@ -82,7 +85,7 @@ end
 
 local Core = Load("ab_core")
 
--- What the probe gets (PLAN-1.md, Task 3). Every finder gives nil, never an error, when there is
+-- What the move and the probe get. Every finder gives nil, never an error, when there is
 -- no such object: at the title, in a menu, in a cutscene, or before the sword is found.
 local Game = { TAG = TAG, Out = Out, Valid = Valid, Settings = nil, Warnings = nil }
 
@@ -211,10 +214,12 @@ end
 
 -- The command ------------------------------------------------------------------------------------
 
-local Probe = nil -- ab_probe.lua, loaded below
+local Blade = nil -- ab_blade.lua, the move; loaded below
+local Probe = nil -- ab_probe.lua, loaded in its place when settings.lua says probe = true
 
 local function Status(Ar)
-    for _, Line in ipairs(Core.StatusLines(Game.Settings, Game.Warnings)) do Out(Ar, Line) end
+    if Blade then return Blade.Status(Ar) end
+    Out(Ar, "AtropianBlade " .. Core.VERSION .. ": the probe is loaded in place of the move (probe = true in settings.lua)")
     Out(Ar, Game.AllowedLine())
     Out(Ar, Game.Blade() and "blade: found" or "blade: none (are you in a cycle, with the sword?)")
 end
@@ -242,8 +247,10 @@ RegisterConsoleCommandHandler("blade", function(FullCommand, Parameters, Ar)
                 table.remove(Words, 1)
                 Probe.Command(Ar, Words)
             else
-                Out(Ar, "the probe is not loaded")
+                Out(Ar, "the probe is not loaded: set probe = true in settings.lua and restart the game")
             end
+        elseif Blade then
+            Blade.Command(Ar, Words)
         else
             Out(Ar, "blade: status. blade test, blade reload, blade probe")
         end
@@ -264,6 +271,7 @@ local function RegisterFrameHooks()
             if not ChallengeStarted then
                 ChallengeStarted = true
                 Out(nil, "a daily challenge starts: nothing is written or called until the game is restarted")
+                if Blade then pcall(Blade.Left, "a daily challenge starts") end
                 if Probe then pcall(Probe.Left, "a daily challenge starts") end
             end
         end)
@@ -276,9 +284,11 @@ local function RegisterFrameHooks()
         local Ok, Err = pcall(RegisterHook, BIOME_CHANGED, function(Context, NewBiome)
             local Id = nil
             pcall(function() Id = tonumber(NewBiome:get()) end)
-            if (Id == nil or Id == 0 or TOWER_BIOMES[Id]) and Probe then
-                pcall(Probe.Left, TOWER_BIOMES[Id or -1] and "the Tower is entered"
-                    or "no biome, or one that can't be read, is entered")
+            if Id == nil or Id == 0 or TOWER_BIOMES[Id] then
+                local Why = TOWER_BIOMES[Id or -1] and "the Tower is entered"
+                    or "no biome, or one that can't be read, is entered"
+                if Blade then pcall(Blade.Left, Why) end
+                if Probe then pcall(Probe.Left, Why) end
             end
         end)
         BiomeHookDone = Ok
@@ -292,6 +302,10 @@ local OkRestart, ErrRestart = pcall(RegisterHook, CLIENT_RESTART, function(Conte
         if Valid(Controller) then KeptController = Controller end
     end)
     RegisterFrameHooks()
+    if Blade then
+        pcall(Blade.RegisterHooks)
+        pcall(Blade.Left, "a pawn restart")
+    end
     if Probe then
         pcall(Probe.RegisterHooks)
         pcall(Probe.Restarted)
@@ -305,16 +319,18 @@ if not OkSettings then
     Game.Settings, Game.Warnings = Core.Settings(nil)
 end
 
--- The probe, once Game is complete. Without it the rest still works.
-local OkProbe, LoadedProbe = pcall(function() return Load("ab_probe")(Game, Core) end)
-if OkProbe and type(LoadedProbe) == "table" then
-    Probe = LoadedProbe
+-- The move, or the probe in its place, once Game is complete. Without either the rest still works.
+local Wanted = Game.Settings.probe and "ab_probe" or "ab_blade"
+local OkModule, Loaded = pcall(function() return Load(Wanted)(Game, Core) end)
+if OkModule and type(Loaded) == "table" then
+    if Game.Settings.probe then Probe = Loaded else Blade = Loaded end
 else
-    Out(nil, "the probe could not be loaded: " .. tostring(LoadedProbe))
+    Out(nil, Wanted .. " could not be loaded: " .. tostring(Loaded))
 end
 
 Out(nil, Core.VERSION .. " loaded: type blade in the console")
 ExecuteInGameThread(function()
     RegisterFrameHooks()
+    if Blade then pcall(Blade.RegisterHooks) end
     if Probe then pcall(Probe.RegisterHooks) end
 end)

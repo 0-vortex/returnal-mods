@@ -1,11 +1,14 @@
--- AtropianBlade: the logic that needs no game. No UE4SS call in this file (DESIGN.md, "Module split").
+-- AtropianBlade: the logic that needs no game. No UE4SS call in this file.
 -- Its checks are in ab_tests.lua; in game: blade test.
 
 local Core = {}
 
-Core.VERSION = "0.1.0-probe"
+Core.VERSION = "0.2.0"
 
--- The melee items: in-game name -> the code name of the modifier it is (RE-150, RE-155).
+-- The three versions of the move, in the order the mode key steps through them.
+Core.MODES = { "fan", "hop", "circle" }
+
+-- The melee items: in-game name -> the code name of the modifier it is (RE-150, RE-155). The probe's.
 Core.ITEMS = {
     ["Blade Balancer"] = "BP_ColArt_StrongSlash",
     ["Emergency Melee"] = "BP_ColNART_LowHealth_MeleeCooldown",
@@ -17,39 +20,19 @@ Core.ITEMS = {
     ["Adrenaline Fury"] = "BP_ColNART_Reflex_FuryMode",
 }
 
--- The melee fabricator's seven (RE-150), the kit's default.
-Core.KIT = {
-    "Blade Balancer", "Emergency Melee", "Melee Response", "Execution Bolts",
-    "Execution Blast", "Execution Rush", "Execution Coolant",
+-- Each setting a number can be given for: the least, the most, the default, and whether it is whole.
+local NUMBERS = {
+    swings = { 1, 3, 3, true },          -- slashes from one press; the game breaks past three
+    speed = { 1, 4, 2, false },          -- how fast each slash plays
+    angle = { 0, 90, 15, false },        -- fan: how far the second and third slash turn
+    reach = { 100, 3000, 1000, false },  -- hop and circle: how far away an enemy may be
+    radius = { 100, 1000, 300, false },  -- circle: how far from the enemy you appear
 }
-
--- The numbers of the game's own items that the mod can overwrite: the modifier that carries each,
--- its field, the game's value and the range the settings accept (RE-150, RE-154, RE-159).
-Core.SCALED = {
-    emergency_melee_cooldown = { modifier = "LowHealthMeleeCD", field = "MeleeCooldownMultiplier", game = 0.4, min = 0, max = 10 },
-    melee_response_damage = { modifier = "MeleeDMGUp", field = "MeleeDamageMultiplier", game = 2, min = 0, max = 100 },
-    adrenaline_fury_cooldown = { modifier = "BP_ColNART_Reflex_FuryMode", field = "MeleeCooldownMultiplier", game = 0.5, min = 0, max = 10 },
-    adrenaline_fury_damage = { modifier = "BP_ColNART_Reflex_FuryMode", field = "MeleeDamageMultiplier", game = 2, min = 0, max = 100 },
-}
-
-local DEFAULT_SPEEDS = { 1, 1.5, 2, 3, 4 }
-local DEFAULT_COOLDOWNS = { 1.0, 0.5, 0.25, 0.1, 0 }
-local DEFAULT_PATTERNS = {
-    { 0, -15, 15 },
-    { 0, -15, 15, -30, 30 },
-    { 0, 45, 90, 135, 180, 225, 270, 315 },
-}
+local NUMBER_ORDER = { "swings", "speed", "angle", "reach", "radius" }
 local TOP_KEYS = {
-    enabled = true, speed = true, rate = true, cleave = true, hold = true, hit_stop = true, camera = true,
-    levels = true, air_swings = true, patterns = true, chain = true, kit = true, items = true, repair = true,
-    melee_key = true, keys = true,
+    enabled = true, mode = true, swings = true, speed = true, angle = true, reach = true, radius = true,
+    camera = true, iframes = true, keys = true, probe = true, melee_key = true,
 }
-
-local function Copy(List)
-    local Out = {}
-    for i, V in ipairs(List) do Out[i] = V end
-    return Out
-end
 
 local function G(V) return string.format("%g", V) end
 
@@ -64,29 +47,15 @@ local function IsNumber(V, Min, Max)
     return type(V) == "number" and V == V and V >= Min and V <= Max
 end
 
-local function IsWhole(V, Min, Max)
-    return IsNumber(V, Min, Max) and V == math.floor(V)
-end
-
--- A list of numbers from Min to Max, with at least Least and at most Most entries.
-local function IsNumberList(V, Least, Most, Min, Max)
-    if type(V) ~= "table" or #V < Least or #V > Most then return false end
-    for i = 1, #V do
-        if not IsNumber(V[i], Min, Max) then return false end
+local function IsMode(V)
+    for _, Mode in ipairs(Core.MODES) do
+        if V == Mode then return true end
     end
-    return true
-end
-
-local function SortedKeys(Table)
-    local Keys = {}
-    for K in pairs(Table) do Keys[#Keys + 1] = tostring(K) end
-    table.sort(Keys)
-    return Keys
+    return false
 end
 
 -- Core.Settings(Raw) -> Settings, Warnings. Raw is what settings.lua returned, or nil. Every key of
--- Settings is there; a wrong value has its default and one warning that names its key. The tables are
--- new at every call.
+-- Settings is there; a wrong value has its default and one warning that names its key.
 function Core.Settings(Raw)
     local W = {}
     local function Warn(Key, Value, Wanted, Used)
@@ -97,33 +66,10 @@ function Core.Settings(Raw)
         Raw = nil
     end
     Raw = Raw or {}
-
-    -- A sub-table of Raw: {} when it is missing, and {} with a warning when it is not a table.
-    local function Sub(Key)
-        local V = Raw[Key]
-        if V == nil then return {} end
-        if type(V) ~= "table" then
-            Warn(Key, V, "a table", "its defaults")
-            return {}
-        end
-        return V
-    end
     local function Bool(Key, V, Default)
         if V == nil then return Default end
         if type(V) == "boolean" then return V end
         Warn(Key, V, "true or false", tostring(Default))
-        return Default
-    end
-    local function Whole(Key, V, Min, Max, Default)
-        if V == nil then return Default end
-        if IsWhole(V, Min, Max) then return V end
-        Warn(Key, V, string.format("a whole number from %d to %d", Min, Max), G(Default))
-        return Default
-    end
-    local function Number(Key, V, Min, Max, Default)
-        if V == nil then return Default end
-        if IsNumber(V, Min, Max) then return V end
-        Warn(Key, V, string.format("a number from %s to %s", G(Min), G(Max)), G(Default))
         return Default
     end
     local function Text(Key, V, Default)
@@ -132,168 +78,100 @@ function Core.Settings(Raw)
         Warn(Key, V, "a name", string.format("%q", Default))
         return Default
     end
-    local function Five(Key, V, Min, Max, Default)
-        if V == nil then return Copy(Default) end
-        if IsNumberList(V, 5, 5, Min, Max) then return Copy(V) end
-        Warn(Key, V, string.format("five numbers from %s to %s", G(Min), G(Max)), "the defaults")
-        return Copy(Default)
-    end
 
     local S = {}
     S.enabled = Bool("enabled", Raw.enabled, true)
-    S.speed = Whole("speed", Raw.speed, 0, 4, 0)
-    S.rate = Whole("rate", Raw.rate, 0, 4, 0)
-    S.cleave = Whole("cleave", Raw.cleave, 0, 4, 0)
-    S.hold = Bool("hold", Raw.hold, true)
-    S.hit_stop = Bool("hit_stop", Raw.hit_stop, true)
-    if Raw.camera == nil or Raw.camera == "locked" or Raw.camera == "free" then
-        S.camera = Raw.camera or "locked"
+    if Raw.mode == nil or IsMode(Raw.mode) then
+        S.mode = Raw.mode or "fan"
     else
-        Warn("camera", Raw.camera, "\"locked\" or \"free\"", "\"locked\"")
-        S.camera = "locked"
+        Warn("mode", Raw.mode, "\"fan\", \"hop\" or \"circle\"", "\"fan\"")
+        S.mode = "fan"
     end
-
-    local Levels = Sub("levels")
-    S.levels = {
-        speed = Five("levels.speed", Levels.speed, 1, 10, DEFAULT_SPEEDS),
-        cooldown = Five("levels.cooldown", Levels.cooldown, 0, 10, DEFAULT_COOLDOWNS),
-    }
-    S.air_swings = Whole("air_swings", Raw.air_swings, 1, 999, 99)
-
-    -- The three patterns: each 1 to 16 directions from -360 to 360, the first 0 (the game's own swing).
-    S.patterns = {}
-    local Patterns = Raw.patterns
-    local Three = type(Patterns) == "table" and #Patterns == 3
-    if Three then
-        for i = 1, 3 do
-            if type(Patterns[i]) ~= "table" then Three = false end
-        end
-    end
-    if Patterns ~= nil and not Three then
-        Warn("patterns", Patterns, "three lists of directions", "the defaults")
-    end
-    for i = 1, 3 do
-        local List = Three and Patterns[i] or nil
-        if List == nil then
-            S.patterns[i] = Copy(DEFAULT_PATTERNS[i])
-        elseif IsNumberList(List, 1, 16, -360, 360) and List[1] == 0 then
-            S.patterns[i] = Copy(List)
+    for _, Key in ipairs(NUMBER_ORDER) do
+        local Spec, V = NUMBERS[Key], Raw[Key]
+        if V == nil then
+            S[Key] = Spec[3]
+        elseif IsNumber(V, Spec[1], Spec[2]) and (not Spec[4] or V == math.floor(V)) then
+            S[Key] = V
         else
-            Warn("patterns[" .. i .. "]", List, "1 to 16 directions from -360 to 360, the first 0", "its default")
-            S.patterns[i] = Copy(DEFAULT_PATTERNS[i])
+            Warn(Key, V, string.format("a %snumber from %s to %s", Spec[4] and "whole " or "", G(Spec[1]), G(Spec[2])), G(Spec[3]))
+            S[Key] = Spec[3]
         end
     end
-
-    local Chain = Sub("chain")
-    S.chain = {
-        swings = Whole("chain.swings", Chain.swings, 1, 50, 12),
-        range = Number("chain.range", Chain.range, 300, 10000, 2000),
-    }
-
-    local Kit = Sub("kit")
-    S.kit = { at_cycle_start = Bool("kit.at_cycle_start", Kit.at_cycle_start, true), items = {} }
-    if Kit.items == nil then
-        S.kit.items = Copy(Core.KIT)
-    elseif type(Kit.items) ~= "table" then
-        Warn("kit.items", Kit.items, "a list of item names", "the fabricator's seven")
-        S.kit.items = Copy(Core.KIT)
+    if Raw.camera == nil or Raw.camera == "free" or Raw.camera == "locked" then
+        S.camera = Raw.camera or "free"
     else
-        for _, Name in ipairs(Kit.items) do
-            if type(Name) == "string" and Core.ITEMS[Name] then
-                S.kit.items[#S.kit.items + 1] = Name
-            else
-                W[#W + 1] = string.format("kit.items: %s is not a melee item; dropped", Show(Name))
-            end
-        end
+        Warn("camera", Raw.camera, "\"free\" or \"locked\"", "\"free\"")
+        S.camera = "free"
     end
-
-    local Items = Sub("items")
-    S.items = {}
-    for _, Key in ipairs(SortedKeys(Items)) do
-        local Spec, V = Core.SCALED[Key], Items[Key]
-        if not Spec then
-            W[#W + 1] = string.format("items.%s: not an item number the mod can scale; dropped", Key)
-        elseif IsNumber(V, Spec.min, Spec.max) then
-            S.items[Key] = V
-        else
-            W[#W + 1] = string.format("items.%s: %s is not a number from %s to %s; the game's %s is kept",
-                Key, Show(V), G(Spec.min), G(Spec.max), G(Spec.game))
-        end
-    end
-
-    local Repair = Sub("repair")
-    S.repair = { on = Bool("repair.on", Repair.on, false), hold_at = 0.99 }
-    if Repair.hold_at ~= nil then
-        if IsNumber(Repair.hold_at, 0, 1.0) and Repair.hold_at > 0 then
-            S.repair.hold_at = Repair.hold_at
-        else
-            Warn("repair.hold_at", Repair.hold_at, "a number above 0 and at most 1", "0.99")
-        end
-    end
-
+    S.iframes = Bool("iframes", Raw.iframes, true)
+    S.probe = Bool("probe", Raw.probe, false)
     S.melee_key = Text("melee_key", Raw.melee_key, "auto")
-    local Keys = Sub("keys")
-    S.keys = { toggle = Text("keys.toggle", Keys.toggle, "F4"), cleave = Text("keys.cleave", Keys.cleave, "F3") }
 
-    for _, Key in ipairs(SortedKeys(Raw)) do
-        if not TOP_KEYS[Key] then W[#W + 1] = string.format("%s: not a setting; ignored", Key) end
+    local Keys = Raw.keys
+    if Keys ~= nil and type(Keys) ~= "table" then
+        Warn("keys", Keys, "a table", "its defaults")
+        Keys = nil
     end
+    Keys = Keys or {}
+    S.keys = { toggle = Text("keys.toggle", Keys.toggle, "F4"), mode = Text("keys.mode", Keys.mode, "F3") }
+
+    local Unknown = {}
+    for Key in pairs(Raw) do
+        if not TOP_KEYS[Key] then Unknown[#Unknown + 1] = tostring(Key) end
+    end
+    table.sort(Unknown)
+    for _, Key in ipairs(Unknown) do W[#W + 1] = Key .. ": not a setting; ignored" end
     return S, W
 end
 
--- Core.Values(Settings) -> what the levels ask the mod to apply. nil means "the game's own, write
--- nothing". With the mod off, nothing is asked.
-function Core.Values(S)
-    local V = { speed = nil, cooldown = nil, clearCooldown = false, airSwings = nil, hitStop = true }
-    if not S.enabled then return V end
-    if S.speed > 0 then V.speed = S.levels.speed[S.speed + 1] end
-    if S.rate > 0 then
-        local Cooldown = S.levels.cooldown[S.rate + 1]
-        if Cooldown == 0 then V.clearCooldown = true else V.cooldown = Cooldown end
-        V.airSwings = S.air_swings
+-- Core.Set(Settings, Word, Value) -> true and a line, or false and why. For the console: one setting
+-- changed while the game runs. Value is the word as typed.
+function Core.Set(S, Word, Value)
+    local Spec = NUMBERS[Word]
+    if Spec then
+        local N = tonumber(Value)
+        if N == nil or not IsNumber(N, Spec[1], Spec[2]) or (Spec[4] and N ~= math.floor(N)) then
+            return false, string.format("%s takes a %snumber from %s to %s", Word, Spec[4] and "whole " or "", G(Spec[1]), G(Spec[2]))
+        end
+        S[Word] = N
+        return true, Word .. " " .. G(N)
     end
-    V.hitStop = S.hit_stop
-    return V
+    if Word == "mode" then
+        if not IsMode(Value) then return false, "mode takes fan, hop or circle" end
+        S.mode = Value
+        return true, "mode " .. Value
+    end
+    if Word == "camera" then
+        if Value ~= "free" and Value ~= "locked" then return false, "camera takes free or locked" end
+        S.camera = Value
+        return true, "camera " .. Value
+    end
+    if Word == "iframes" then
+        if Value ~= "on" and Value ~= "off" then return false, "iframes takes on or off" end
+        S.iframes = Value == "on"
+        return true, "iframes " .. Value
+    end
+    return false, "not a setting: " .. tostring(Word)
 end
 
-local function OnOff(Flag) return Flag and "on" or "off" end
+-- The mode after this one, for the mode key.
+function Core.NextMode(Mode)
+    for i, Name in ipairs(Core.MODES) do
+        if Name == Mode then return Core.MODES[i % #Core.MODES + 1] end
+    end
+    return Core.MODES[1]
+end
 
--- Core.StatusLines(Settings, Warnings) -> the lines `blade` prints.
-function Core.StatusLines(S, Warnings)
+-- Core.StatusLines(Settings, Warnings, On) -> the lines `blade` prints first.
+function Core.StatusLines(S, Warnings, On)
     Warnings = Warnings or {}
     local L = {}
-    L[#L + 1] = "AtropianBlade " .. Core.VERSION .. ": " .. OnOff(S.enabled)
-    if S.speed == 0 then
-        L[#L + 1] = "speed 0: the game's"
-    else
-        L[#L + 1] = string.format("speed %d: x%s", S.speed, G(S.levels.speed[S.speed + 1]))
-    end
-    if S.rate == 0 then
-        L[#L + 1] = "rate 0: the game's"
-    else
-        local Cooldown = S.levels.cooldown[S.rate + 1]
-        if Cooldown == 0 then
-            L[#L + 1] = string.format("rate %d: no cooldown, swings per jump %d", S.rate, S.air_swings)
-        else
-            L[#L + 1] = string.format("rate %d: cooldown %s s, swings per jump %d", S.rate, G(Cooldown), S.air_swings)
-        end
-    end
-    if S.cleave == 0 then
-        L[#L + 1] = "cleave 0: off"
-    elseif S.cleave == 4 then
-        L[#L + 1] = string.format("cleave 4: chain of up to %d swings within %s", S.chain.swings, G(S.chain.range))
-    else
-        local Directions = {}
-        for i, D in ipairs(S.patterns[S.cleave]) do Directions[i] = G(D) end
-        L[#L + 1] = string.format("cleave %d: %d swings at %s", S.cleave, #Directions, table.concat(Directions, ", "))
-    end
-    L[#L + 1] = string.format("hold %s, hit-stop %s, camera %s", OnOff(S.hold), OnOff(S.hit_stop), S.camera)
-    L[#L + 1] = (S.kit.at_cycle_start and "kit at cycle start: " or "kit on command only: ")
-        .. (#S.kit.items > 0 and table.concat(S.kit.items, ", ") or "none")
-    local Scaled = {}
-    for _, Key in ipairs(SortedKeys(S.items)) do Scaled[#Scaled + 1] = Key .. " " .. G(S.items[Key]) end
-    L[#L + 1] = "scaled items: " .. (#Scaled > 0 and table.concat(Scaled, ", ") or "none")
-    L[#L + 1] = string.format("auto-repair %s (holds %s)", OnOff(S.repair.on), G(S.repair.hold_at))
+    L[#L + 1] = "AtropianBlade " .. Core.VERSION .. ": " .. (On and "on" or "off") .. ", mode " .. S.mode
+    L[#L + 1] = string.format("one melee press: %d slash(es) at speed x%s", S.swings, G(S.speed))
+    L[#L + 1] = string.format("fan angle %s, reach %s, circle radius %s", G(S.angle), G(S.reach), G(S.radius))
+    L[#L + 1] = "camera " .. S.camera .. ", iframes " .. (S.iframes and "on" or "off")
+    L[#L + 1] = "keys: " .. S.keys.toggle .. " on/off, " .. S.keys.mode .. " next mode"
     L[#L + 1] = "warnings: " .. #Warnings
     for _, Warning in ipairs(Warnings) do L[#L + 1] = Warning end
     return L
@@ -325,11 +203,6 @@ function Core.Wrap(Degrees)
     return D
 end
 
--- The angle between two directions, 0 to 180.
-function Core.AngleDiff(A, B)
-    return math.abs(Core.Wrap(A - B))
-end
-
 -- The yaw from one point to another; 0 when they coincide.
 function Core.YawTo(FromX, FromY, ToX, ToY)
     local DX, DY = ToX - FromX, ToY - FromY
@@ -341,32 +214,47 @@ function Core.Direction(BaseYaw, Offset)
     return Core.Wrap(BaseYaw + Offset)
 end
 
--- A swing's slice of the arc: half the smallest angle from its direction to any other direction of
--- the pattern, so each enemy belongs to one swing (DESIGN.md, "How a swing is aimed"). 180 for a
--- pattern of one.
-function Core.Slice(Directions, Index)
-    local Smallest = 360
-    for i, D in ipairs(Directions) do
-        if i ~= Index then
-            local Gap = Core.AngleDiff(Directions[Index], D)
-            if Gap < Smallest then Smallest = Gap end
+-- Fan: how far slash N turns from the way the first slash faced. The second goes left, the third right.
+function Core.Offset(S, N)
+    if N == 2 then return -S.angle end
+    if N == 3 then return S.angle end
+    return 0
+end
+
+-- Whether a hit window's end is the window closing by itself, and not the slash being broken off:
+-- the character still plays a slash's end montage, past the window's own end.
+function Core.NaturalClose(MontageName, Position)
+    if type(MontageName) ~= "string" or type(Position) ~= "number" then return false end
+    if not MontageName:find("melee", 1, true) or not MontageName:find("_End$") then return false end
+    return Position >= 0.2
+end
+
+-- Hop and circle: the nearest entry of List ({ x, y, id }) within Reach of a point, leaving out the
+-- ids in Skip. Gives its index, or nil.
+function Core.Nearest(X, Y, List, Skip, Reach)
+    local Best, BestDistance = nil, nil
+    for i, E in ipairs(List) do
+        if not (Skip and Skip[E.id]) then
+            local DX, DY = E.x - X, E.y - Y
+            local Distance = math.sqrt(DX * DX + DY * DY)
+            if Distance <= Reach and (BestDistance == nil or Distance < BestDistance) then
+                Best, BestDistance = i, Distance
+            end
         end
     end
-    return Smallest / 2
+    return Best
 end
 
--- The pattern the cleave level asks for. "none" also when the mod is off.
-function Core.Pattern(S)
-    if not S.enabled or S.cleave == 0 then return { kind = "none" } end
-    if S.cleave == 4 then
-        return { kind = "chain", swings = S.chain.swings, range = S.chain.range, slice = 10 }
-    end
-    local Directions, Slices = Copy(S.patterns[S.cleave]), {}
-    for i = 1, #Directions do Slices[i] = Core.Slice(Directions, i) end
-    return { kind = "fan", directions = Directions, slices = Slices }
+-- Circle: where slash N starts from, and the way it faces. Side is the yaw from the enemy to where
+-- the first slash stood; each later slash starts a third of the way further round the enemy.
+function Core.CirclePoint(EnemyX, EnemyY, Side, N, Radius)
+    local Angle = Side + 120 * (N - 1)
+    local X = EnemyX + math.cos(math.rad(Angle)) * Radius
+    local Y = EnemyY + math.sin(math.rad(Angle)) * Radius
+    return X, Y, Core.Wrap(Angle + 180)
 end
 
--- How much integrity to heal so that it is back at HoldAt; 0 when it is there or above, or unknown.
+-- The probe's: how much integrity to heal so that it is back at HoldAt.
 function Core.Repair(Health, HoldAt)
     if type(Health) ~= "number" or type(HoldAt) ~= "number" or Health ~= Health then return 0 end
     local Now = Health > 0 and Health or 0
