@@ -19,6 +19,9 @@ It is a mod of its own, for the user's exploration now. A melee-only category fo
 - RE-154: integrity and the low band.
 - RE-155 and RE-157: giving items, and what that writes.
 - RE-156: what melee kills count toward.
+- RE-158: the enemies near the player, and the live ability object.
+- RE-159: when an item's numbers count.
+- RE-160: hit-stop, shields and barriers.
 - RE-121 to RE-125, RE-061, RE-076 and RE-106: damage, stagger, tweakables, the Tower and the daily challenge, the cheat commands.
 
 All of them are `read in code`: nothing about melee is tested in game yet. Anything here that goes beyond them is marked `hypothesis`.
@@ -61,21 +64,21 @@ Read in code and data. Not tested in game.
   | in the air | 800 units | 90° |
 
   - The score favours near enemies and enemies close to the reference direction.
-  - There is no lock-on and no crosshair test, and no call names a target.
-  - A ground swing drops flying enemies more than 200 units above the floor.
+  - There is no lock-on, crosshair or line-of-sight test, and no call names a target.
+  - A ground swing drops flying enemies more than 200 units above the floor (RE-158).
 - **The lunge.** With a target, the blade turns the character to it at 1,440° a second, starts the attack once it faces it, and carries the player there at 3,500 units a second. That is ordinary movement, so collision applies. With no target the swing goes along the reference direction: 100 units when standing, none when moving or in the air.
 - **The hit.** During the hit window the blade sweeps three small spheres every tick. Each enemy they touch is hit once per swing, so one swing can already hit several. A swing that is cut keeps what it has hit and loses what the blade hadn't reached (RE-153).
-- **Hit-stop.** Each hit holds time for 0.10 to 0.13 s, and a kill for 0.13 to 0.2 s, with a ramp in and out (RE-153). What it slows is not read.
+- **Hit-stop** (RE-153, RE-160). Each hit freezes the player and the enemy it hit for 0.075 to 0.13 s, and a kill for 0.13 to 0.2 s, with a ramp in and out. The swing's own animation freezes with the player. The world doesn't, and the cooldown runs on. Any blade hit also breaks an enemy shield or a melee barrier.
 - **An early press** is kept for 0.18 s and fires when the cooldown ends.
 - **Damage:** 6 a swing on the ground. Your weapon damage bonuses don't apply to the blade (RE-128), and the blade is not under the soft damage cap (RE-122). A staggered enemy takes melee ×3, then ×2, then ×1 (RE-123).
 - **What is the blade's own and what is shared** (RE-153):
-  - **The blade's own,** gone with that blade: the cooldown, the swings per jump, and the attack sets (range, angle, score weights, turn and lunge speeds).
-  - **Shared by every blade for the whole game session,** the Tower and the daily challenge included: each attack's play rate, damage and hit-stop, and the animations.
+  - **The blade's own,** gone with that blade: the cooldown, the swings per jump, the attack sets (range, angle, score weights, turn and lunge speeds), the two height limits for targets, and a switch for hit-stop (RE-158, RE-160).
+  - **Shared by every blade for the whole game session,** the Tower and the daily challenge included: each attack's play rate, damage and hit-stop lengths, and the animations.
 - **The low band** (RE-154): low-integrity mode is on at or under 1.0 integrity, as an absolute number. Inside it there is no last chance, so a hit that takes integrity to 0 kills. Enemy hits run from 0.35 to 1.8.
 
 ## Goals
 
-- **G1. Swing speed:** the swing plays faster, so the hit and the moment you can act again come sooner.
+- **G1. Swing speed:** the swing plays faster, so the hit and the moment you can act again come sooner. The freeze on each hit can be switched off.
 - **G2. Rate and hold:** a shorter cooldown, down to none, and swings that repeat while melee is held.
 - **G3. Cleave:** one melee becomes a pattern of swings in different directions. Every swing is the game's own, with its lunge, hit and stagger.
 - **G4. Camera locked or free,** for every pattern.
@@ -92,7 +95,7 @@ Read in code and data. Not tested in game.
 - **New animations, models, effects or sounds.**
 - **Balance.** This is a sandbox.
 - **Smooth camera turns.** The first version turns the view at once.
-- **A shorter hit-stop.** Its numbers sit on a shared asset, so the first version leaves them alone. Check 1 measures what they cost.
+- **A shorter hit-stop.** Its lengths sit on a shared asset. The mod can only switch hit-stop off for the blade.
 - **More knobs** (lunge speed, reach, damage, shooting during a swing, adrenaline held at 5). They can follow when asked for.
 - **Co-op and gamepad** are not tested.
 
@@ -152,7 +155,12 @@ The swing's animation plays faster, so the hit window closes sooner and you can 
 - **How it is set.** The attack's stored play rate is shared with the Tower and the daily challenge, so the mod doesn't write it. It sets the speed of the swing's own animation as that swing plays, from the moment its hit window opens. So the first 0.03 s of a swing run at the game's speed, and the table counts that in.
 - The times come from RE-149's numbers. Check 1 measures the real ones.
 - At ×4 the hit window lasts about three frames at 60 frames a second. Whether so short a window still hits every time is for check 2. `settings.lua` takes any speed from 1 to 10.
-- The lunge before the swing keeps the game's own speed, and so does the hit-stop.
+- The lunge before the swing keeps the game's own speed.
+
+**Hit-stop** is a switch next to the speed, not a level.
+- **What it costs.** Each hit freezes you for 0.075 to 0.13 s, longer on a kill, while the cooldown runs on (RE-160). At several swings a second that is a large share of every swing that hits.
+- **The switch.** The blade has its own on-off value for hit-stop, so the mod turns it off for this blade and touches nothing shared: `hit_stop = false`, or `blade hitstop off`.
+- **It is on, as in the game,** until you turn it off. `blade max` turns it off.
 
 ### 2. Rate and hold
 
@@ -172,7 +180,7 @@ The swing's animation plays faster, so the hit window closes sooner and you can 
 **Hold.** While the melee key is held, the next swing starts as soon as the game allows it.
 - **Hold is a switch of its own.** It works at every level. At rate level 0 it repeats at the game's own cooldown, or at whatever your items make it.
 - **The mod cuts the running swing only when the next one may start:** the cooldown is over and the hit window has closed. So every swing in a hold lands its whole sweep, and a slow rate lets each swing play out.
-- **The top rate** is set by the hit window, whatever the cooldown: about 3.8 swings a second at speed 0, 7 at speed 2 and 11 at speed 4. Each lunge and each hit's hit-stop take time off that.
+- **The top rate** is set by the hit window, whatever the cooldown: about 3.8 swings a second at speed 0, 7 at speed 2 and 11 at speed 4. Each lunge takes time off that, and so does each hit's freeze while hit-stop is on.
 - **There is no gap for a shot** while a hold or a pattern runs. Release the key to shoot.
 - **`hold = false`** in the settings leaves presses only.
 
@@ -210,9 +218,10 @@ One melee becomes a pattern. Each swing in it is a full swing of the game's: it 
   - When every enemy in range has been hit once, it starts over.
   - It ends after `chain.swings` swings (12 by default), or when no enemy is left in range.
   - At level 4 the blade's search range is `chain.range` for every swing, the first included. So the press that opens a chain can lunge at an enemy up to 2,000 units away.
-  - Its height limit for ground swings is lifted too, so it reaches flyers. That this limit is the blade's own, like the range, is a `hypothesis`: RE-152 names it on the blade and RE-153's list doesn't have it.
+  - Its height limit for ground swings is lifted too, so it reaches flyers (RE-158).
   - Both values are written with the level and put back when the level changes.
-  - Where the list of enemies comes from is asked (B6).
+  - The list of enemies comes from the query the blade itself makes of the game's enemy manager (RE-158).
+  - The game's target choice has no line-of-sight test, so a chain can go for an enemy behind a wall and stop at the wall. The first version adds no test of its own. Check 2 shows how often that happens.
 - **Stagger** (RE-123): a pattern that keeps hitting one enemy gains less from each further hit (×3, ×2, ×1). A pattern across several enemies keeps the bonus on each.
 
 **How a swing is aimed.** By the code (RE-152, untested), a swing follows the movement keys or the character's facing, never the camera, and the best-scored enemy inside the blade's range and angle wins. So for every swing after the first, the mod does two things in the step that starts the swing:
@@ -277,6 +286,7 @@ Each of the game's melee items is a modifier on the player with a few numbers (R
 
 - **A setting left out keeps the game's number.**
 - **You need the item.** Scaling changes the modifier you hold. The kit is what gives it.
+- **An item's numbers count only while its own condition holds** (RE-159). Adrenaline Fury's count at adrenaline level 5 and not under it, whatever they are set to.
 - **The game makes some of these modifiers anew** each time their condition starts. Emergency Melee's appears one tick after you enter the low band, also when you get the item while already in it, and goes one tick after you leave (RE-154). So the mod writes the number again before each swing.
 - **With the rate level at 0 and Emergency Melee at 0.1,** the cooldown is 0.1 s in the low band and 1.0 s outside it, and a hold follows it. The rate then comes from the artifact, not from the mod's level.
 
@@ -287,7 +297,8 @@ While it is on, integrity is held at the top of the low band: every hit that lea
 - **A killing hit doesn't kill.** The game sends an event about each hit after it has taken the integrity and before it tests for death (RE-154). The mod repairs inside that event, so the test finds you alive. This is read in code and untested, and it is the first thing check 1 tries.
 - **It only repairs.** If you heal above the band, it waits until hits bring you back down.
 - **`blade low`** drops your integrity to 0.99 at once, for a test.
-- **It stops deaths from hits.** Whether anything else can kill you, such as a fall out of the world, is not read.
+- **A fall out of the world** is a hit of 0.7 to the game, through the same event, so it is repaired the same way (RE-154).
+- **The low band has no time limit** for the player (RE-154), so Emergency Melee stays on for as long as integrity is held there.
 - **If the event can't be hooked,** the game has other switches a mod can call (RE-154): a damage modifier of −95%, under which hits take 0.02 to 0.09, or invulnerability, under which no hit lands at all. Which one to use then is the user's call.
 
 ## Controls
@@ -307,8 +318,8 @@ The console command `blade`:
 |---|---|
 | `blade` | the status: on or off, each level and its numbers, the camera, the kit, the scaled items, the auto-repair, warnings |
 | `blade speed 0-4`, `blade rate 0-4`, `blade cleave 0-4` | sets a level |
-| `blade hold on\|off`, `blade camera locked\|free` | the two switches |
-| `blade max`, `blade zero` | every level to the top, or back to 0 |
+| `blade hold on\|off`, `blade hitstop on\|off`, `blade camera locked\|free` | the three switches |
+| `blade max`, `blade zero` | every level to the top with hit-stop off, or every level to 0 with hit-stop on |
 | `blade kit` | gives the kit's items you don't hold |
 | `blade reload` | reads `settings.lua` again and applies it |
 | `blade repair on\|off`, `blade low` | the auto-repair, and the drop into the low band |
@@ -328,6 +339,7 @@ return {
     rate = 0,
     cleave = 0,
     hold = true,          -- holding melee repeats
+    hit_stop = true,      -- false: no freeze on a hit of this blade
     camera = "locked",    -- or "free"
 
     levels = {            -- the numbers behind levels 0 to 4
@@ -387,15 +399,18 @@ return {
 - **Starting a swing:** `TryActivateAbilityByClass` with `GA_Melee` on the player's `AbilitySystemComponent` (RE-153). It reaches the same activation as a press, so the game runs its own checks, and a dash or a jump still cancels the swing.
   - The mod starts a swing only when the remaining cooldown is 0. An activation during the cooldown would sit in the game's 0.18 s queue and fire on its own.
   - The fallback is the blade's `MulticastStartMelee` (RE-152). It skips the cooldown test and the ability's cancels, so with it the mod itself would have to end a pattern on a dash or a jump.
-- **Cutting a swing:** `K2_CancelAbility` on the melee ability object, which the ability system's `GetAbilityByClass` returns (RE-153). It ends the swing as a dash does: the animation stops, every block is lifted, and the cooldown is untouched.
-  - Whether `GetAbilityByClass` returns the live object is not read. The fallback is `Montage_Stop` on the swing's animation, which also cancels the swing cleanly.
+- **Cutting a swing:** `K2_CancelAbility` on the live melee ability object, which the ability system's `GetAbilityByClass(GA_Melee, true)` returns (RE-153, RE-158). It ends the swing as a dash does: the animation stops, every block is lifted, and the cooldown is untouched.
+  - The second argument must be `true`. With `false` the call returns the class's default object, which must not be cancelled.
+  - The fallback is `Montage_Stop` on the swing's animation, which also cancels the swing cleanly.
   - `MulticastEndMelee` is not used: it leaves the ability active.
+- **The chain's enemies:** `EnemyManager:GetNearbyEnemies(position, chain.range, none, false)`, the query the blade makes itself (RE-158). An enemy's position is its actor location.
+- **Hit-stop:** the blade's own `bUseTimeDilations` (RE-160), written with the other blade values.
 - **Aiming a swing:** the engine's `K2_SetActorRotation` on the character, a write to the player's `MovementInputWorldSpace`, and writes to the blade's attack sets (RE-152), as "How a swing is aimed" says.
 - **Reading the hold:** the engine's `IsInputKeyDown` on the key bound to the game's `Melee` action, or on `melee_key` (`hypothesis`).
 - **The kit:** a fresh cycle is the game's `GameplayStarted` with a cycle time under one second, as SpeedrunKit's timer detects it. Each item is given with `SpawnMetaModifier(Name)` on the player's `MetaModifierOwnerComponent`, after `Inventory:HasArtefact(Name)` says it isn't held (RE-157). An item's name is its class name (RE-155).
   - SpeedrunKit's timer is not seen in game yet, so this detection is a `hypothesis` for check 1. The fallback is the player's restart (`ClientRestart`, which TheiaFight uses in game) with the same cycle-time test.
 - **The notices:** `TouristHUD:HUDShowOverlayNotification`, as SpeedrunKit's overlay key calls it. That is not seen in game yet either, so it is a `hypothesis` for check 1. `UE4SS.log` gets the same line in any case.
-- **Scaled items:** a write to the melee fields of the modifier component the player holds (RE-155). Emergency Melee's number is on its child modifier `LowHealthMeleeCD` (RE-154), and Melee Response's on `MeleeDMGUp` (RE-150). Which modifier carries Adrenaline Fury's two numbers is to be asked.
+- **Scaled items:** a write to the melee fields of the modifier component the player holds (RE-155). Emergency Melee's number is on its child modifier `LowHealthMeleeCD` (RE-154), Melee Response's on `MeleeDMGUp` (RE-150), and Adrenaline Fury's two on the item's own modifier (RE-159).
 - **The auto-repair:** a hook on `HealthComponent:MulticastDamageTaken`, for the player's own component. In it the mod calls `Heal` with the missing amount (RE-154). `Heal` multiplies the amount by the game's heal factor, so the mod reads integrity back and heals again until it is at 0.99. `blade low` uses the component's `ModifyHealth`.
 - **Left to the game.** In the Tower (biomes 13 and 14) and in a daily challenge, the mod puts the game's values back and does nothing: no writes, no kit, no repair. So it does for the rest of the session once a daily challenge has been started. These are SpeedrunKit's checks (RE-076). `blade` says so.
 - **What it changes,** all in memory: the blade's own values, the remaining cooldown, the speed of a playing animation, the character's direction, the view's direction, the player's own modifiers (the kit's included), and integrity. It writes no file.
@@ -447,10 +462,11 @@ The reverse-engineering session has answered most of it. The ids are those of `a
 | C1 | Giving the fabricator's items, and what that writes | the kit, the scaled items | **answered:** RE-155, RE-157 |
 | C2 | Surviving a killing hit; the repair call; the low band | the auto-repair | **answered:** RE-154 |
 | A6 | What melee kills count toward | the README; why the Tower and the daily challenge are off limits | **answered:** RE-156 |
-| B6 | The living enemies near the player, and which ones a swing refuses | the chain | asked, not read |
-| B5 | What the hit-stop slows | the top rate | asked, not read |
-| B4 | What a hit does to shields and barriers | fast hits on things that aren't enemies | asked, not read |
-| Round 5 | Whether `GetAbilityByClass` returns the live ability; whether the height limits are the blade's own; which modifier carries Adrenaline Fury's numbers; whether the player's low-integrity mode has a time limit; whether a fall out of the world passes the damage event | the cut; the chain; scaled items; the auto-repair | asked, not read |
+| B6 | The living enemies near the player, and which ones a swing refuses | the chain | **answered:** RE-158 |
+| B5, B4 | What the hit-stop slows; what a hit does to shields and barriers | the top rate; fast hits on things that aren't enemies | **answered:** RE-160 |
+| Round 5 | The live ability object; the height limits; Adrenaline Fury's numbers; the low band's time limit; a fall out of the world | the cut; the chain; scaled items; the auto-repair | **answered:** RE-158, RE-159, RE-154 |
+| Round 6 | What the melee ability's level 2 changes (a lead, below) | whether the game has an upgraded blade of its own | asked, not read |
+| — | Whether the enemy list still holds enemies that are dying | a chain swing wasted on a dying enemy | not read; check 2 shows it |
 
 All of the answers are `read in code`, untested. Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
 
@@ -478,6 +494,7 @@ The user:
 3. types the other probe commands, with a swing or two after each:
    - a hold that cuts each swing and starts the next at once;
    - speed ×2;
+   - hit-stop off;
    - cooldown 0.25;
    - a swing with the character turned 90° and the targeting narrowed;
    - the view turned 90°;
@@ -492,7 +509,7 @@ The user:
 The log settles the rest: which hooks fire, the real times of the hit window and the exit point (against RE-149), what a hit's hit-stop costs, the cooldown, the swings a second of the hold, and the key read.
 
 **Check 2: the play-through,** of the built mod. One session:
-- each upgrade at level 2 and at level 4;
+- each upgrade at level 2 and at level 4, with hit-stop on and off;
 - a fan, the whirl and the chain against three or more enemies, in both camera modes;
 - the kit at a fresh cycle, and Emergency Melee scaled;
 - the auto-repair under fire, with Emergency Melee given before and after entering the low band;
@@ -510,6 +527,6 @@ My proposal:
 2. Swing speed, rate and hold.
 3. The kit, the scaled items and the auto-repair. They don't depend on the rest.
 4. The fans and the whirl, with both camera modes.
-5. The chain, once the enemy list is read.
+5. The chain.
 
 The build plan is written only after the user approves this design.
