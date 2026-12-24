@@ -70,6 +70,14 @@ function Overlay.RulesFingerprint(Text)
     return Overlay.Fingerprint((Text:gsub("\r\n", "\n")))
 end
 
+-- A rules file's load error, short enough for the overlay: the file's name, its line and the message,
+-- without the folders ("phase3.lua:101: unexpected symbol near <eof>"). nil for no error.
+function Overlay.ShortError(Err)
+    if type(Err) ~= "string" or Err == "" then return nil end
+    local Short = Err:match("([^/\\]+%.lua:%d+:.*)$") or Err:match("([^/\\]+%.lua.*)$") or Err
+    return (Short:gsub("%s+", " "))
+end
+
 -- The next tier's weapon level, and the levels the next pickups come at: an Improved one at +1 or +2,
 -- a shop at +3, all capped at the profile's maximum (RE-064, RE-103).
 function Overlay.Levels(Level, Max)

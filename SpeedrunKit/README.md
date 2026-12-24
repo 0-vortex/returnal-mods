@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.3 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.4 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.4.4, 24 Dec 2026:** 0.4.3, plus: a rules file that doesn't load says so on the overlay's line 2 and in a game notice, with its line and Lua's message (two runners' files had failed silently). Not run in game yet.
 
 **Status of 0.4.3, 24 Dec 2026:** 0.4.2, plus seed lists: when a set gives one story state several seeds, each read of the rules draws one of them at random. `glitched` and `glitchless` now draw Derelict Citadel's first visit from its 103 fast-tower layouts, and leave every other layout to the game. Not run in game yet.
 
@@ -118,7 +120,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
 - **Minimal**, four lines for a recording:
   - the version, the rules set and the rules file's fingerprint;
-  - the state: rules on (with `srk_level` when it is set, and "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower;
+  - the state: rules on (with `srk_level` when it is set, and "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower; or, since 0.4.4, `rules error:` with the file, line and message of a rules file that doesn't load, and whether an earlier set is still in use;
   - this biome's layout seed and its source;
   - the run timer and the last biome split.
 - **Extended** adds:
@@ -193,6 +195,7 @@ trait_level = 1,                          -- every trait and alt-fire at this le
   - Names that are not in the pool are ignored, and `srk_status` shows a warning.
   - If none of a pool's names match, that pool keeps the game's chances.
   - Unknown keys, such as a misspelt `tier1` or `weapons`, are reported the same way.
+  - **A file that doesn't load** (a Lua error, such as a missing `}` or a comma after the last one) gives no rules from it at all: weapons roll with the set used before it, or as in the game when there is none. Since 0.4.4 the overlay's line 2 says `rules error:` with the file, the line and Lua's message, such as `phase3.lua:101: unexpected symbol near <eof>`. The game's own notice shows it once at the next cycle start, so you see it with the overlay off too, and `srk_status` shows the whole message. It stays until a set loads.
 
 ## Commands
 

@@ -1015,8 +1015,21 @@ end
 -- A cycle starting (srk_overlay's CycleStarted): a fresh one starts the run timer over; any other start
 -- (a resume, a continued cycle) keeps it only if it can be this cycle's, else line 12 shows -. The HUD
 -- that sent the event is the world the cycle time is read in.
+-- A rules file that didn't load, once per error at the next cycle start, as the game's own HUD notice,
+-- so it shows with the overlay off too; the overlay's line 2 and srk_status keep it.
+local function NoticeRulesError()
+    if not State.rulesError or State.rulesErrorShown == State.rulesError then return end
+    State.rulesErrorShown = State.rulesError
+    local Ok, Err = pcall(function()
+        StaticFindObject(HUD_CDO):HUDShowOverlayNotification(PlayerController(true),
+            FText("SpeedrunKit: " .. (Overlay.ShortError(State.rulesError) or "a rules file has an error") .. " (srk_status)"), 8)
+    end)
+    if not Ok then Out(nil, "the rules error notice could not be shown: " .. tostring(Err)) end
+end
+
 local function OnGameplayStarted(Hud)
     Ov.starts = (Ov.starts or 0) + 1 -- a lockdown hold ends with its cycle (srk_lockdowns' Decide)
+    NoticeRulesError()
     KeepPractice()
     local T = CycleTime(Hud, true)
     local Stage = Seeds.Stage(Valid(Hud) and ReadFlags(Hud) or nil) -- the tutorial, or the restart that leaves it
@@ -1040,7 +1053,9 @@ local function Prepare(Reason, Ar, Override)
         local Rules, Err, Print = LoadRules()
         if not Rules then
             State.rulesError = Err
-            Out(Ar, Err .. "; the previous rules stay in effect")
+            Out(Ar, Err .. (State.rules and not State.off and "; the previous rules stay in effect"
+                or "; no rules are in effect, so weapons roll as in the game")
+                .. "; the overlay's line 2 shows the error until a set loads")
             return false
         end
         State.rules, State.rulesError, State.off, State.fingerprint = Rules, nil, false, Print
@@ -1523,6 +1538,12 @@ end
 -- Line 2, from what SpeedrunKit already knows, so it costs no search: the rules (off, or none loaded),
 -- the daily challenge, and the biome last entered for the Tower.
 local function OverlayState(PC)
+    -- A rules file that doesn't load, on line 2 in both modes: without it a broken edit looked like a set
+    -- that rolls as in the plain game (two runners, 24 Dec 2026).
+    if State.rulesError then
+        return "rules error: " .. (Overlay.ShortError(State.rulesError) or "?")
+            .. ((State.rules and not State.off) and ("; still using " .. tostring(SetName)) or "; rules off")
+    end
     if State.off or not State.rules then return "rules off" end
     if ChallengeStarted or (PC and InChallenge(PC) == true) then return "left to the game (daily challenge)" end
     if Ov.biome and TOWER_BIOMES[Ov.biome] then return "left to the game (Tower)" end

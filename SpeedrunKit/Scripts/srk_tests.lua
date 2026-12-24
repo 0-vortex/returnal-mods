@@ -429,6 +429,14 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         local Nothing = Overlay.Compose("minimal", {})
         Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
         Check("overlay: none", Overlay.Compose("none", Full) == "")
+        Check("overlay: a rules file's error, without its folders",
+            Overlay.ShortError("could not read C:\\Mods\\SpeedrunKit\\rules\\phase3.lua: C:\\Mods\\SpeedrunKit\\rules\\phase3.lua:101: unexpected symbol near <eof>")
+                == "phase3.lua:101: unexpected symbol near <eof>"
+            and Overlay.ShortError("error in /x/rules/mine.lua: /x/rules/mine.lua:7: attempt to index a nil value")
+                == "mine.lua:7: attempt to index a nil value"
+            and Overlay.ShortError("/x/rules/mine.lua must return a table") == "mine.lua must return a table"
+            and Overlay.ShortError("could not find the SpeedrunKit folder") == "could not find the SpeedrunKit folder"
+            and Overlay.ShortError(nil) == nil and Overlay.ShortError("") == nil)
         local Practising = { version = "0.4.0", set = "glitchless", fingerprint = "fc966b00", practice = 15 }
         Check("overlay: a practice start shows on the first line",
             Overlay.Compose("minimal", Practising):find("^SpeedrunKit 0%.4%.0 | glitchless | fc966b | practice P15\n") ~= nil,
