@@ -1,5 +1,8 @@
--- MegaDebug 0.2.0 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and four of
+-- MegaDebug 0.2.1 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and four of
 -- its dead buttons as console commands.
+--   0.2.1: closing gives input back. In 0.2.0 the menu went, but the player was left stuck (24 Dec, in
+--          game): the menu's Tick stops the player's movement every frame (RE-105), and that stayed.
+--          Closing now undoes the usual ways, logs what it found, and md_unstuck does the same alone.
 --   0.2.0: md_god, md_demigod, md_killall and md_slow, built on functions that still work (not run yet).
 --          0.1.1 ran in game on 24 Dec: the menu opens, takes input, and a lot of its buttons work.
 --   0.1.1: the key is F2. F9 is CutRooms' "back to base" key; F5, F7, F8 and F6 belong to CutRooms, TheiaFight
@@ -19,6 +22,7 @@
 --   md_demigod       demigod on or off: you take damage but don't die
 --   md_killall       kill every enemy there is now
 --   md_slow [x]      the game's speed: 1, 0.5, 0.25, then 1 again; or the factor given (0.05 to 2)
+--   md_unstuck       give input and movement back, and take any copy of the menu off the screen
 -- The menu's own buttons for these call functions that are empty in this build (RE-105, RE-106). God
 -- mode and demigod use the player's health component, which has its own switches (seen working by a
 -- community mod's author); kill all and the speed use the cheat manager's KillAllEnemies and
@@ -85,16 +89,63 @@ local function Info(Ar)
     return Player
 end
 
+-- What the menu may have left behind. Its Tick stops the player's movement every frame (RE-105); which
+-- call it makes is not read yet, so the usual ways are undone: the input mode and cursor, the
+-- controller's move and look ignore counters, the pawn's input, and a movement mode of None. The log
+-- says what was found, so the next run tells which one it was.
+local function GiveBack(Ar, Player)
+    if not Player then
+        Out(Ar, "no player controller: nothing to give back")
+        return
+    end
+    local Library = Find(WIDGET_LIBRARY)
+    if Library then pcall(function() Library:SetInputMode_GameOnly(Player) end) end
+    pcall(function() Player.bShowMouseCursor = false end)
+    local Ignored = nil
+    pcall(function() Ignored = Player:IsMoveInputIgnored() end)
+    pcall(function() Player:ResetIgnoreMoveInput() end)
+    pcall(function() Player:ResetIgnoreLookInput() end)
+    local Pawn, Mode = nil, nil
+    pcall(function() Pawn = Player.Pawn end)
+    if Valid(Pawn) then
+        pcall(function() Pawn:EnableInput(Player) end)
+        pcall(function() Mode = tonumber(Pawn.CharacterMovement.MovementMode) end)
+        if Mode == 0 then pcall(function() Pawn.CharacterMovement:SetMovementMode(1, 0) end) end
+    end
+    Out(Ar, string.format("input given back: move input was %s; movement mode was %s",
+        Ignored == nil and "unreadable" or (Ignored and "ignored" or "not ignored"),
+        Mode == nil and "unreadable" or (Mode == 0 and "0, None (set to walking)" or tostring(Mode))))
+end
+
+-- Every copy of the menu on the screen, ours and any other; a copy inside the HUD's own hidden debug
+-- screen is not on the screen and is left alone. One that can't be removed is collapsed.
+local function TakeOff(Ar)
+    local Count = 0
+    pcall(function()
+        for _, W in ipairs(FindAllOf("WBP_MegaDebug_C") or {}) do
+            if Valid(W) and W:IsInViewport() then
+                Count = Count + 1
+                local Removed, Err = pcall(function() W:RemoveFromParent() end)
+                if not Removed then
+                    Out(Ar, "RemoveFromParent failed: " .. tostring(Err) .. "; collapsed instead")
+                    pcall(function() W:SetVisibility(1) end)
+                end
+            end
+        end
+    end)
+    return Count
+end
+
 local function Hide(Ar)
     local Player = Controller()
-    pcall(function() Menu:RemoveFromParent() end)
-    Menu = nil
-    if Player then
-        local Library = Find(WIDGET_LIBRARY)
-        if Library then pcall(function() Library:SetInputMode_GameOnly(Player) end) end
-        pcall(function() Player.bShowMouseCursor = false end)
+    if Valid(Menu) then
+        local Removed, Err = pcall(function() Menu:RemoveFromParent() end)
+        if not Removed then Out(Ar, "RemoveFromParent failed: " .. tostring(Err)) end
     end
-    Out(Ar, "menu removed")
+    local Others = TakeOff(Ar)
+    Menu = nil
+    GiveBack(Ar, Player)
+    Out(Ar, "menu removed" .. (Others > 0 and string.format("; %d more on the screen taken off", Others) or ""))
 end
 
 local function Show(Ar)
@@ -270,6 +321,12 @@ RegisterConsoleCommandHandler("md_slow", function(FullCommand, Parameters, Ar)
     return true
 end)
 
+-- The way out if the menu ever leaves you stuck: allowed anywhere, since it only gives back.
+RegisterConsoleCommandHandler("md_unstuck", function(FullCommand, Parameters, Ar)
+    Hide(Ar)
+    return true
+end)
+
 RegisterConsoleCommandHandler("megadebug", function(FullCommand, Parameters, Ar)
     Toggle(Ar)
     return true
@@ -287,4 +344,4 @@ RegisterKeyBind(Key.F2, function()
     end)
 end)
 
-print(TAG .. " 0.2.0 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow\n")
+print(TAG .. " 0.2.1 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_unstuck\n")

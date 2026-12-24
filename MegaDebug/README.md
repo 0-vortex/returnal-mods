@@ -39,11 +39,16 @@ To uninstall, delete the folder.
 
 1. **Use a separate save folder:** add `-saveddirsuffix=<name>` to Returnal's launch options, and put Steam in offline mode. Several buttons write to the save.
 2. Start a cycle: the menu needs a player in a biome.
-3. Press **F2**, or open the console and type `megadebug`. The same key or command takes the menu away again; the menu's own close button does nothing in this build.
+3. Press **F2**, or open the console and type `megadebug`. The same key or command takes the menu away again and gives your input and movement back; the menu's own close button does nothing in this build.
+   If you are ever left unable to move, type `md_unstuck`: it takes any copy of the menu off the screen and gives input back.
 4. `megadebug_info` prints the player controller, whether the menu's class is loaded, and whether a cheat manager exists. It changes nothing.
 5. `md_god`, `md_demigod`, `md_killall` and `md_slow` work with the menu open or closed.
 
 While the menu is up, it stops your movement every frame; the game is not paused.
+
+## Known issues
+
+- **0.2.0 left you stuck after closing** (24 Dec, in game). The menu went away, but you couldn't move: the menu's Tick stops your movement every frame, and that stayed. 0.2.1 gives input and movement back when it closes, and logs what it found. Not run yet.
 
 ## Not known yet
 
