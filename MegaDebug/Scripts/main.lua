@@ -1,5 +1,10 @@
--- MegaDebug 0.4.0 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
+-- MegaDebug 0.4.1 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
 -- buttons as console commands, spawning included.
+--   0.4.1: after 0.4.0's first test: relays load their class by its object path (0.4.0 gave LoadAsset the
+--          package path, so only relays already in memory worked); xN waits for the enemy's AI controller,
+--          since the game gives an enemy its settings again then (RE-129), and goes up to x100; md_spawn
+--          catches its enemies as they are made instead of searching all objects (the stutter); the
+--          console says the player's room, the lockdown switch and the fields that could not be set.
 --   0.4.0: md_relay places the game's own enemy materializer, red or purple, which counts down and then
 --          brings the enemy (RE-P001 to RE-P003); xN multiplies a spawned enemy's health and damage through
 --          the game's own scaling (RE-P005, RE-P008). Not run yet.
@@ -31,11 +36,11 @@
 --   md_demigod       demigod on or off: you take damage but don't die
 --   md_killall       kill every enemy there is now
 --   md_slow [x]      the game's speed: 1, 0.5, 0.25, then 1 again; or the factor given (0.05 to 2)
---   md_spawn NAME [COUNT] [anyway]  spawn an enemy, weapon, pickup or artifact in front of you (up to 10);
+--   md_spawn NAME [COUNT] [xN] [anyway]  spawn an enemy, weapon, pickup or artifact in front of you (up to 10);
 --                    "anyway" for a pickup that writes to your profile when collected
 --   md_spawnlist [enemies|weapons|pickups|artifacts] [WORDS]  what md_spawn knows, with filters
 --   md_relay NAME [SECONDS] [xN]  the game's materializer for that enemy 6 m ahead: a countdown, then the enemy
---   xN, after md_spawn or md_relay for an enemy: its health and damage times N (0.1 to 10)
+--   xN, after md_spawn or md_relay for an enemy: its health and damage times N (0.1 to 100)
 --   md_unstuck       every copy of the menu off the screen, and every hold on your input undone
 -- The menu's own buttons for these call functions that are empty in this build (RE-105, RE-106). God
 -- mode and demigod use the player's health component, which has its own switches (seen working by a
@@ -79,8 +84,15 @@ local function First(Names)
     return nil
 end
 
+-- Kept while it is valid, since FindFirstOf searches the game's objects each time.
+local ControllerCache = nil
 local function Controller()
-    return First({ "BP_PlayerController_C", "TouristPlayerController", "PlayerController" })
+    local Player = nil
+    if Valid(ControllerCache) then pcall(function() Player = ControllerCache.Player end) end
+    if not Valid(Player) then
+        ControllerCache = First({ "BP_PlayerController_C", "TouristPlayerController", "PlayerController" })
+    end
+    return ControllerCache
 end
 
 -- The menu's class. It is loaded with the HUD's Blueprint, which names the debug screen as its
@@ -88,7 +100,7 @@ end
 local function MenuClass()
     local Class = Find(MENU_CLASS)
     if Class then return Class end
-    pcall(function() LoadAsset(MENU_PACKAGE) end)
+    pcall(LoadAsset, MENU_PACKAGE .. ".WBP_MegaDebug")
     return Find(MENU_CLASS)
 end
 
@@ -310,8 +322,10 @@ local function CurrentBiome(Player)
     return Biome
 end
 
+local ChallengeCache = nil
 local function Refused(Ar)
-    local Ok, Active = pcall(function() return FindFirstOf("SocialChallengeManager"):IsChallengeModeActive() end)
+    if not Valid(ChallengeCache) then ChallengeCache = First({ "SocialChallengeManager" }) end
+    local Ok, Active = pcall(function() return ChallengeCache:IsChallengeModeActive() end)
     if Ok and Active == true then
         Out(Ar, "refused in the daily challenge")
         return true
@@ -478,48 +492,138 @@ end
 
 -- Strength. The main game has no enemy level (RE-P004); a spawned enemy's health and damage are scaled
 -- by the call the game uses for co-op, EnemyManager:DoApplyMultiplayerScalingToActor, which multiplies
--- the damage it deals and rescales its health in one go (RE-P008).
+-- the damage it deals and rescales its health in one go (RE-P008). An enemy made without an AI
+-- controller is given its settings again when one takes it over (RE-129, PossessedBy), which puts its
+-- health back, so the multiplier waits for the controller; 0.4.0 applied it at once, and the game undid it.
+local XN_MAX = 100
+local ManagerCache = nil
+
+-- F on the game thread after Ms milliseconds: ExecuteWithDelay's own callback runs on UE4SS's thread,
+-- where the game's objects must not be touched.
+local function Later(Ms, F)
+    ExecuteWithDelay(Ms, function()
+        ExecuteInGameThread(function()
+            local Ok, Err = pcall(F)
+            if not Ok then Out(nil, "later: " .. tostring(Err)) end
+        end)
+    end)
+end
+
+local function NotDefault(Object)
+    if not Valid(Object) then return false end
+    local Ok, Name = pcall(function() return Object:GetFullName() end)
+    return Ok and not tostring(Name):find("Default__", 1, true)
+end
+
+-- The enemy manager, kept while it is valid: a search of all objects costs a moment's stutter.
 local function EnemyManager()
-    local Manager = nil
+    if Valid(ManagerCache) then return ManagerCache end
+    ManagerCache = nil
+    local Found = nil
+    pcall(function() Found = FindFirstOf("EnemyManager") end)
+    if NotDefault(Found) then
+        ManagerCache = Found
+        return ManagerCache
+    end
     pcall(function()
         for _, M in ipairs(FindAllOf("EnemyManager") or {}) do
-            if Valid(M) and not M:GetFullName():find("Default__", 1, true) then
-                Manager = M
+            if NotDefault(M) then
+                ManagerCache = M
                 break
             end
         end
     end)
-    return Manager
+    return ManagerCache
 end
 
-local function Scale(Ar, Enemy, Mult, Label)
-    local Manager = EnemyManager()
-    local Ok, Err = false, "the enemy manager was not found"
-    if Manager then Ok, Err = pcall(function() Manager:DoApplyMultiplayerScalingToActor(Enemy, Mult, Mult) end) end
+local function MaxHealthOf(Enemy)
     local Health = nil
     pcall(function() Health = tonumber(Enemy.HealthComponent:GetMaxHealth()) end)
-    if Ok then
-        Out(Ar, string.format("%s: health and damage x%s%s", Label, tostring(Mult), Health and string.format(", max health now %.0f", Health) or ""))
-    else
-        Out(Ar, Label .. ": scaling failed: " .. tostring(Err))
+    return Health
+end
+
+local function HasController(Enemy)
+    local Owner = nil
+    pcall(function() Owner = Enemy.Controller end)
+    return Valid(Owner)
+end
+
+local function Num(Value) return Value and string.format("%.0f", Value) or "?" end
+
+-- xN on one enemy once its AI controller has it (or after 10 s without one), told in UE4SS's log: the
+-- maximum health before and after, and 3 s later, applied again (health only) if the game put it back.
+local function Strengthen(Enemy, Mult, Label, Waited)
+    Waited = Waited or 0
+    if not Valid(Enemy) then
+        Out(nil, Label .. ": gone before x" .. tostring(Mult) .. " was applied")
+        return
     end
+    if not HasController(Enemy) and Waited < 10000 then
+        Later(200, function() Strengthen(Enemy, Mult, Label, Waited + 200) end)
+        return
+    end
+    local Manager = EnemyManager()
+    if not Manager then
+        Out(nil, Label .. ": x" .. tostring(Mult) .. " failed: the enemy manager was not found")
+        return
+    end
+    local Before = MaxHealthOf(Enemy)
+    local Ok, Err = pcall(function() Manager:DoApplyMultiplayerScalingToActor(Enemy, Mult, Mult) end)
+    if not Ok then
+        Out(nil, Label .. ": x" .. tostring(Mult) .. " failed: " .. tostring(Err))
+        return
+    end
+    local After = MaxHealthOf(Enemy)
+    Out(nil, string.format("%s: health and damage x%s after %.1f s, max health %s -> %s%s", Label, tostring(Mult),
+        Waited / 1000, Num(Before), Num(After), Waited >= 10000 and " (it still had no AI controller)" or ""))
+    Later(3000, function()
+        if not Valid(Enemy) then return end
+        local Now = MaxHealthOf(Enemy)
+        local Again = EnemyManager()
+        if Now and After and Now > 0 and Now < After * 0.99 and Again then
+            local Redone = pcall(function() Again:DoApplyMultiplayerScalingToActor(Enemy, After / Now, 1) end)
+            Out(nil, string.format("%s, 3 s later: the game put max health back to %s; %s", Label, Num(Now),
+                Redone and ("applied again: " .. Num(MaxHealthOf(Enemy))) or "applying it again failed"))
+        else
+            Out(nil, string.format("%s, 3 s later: max health %s", Label, Num(Now)))
+        end
+    end)
 end
 
 -- "x2", "x1.5": a multiplier, or nil.
 local function Multiplier(Word)
-    local N = tonumber(tostring(Word):lower():match("^x(%d+%.?%d*)$"))
-    return N
+    return tonumber(tostring(Word):lower():match("^x(%d+%.?%d*)$"))
 end
 
--- The actors of a class there are now, by address.
-local function Present(ClassName)
-    local Set = {}
-    pcall(function()
-        for _, A in ipairs(FindAllOf(ClassName) or {}) do
-            if Valid(A) then Set[A:GetAddress()] = A end
-        end
+-- The enemies a spawn makes, caught as each is made: NotifyOnNewObject's callback runs during the
+-- object's construction, on the game thread, so no search of all objects is needed (0.4.0 searched up
+-- to three times per md_spawn, which made the game stutter). A class keeps its watch for the session;
+-- outside a spawn of ours it does nothing.
+local Catching = nil -- { seen = {}, ... } during a spawn of ours, else nil
+local Watching = {} -- [class path] = whether its watch is registered
+
+local function Watch(ClassPath)
+    if Watching[ClassPath] ~= nil then return Watching[ClassPath] end
+    local Ok, Err = pcall(NotifyOnNewObject, ClassPath, function(Made)
+        if not Catching then return end
+        pcall(function()
+            if not Made:GetFullName():find("Default__", 1, true) then
+                local Address = Made:GetAddress()
+                if not Catching.seen[Address] then
+                    Catching.seen[Address] = true
+                    Catching[#Catching + 1] = Made
+                end
+            end
+        end)
     end)
-    return Set
+    Watching[ClassPath] = Ok
+    if not Ok then Out(nil, "NotifyOnNewObject " .. ClassPath .. ": " .. tostring(Err)) end
+    return Ok
+end
+
+local function ClassPathOf(E)
+    local Package = E.blueprint:match("^Blueprint'([^%.']+)%.")
+    return Package and (Package .. "." .. E.class .. "_C") or nil
 end
 
 local function Describe(E)
@@ -546,7 +650,7 @@ local function Spawn(Ar, Rest)
     end
     local Name = table.concat(Words, " ")
     if Name == "" then
-        Out(Ar, "md_spawn NAME [COUNT] [anyway]; md_spawnlist shows the names")
+        Out(Ar, "md_spawn NAME [COUNT] [xN] [anyway]; md_spawnlist shows the names")
         return
     end
     if Count < 1 or Count > 10 then
@@ -573,19 +677,35 @@ local function Spawn(Ar, Rest)
         Out(Ar, E.name .. " writes to your profile when you collect it (" .. E.profile .. "); add \"anyway\" to spawn it")
         return
     end
-    if Mult and (E.kind ~= "enemy" or Mult < 0.1 or Mult > 10) then
-        Out(Ar, E.kind ~= "enemy" and "xN is for enemies only" or "xN takes 0.1 to 10")
+    if Mult and (E.kind ~= "enemy" or Mult < 0.1 or Mult > XN_MAX) then
+        Out(Ar, E.kind ~= "enemy" and "xN is for enemies only" or string.format("xN takes 0.1 to %d", XN_MAX))
         return
     end
-    local Before = Mult and Present(E.class .. "_C") or nil
+    local Path = E.kind == "enemy" and ClassPathOf(E) or nil
+    Catching = (Path and Watch(Path)) and { seen = {} } or nil
+    local Asked = 0
     for i = 1, Count do
-        if not Cheat(Ar, "SpawnActor " .. E.blueprint) then return end
+        if not Cheat(Ar, "SpawnActor " .. E.blueprint) then break end
+        Asked = i
     end
-    Out(Ar, string.format("spawned %d %s (%s) in front of you", Count, E.name, E.class))
+    local Caught = Catching
+    Catching = nil
+    if Asked == 0 then return end
+    if not Caught then
+        Out(Ar, string.format("spawned %d %s (%s) in front of you", Asked, E.name, E.class))
+        if Mult then Out(Ar, "x" .. tostring(Mult) .. " not applied: the new enemies could not be watched for") end
+        return
+    end
+    if #Caught == 0 then
+        Out(Ar, string.format("SpawnActor ran, but MegaDebug saw no %s (%s) being made%s", E.name, E.class,
+            Mult and "; x" .. tostring(Mult) .. " not applied" or ""))
+        return
+    end
+    Out(Ar, string.format("spawned %d %s (%s) in front of you%s", #Caught, E.name, E.class,
+        #Caught < Asked and string.format(" (%d asked for)", Asked) or ""))
     if Mult then
-        for Address, Enemy in pairs(Present(E.class .. "_C")) do
-            if not Before[Address] then Scale(Ar, Enemy, Mult, E.name) end
-        end
+        Out(Ar, string.format("x%s is applied once its AI has it; UE4SS's log says the health", tostring(Mult)))
+        for _, Enemy in ipairs(Caught) do Strengthen(Enemy, Mult, E.name) end
     end
 end
 
@@ -611,22 +731,70 @@ end
 -- enemy) that counts down with a growing glow and sound and then brings its enemy (RE-P001). It is placed
 -- the game's own way, a deferred spawn with the enemy and the countdown set before it begins (RE-P002).
 -- Its timer starts at once (bOnlySpawnIfPlayerIsInRoom off), so a spot outside the room's volume works
--- too. Like the game's, it locks the room once it sees you, except in Derelict Citadel and Abyssal Scar
--- and for a few classes, and the enemy holds the lock until it dies (RE-P003).
+-- too. Like the game's, it locks the room when you are in its room and it has a clear line to you, the
+-- doors can lock and the room allows it; not in Derelict Citadel or Abyssal Scar, not for a few classes,
+-- and not while the game's lockdown switch is off (RE-143; SpeedrunKit's forced lockdowns turn it off in
+-- random rooms). The enemy holds the lock until it dies (RE-P003).
 local RELAY_BASE = "/Game/Gameplay/GameplayModifiers/EnemyMaterializer/BP_EnemyMaterializerBase"
 local RELAY_ELITE = "/Game/Gameplay/GameplayModifiers/EnemyMaterializer/Elite/BP_EliteMaterializer"
 local RELAY_EVENT = RELAY_BASE .. ".BP_EnemyMaterializerBase_C:OnActorMaterialized"
-local Pending = {} -- [materializer address] = { mult, name }, until its enemy appears
-local RelayHookDone = false
+local LOCK_EVENT = "/Script/Returnal.ProgressManager:MulticastLockdownChanged"
+local TOURIST_STATICS = "/Script/Returnal.Default__TouristGameplayStatics"
+local NO_LOCK_BIOMES = { [3] = "Derelict Citadel", [5] = "Abyssal Scar" } -- EnabledInBiomes, RE-P003
+local Pending = {} -- [materializer address] = { mult, name, placed }, until its enemy appears
+local RelayHookDone, LockHookDone = false, false
+local LastRelay = nil -- os.time() of the last relay placed; lockdowns are logged for 5 minutes after it
 
--- A Blueprint class by its package path, loaded when it isn't in memory yet.
+-- A Blueprint class by its package path, loaded when it isn't in memory yet. LoadAsset looks the asset
+-- up by its object path, /Game/A/BP_X.BP_X; 0.4.0 gave it the package path, which it never finds.
 local function ClassOf(Package)
     local Name = Package:match("([^/]+)$")
     local Path = Package .. "." .. Name .. "_C"
     local Class = Find(Path)
-    if Class then return Class end
-    pcall(function() LoadAsset(Package) end)
-    return Find(Path)
+    if Class then return Class, nil end
+    local Why = nil
+    for _, Asset in ipairs({ Package .. "." .. Name, Path }) do
+        local Ok, Object, Found, Loaded = pcall(LoadAsset, Asset)
+        Class = Find(Path)
+        if Class then return Class, nil end
+        Why = Why or (Ok and string.format("LoadAsset %s: found %s, loaded %s", Asset, tostring(Found), tostring(Loaded))
+            or tostring(Object))
+    end
+    return nil, Why
+end
+
+-- The player's room, by index and name, and the game's lockdown switch: above 0, no room locks.
+local function RoomInfo(Player)
+    local Index, Name, Switch = nil, nil, nil
+    pcall(function() Index = tonumber(Find(TOURIST_STATICS):GetLocalPlayerRoomIndex(Player)) end)
+    if Index and Index >= 0 then
+        pcall(function() Name = Find(HELPERS):GetRoomNameByIndex(Player, Index):ToString() end)
+    end
+    pcall(function() Switch = tonumber(Find(HELPERS):GetProgressManager(Player).ManualLockdownDisableRequests) end)
+    return Index, Name, Switch
+end
+
+-- Every lockdown that starts or ends within 5 minutes of the last relay, in UE4SS's log, so a test
+-- shows whether the room locked.
+local function RegisterLockHook(Ar)
+    if LockHookDone then return end
+    local Ok, Err = pcall(RegisterHook, LOCK_EVENT, function(Context, RoomIndex, NewLock)
+        pcall(function()
+            if not LastRelay or os.time() - LastRelay > 300 then return end
+            local Index = tonumber(RoomIndex:get())
+            local Name = nil
+            pcall(function() Name = Find(HELPERS):GetRoomNameByIndex(Controller(), Index):ToString() end)
+            Out(nil, string.format("room %s (%s) %s", tostring(Index), tostring(Name or "?"),
+                NewLock:get() == true and "locked" or "unlocked"))
+        end)
+    end)
+    LockHookDone = Ok
+    if not Ok then Out(Ar, "hook " .. LOCK_EVENT .. " failed: " .. tostring(Err) .. " (lockdowns won't be logged)") end
+end
+
+-- One field of the relay before it begins; a field that cannot be written is named afterwards.
+local function SetField(Actor, Field, Value, Failed)
+    if not pcall(function() Actor[Field] = Value end) then Failed[#Failed + 1] = Field end
 end
 
 -- The moment a relay's enemy appears (RE-P002): the multiplier asked for, if any.
@@ -639,8 +807,8 @@ local function RegisterRelayHook(Ar)
             if not Want then return end
             Pending[Placed:GetAddress()] = nil
             local Enemy = Materialized:get()
-            Out(nil, Want.name .. " materialized")
-            if Want.mult then Scale(nil, Enemy, Want.mult, Want.name) end
+            Out(nil, string.format("%s materialized, %d s after its relay was placed", Want.name, os.time() - Want.placed))
+            if Want.mult then Strengthen(Enemy, Want.mult, Want.name) end
         end)
         if not Okay then Out(nil, "after a relay: " .. tostring(Problem)) end
     end)
@@ -673,8 +841,8 @@ local function Relay(Ar, Rest)
         Out(Ar, "md_relay counts down 1 to 120 seconds")
         return
     end
-    if Mult and (Mult < 0.1 or Mult > 10) then
-        Out(Ar, "xN takes 0.1 to 10")
+    if Mult and (Mult < 0.1 or Mult > XN_MAX) then
+        Out(Ar, string.format("xN takes 0.1 to %d", XN_MAX))
         return
     end
     local Found = {}
@@ -702,12 +870,15 @@ local function Relay(Ar, Rest)
     end
     local Elite = E.class:find("_Elite", 1, true) ~= nil
     local Package = E.relay or (Elite and RELAY_ELITE or RELAY_BASE)
-    local Shell, Enemy = ClassOf(Package), ClassOf(E.blueprint:match("^Blueprint'([^%.']+)%."))
+    local Shell, ShellWhy = ClassOf(Package)
+    local Enemy, EnemyWhy = ClassOf(E.blueprint:match("^Blueprint'([^%.']+)%."))
     if not (Shell and Enemy) then
-        Out(Ar, "cannot place the relay: " .. (Shell and "the enemy's class" or "the materializer's class") .. " did not load")
+        Out(Ar, string.format("cannot place the relay: %s did not load (%s)", Shell and ("the class of " .. E.name)
+            or ("the relay " .. Package:match("([^/]+)$")), tostring(Shell and EnemyWhy or ShellWhy)))
         return
     end
     RegisterRelayHook(Ar)
+    RegisterLockHook(Ar)
     local Spot = nil
     pcall(function()
         local Here, Ahead = Pawn:K2_GetActorLocation(), Pawn:GetActorForwardVector()
@@ -723,21 +894,46 @@ local function Relay(Ar, Rest)
         Out(Ar, "placing the relay failed: " .. tostring(Actor))
         return
     end
-    pcall(function() Actor.SpawnActorClass = Enemy end)
-    if Seconds then pcall(function() Actor.MaterializeMinTime = Seconds; Actor.MaterializeMaxTime = Seconds end) end
-    if Elite then pcall(function() Actor.bIsEliteEnemy = true end) end
-    pcall(function() Actor.bForceAggroOnEnemyWhenSpawned = true end)
-    pcall(function() Actor.bOnlySpawnIfPlayerIsInRoom = false end)
+    local Failed = {}
+    SetField(Actor, "SpawnActorClass", Enemy, Failed)
+    if Seconds then
+        SetField(Actor, "MaterializeMinTime", Seconds, Failed)
+        SetField(Actor, "MaterializeMaxTime", Seconds, Failed)
+    end
+    if Elite then SetField(Actor, "bIsEliteEnemy", true, Failed) end
+    SetField(Actor, "bForceAggroOnEnemyWhenSpawned", true, Failed)
+    SetField(Actor, "bOnlySpawnIfPlayerIsInRoom", false, Failed)
     local Finished, Err = pcall(function() Statics:FinishSpawningActor(Actor, Transform) end)
     if not Finished then
         Out(Ar, "finishing the relay failed: " .. tostring(Err))
         return
     end
-    pcall(function() Pending[Actor:GetAddress()] = { mult = Mult, name = E.name } end)
-    Out(Ar, string.format("%s relay placed 6 m ahead (%s): %s comes in %s s%s; the room may lock, as with the game's own",
-        Elite and "purple" or "red", Package:match("([^/]+)$"), E.name,
-        Seconds and tostring(Seconds) or (E.relaytime or (Elite and "3" or "15 to 30")) .. " (the game's own)",
+    LastRelay = os.time()
+    pcall(function() Pending[Actor:GetAddress()] = { mult = Mult, name = E.name, placed = LastRelay } end)
+    local Left = nil
+    pcall(function() Left = tonumber(Actor.TimeLeftUntilMaterialize) end)
+    Out(Ar, string.format("%s relay placed 6 m ahead (%s): %s comes in %s%s", Elite and "purple" or "red",
+        Package:match("([^/]+)$"), E.name,
+        Seconds and (tostring(Seconds) .. " s") or ((E.relaytime or (Elite and "3" or "15 to 30")) .. " s (the game's own)"),
         Mult and string.format(", with health and damage x%s", tostring(Mult)) or ""))
+    if Left then
+        Out(Ar, Left > 0 and string.format("its countdown runs: %.0f s left", Left)
+            or "its countdown has not started: it waits until you enter its room")
+    end
+    local Index, Room, Switch = RoomInfo(Player)
+    local Biome = CurrentBiome(Player)
+    if E.relaylock == false then
+        Out(Ar, "this relay never locks the room, as in the game")
+    elseif Biome and NO_LOCK_BIOMES[Biome] then
+        Out(Ar, "no lockdown: relays don't lock rooms in " .. NO_LOCK_BIOMES[Biome])
+    elseif Switch and Switch > 0 then
+        Out(Ar, string.format("no lockdown here: the game's lockdown switch is off (ManualLockdownDisableRequests %d; "
+            .. "SpeedrunKit's forced lockdowns do this in random rooms)", Switch))
+    else
+        Out(Ar, string.format("you are in room %s (%s): it locks once it has a clear line to you, if this room can lock",
+            tostring(Index or "?"), tostring(Room or "?")))
+    end
+    if #Failed > 0 then Out(Ar, "could not set: " .. table.concat(Failed, ", ")) end
 end
 
 local function RestOf(FullCommand)
@@ -792,4 +988,4 @@ RegisterKeyBind(Key.F2, function()
     end)
 end)
 
-print(TAG .. " 0.4.0 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")
+print(TAG .. " 0.4.1 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")

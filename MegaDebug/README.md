@@ -37,15 +37,24 @@ They are refused in the daily challenge and in the Tower, which both submit scor
 
 The list is `Scripts/megadebug_spawnlist.lua`, derived from the returnal-save-editor research (RE-169).
 
-## Relays and stronger enemies (0.4.0)
+## Relays and stronger enemies (0.4.0, fixed in 0.4.1)
 
-`md_relay NAME [SECONDS]` places the game's own relay for that enemy 6 m in front of you: the red portal, or the purple one for a Malformed enemy. It counts down with a growing glow and sound, and then the enemy comes, as in the game, so you can get ready instead of being ambushed: `md_relay titanops`, `md_relay malformed kerberonyx 10`. **Not run yet.**
+`md_relay NAME [SECONDS]` places the game's own relay for that enemy 6 m in front of you: the red portal, or the purple one for a Malformed enemy. It counts down with a growing glow and sound, and then the enemy comes, as in the game, so you can get ready instead of being ambushed: `md_relay titanops`, `md_relay malformed kerberonyx 10`.
+
+**First test** (0.4.0, 24 Dec, with every other mod on): the first relay (Titanops) and `md_spawn` worked. Three later relays failed with "the materializer's class did not load", `x2` and `x3` did not make a tougher enemy, no room locked, and spawning with `xN` made the game stutter. What the log and the game's code showed, and what 0.4.1 changes:
+
+- **Relays.** `LoadAsset` finds an asset by its object path (`/Game/A/BP_X.BP_X`), and 0.4.0 gave it the package path, so only relays already in memory worked. 0.4.1 gives it the object path, and says why when a class still doesn't load.
+- **xN.** An enemy made without an AI controller gets its settings again when the controller takes it over, which puts its health back (RE-129). 0.4.0 applied `xN` before that. 0.4.1 waits for the controller (up to 10 s). UE4SS's log then says the maximum health before and after, and again 3 s later, applying it again if the game has put it back.
+- **Stutter.** 0.4.0 searched every object in the game up to three times per `md_spawn`. 0.4.1 catches its enemies as they are made and keeps what it finds.
+- **No lockdown.** SpeedrunKit's forced lockdowns (on in the glitchless set) turn the game's lockdown switch off in random rooms, and that stops a relay's lock too. 0.4.1 says, when you place a relay, whether the switch is off, which room you are in and whether its countdown runs; the log says when a room locks.
+
+**0.4.1 is not run yet.**
 
 - **The countdown** is the game's own for that relay unless you give one (1 to 120 s): Titanops 15 to 20 s, the red base relay 15 to 30 s, the purple ones 3 s. 24 enemies have a relay of their own; the others use the base red or purple one.
-- **The room locks** as with the game's relays, once the portal has a clear line to you, and the enemy holds the lock until it dies. Not in Derelict Citadel or Abyssal Scar, and not for a few relays (the Crimson Wastes ones and four others). With SpeedrunKit's forced lockdowns on, a relay in a random room doesn't lock it either.
+- **The room locks** as with the game's relays: when you are in the relay's room, the portal has a clear line to you, the doors can lock and the room allows it. The enemy holds the lock until it dies. Not in Derelict Citadel or Abyssal Scar, and not for a few relays (the Crimson Wastes ones and four others). With SpeedrunKit's forced lockdowns on, a relay in a random room doesn't lock it either.
 - Refused in the daily challenge and the Tower, like `md_spawn`.
 
-**Stronger enemies:** the main game has no enemy level; an enemy's health and damage are the same everywhere, except for the Malformed versions, co-op and the Tower (RE-P004). So `xN` after `md_spawn` or `md_relay` multiplies the enemy's health and the damage it deals by N, from 0.1 to 10, through the call the game uses for co-op (RE-P008): `md_spawn titanops x3`, `md_relay malformed typhonops 15 x2`. The console says the new max health. **Not run yet.**
+**Stronger enemies:** the main game has no enemy level; an enemy's health and damage are the same everywhere, except for the Malformed versions, co-op and the Tower (RE-P004). So `xN` after `md_spawn` or `md_relay` multiplies the enemy's health and the damage it deals by N, from 0.1 to 100, through the call the game uses for co-op (RE-P008): `md_spawn titanops x3`, `md_relay malformed typhonops 15 x20`. It is applied once the enemy's AI has it, and UE4SS's log says its maximum health (a Titanops has 85). **Not run yet** in 0.4.1.
 
 Read in the game's code by the Priority reversing session (RE-P001 to RE-P008); the relay classes and their countdowns come from its `materializers.md`.
 
