@@ -39,8 +39,9 @@ To uninstall, delete the folder.
 
 1. **Use a separate save folder:** add `-saveddirsuffix=<name>` to Returnal's launch options, and put Steam in offline mode. Several buttons write to the save.
 2. Start a cycle: the menu needs a player in a biome.
-3. Press **F2**, or open the console and type `megadebug`. The same key or command takes the menu away again and gives your input and movement back; the menu's own close button does nothing in this build.
-   If you are ever left unable to move, type `md_unstuck`: it takes any copy of the menu off the screen and gives input back.
+3. Press **F2**, or open the console and type `megadebug`. The first time, the game stands still about 10 seconds while the menu builds; F2 presses in that time are ignored. The same key or command closes the menu: it is hidden and kept, so opening it again is quick. The menu's own close button does nothing in this build.
+   Each close writes to `UE4SS.log` what can hold you: your controller's number, the character and first person, its control flags, the game screen on top, the pause, the input holds, and any menu still showing.
+   If you are ever left unable to move, type `md_unstuck`. It takes every copy of the menu off the screen, sets your controller's number back to 0, ends first person, clears the character's control flags, lifts the input holds, and logs the state before and after.
 4. `megadebug_info` prints the player controller, whether the menu's class is loaded, and whether a cheat manager exists. It changes nothing.
 5. `md_god`, `md_demigod`, `md_killall` and `md_slow` work with the menu open or closed.
 
@@ -48,7 +49,7 @@ While the menu is up, it stops your movement every frame; the game is not paused
 
 ## Known issues
 
-- **0.2.0 left you stuck after closing once** (24 Dec, in game). Why is not known. The menu's Tick only stops your movement while the menu is up and leaves nothing behind, and the menu writes no input or movement setting of its own (RE-166). What a control did can stay: **Set controller** moves your controller's id, so your keys and pad stop reaching the player; **First person** gives you a first-person body; a **teleport** sets the player's control flags. A game screen opened under the menu, or a menu still on the screen, would also hold you. With 0.2.1, six opens and closes left you free to move. 0.2.1's close also resets the usual input holds, and found none of them on.
+- **0.2.0 left you stuck after closing once** (24 Dec, in game). Why is not known. The menu's Tick only stops your movement while the menu is up and leaves nothing behind, and the menu writes no input or movement setting of its own (RE-166). What a control did can stay: **Set controller** moves your controller's id, so your keys and pad stop reaching the player; **First person** gives you a first-person body; a **teleport** sets the player's control flags. A game screen opened under the menu, or a menu still on the screen, would also hold you. With 0.2.1, six opens and closes left you free to move. 0.2.1's close also reset the usual input holds, and found none of them on. Since 0.2.2 closing undoes nothing, since those holds can also be the game's own, such as during a cutscene; it logs them instead, and `md_unstuck` undoes them.
 
 ## Not known yet
 

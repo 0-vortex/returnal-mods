@@ -1,5 +1,9 @@
--- MegaDebug 0.2.1 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and four of
+-- MegaDebug 0.2.2 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and four of
 -- its dead buttons as console commands.
+--   0.2.2: closing collapses the menu and keeps it, so the next open has no 10 s build. It gives focus back
+--          the game's way and logs what can hold the player (RE-166), but undoes nothing: md_unstuck does
+--          that (the controller id, first person, the control flags, the input holds). F2 presses queued
+--          while the menu builds are dropped. Not run yet.
 --   0.2.1: closing also gives input back, logs what it found, and md_unstuck does the same alone. In 0.2.0
 --          the player was left stuck after a close (24 Dec, in game). The cause is not known: the menu's
 --          Tick only calls StopMovementImmediately while it is up and leaves nothing behind (RE-166).
@@ -22,7 +26,7 @@
 --   md_demigod       demigod on or off: you take damage but don't die
 --   md_killall       kill every enemy there is now
 --   md_slow [x]      the game's speed: 1, 0.5, 0.25, then 1 again; or the factor given (0.05 to 2)
---   md_unstuck       give input and movement back, and take any copy of the menu off the screen
+--   md_unstuck       every copy of the menu off the screen, and every hold on your input undone
 -- The menu's own buttons for these call functions that are empty in this build (RE-105, RE-106). God
 -- mode and demigod use the player's health component, which has its own switches (seen working by a
 -- community mod's author); kill all and the speed use the cheat manager's KillAllEnemies and
@@ -37,7 +41,8 @@ local MENU_CLASS = "/Game/UI/DebugUI/WBP_MegaDebug.WBP_MegaDebug_C"
 local MENU_PACKAGE = "/Game/UI/DebugUI/WBP_MegaDebug"
 local WIDGET_LIBRARY = "/Script/UMG.Default__WidgetBlueprintLibrary"
 
-local Menu = nil
+local Menu = nil    -- the one menu widget, kept between opens once built
+local Shown = false -- whether it is showing now
 
 local function Out(Ar, Message)
     print(TAG .. " " .. Message .. "\n")
@@ -81,7 +86,7 @@ local function Info(Ar)
     local Player = Controller()
     Out(Ar, "player controller: " .. (Player and Player:GetFullName() or "none"))
     Out(Ar, "menu class: " .. (Find(MENU_CLASS) and "loaded" or "not loaded"))
-    Out(Ar, "menu: " .. (Valid(Menu) and "shown" or "not shown"))
+    Out(Ar, "menu: " .. ((Shown and Valid(Menu)) and "shown" or (Valid(Menu) and "kept, hidden" or "not built")))
     if Player then
         local Ok, Cheats = pcall(function() return Player.CheatManager end)
         Out(Ar, "cheat manager: " .. ((Ok and Valid(Cheats)) and Cheats:GetFullName() or "none (the menu's console-command buttons will do nothing)"))
@@ -89,35 +94,109 @@ local function Info(Ar)
     return Player
 end
 
--- The usual holds on input, undone as a precaution: the input mode and cursor, the controller's move
--- and look ignore counters, the pawn's input, and a movement mode of None. The menu itself writes none
--- of these (RE-166); the log says what was found.
+local GAMEPLAY_STATICS = "/Script/Engine.Default__GameplayStatics"
+local VISIBLE, COLLAPSED = 0, 1 -- ESlateVisibility
+
+-- The game's own screen stack (module HMQScreen), which owns input in this game (RE-166).
+local function ScreenManager()
+    local Manager = nil
+    pcall(function()
+        for _, M in ipairs(FindAllOf("HMQScreenManager") or {}) do
+            if Valid(M) and not M:GetFullName():find("Default__", 1, true) then
+                Manager = M
+                break
+            end
+        end
+    end)
+    return Manager
+end
+
+local function TextOf(Value)
+    if type(Value) == "string" then return Value end
+    local Ok, Text = pcall(function() return Value:ToString() end)
+    return Ok and Text or tostring(Value)
+end
+
+-- Every copy of the menu still showing: on the screen and not collapsed.
+local function MenusShowing()
+    local Count = 0
+    pcall(function()
+        for _, W in ipairs(FindAllOf("WBP_MegaDebug_C") or {}) do
+            if Valid(W) and W:IsInViewport() and W:GetVisibility() ~= COLLAPSED then Count = Count + 1 end
+        end
+    end)
+    return Count
+end
+
+-- What can hold the player after the menu (RE-166), logged at every close and by md_unstuck: the
+-- controller's id (Set controller), the pawn's class and first person, the pawn's control flags (a
+-- teleport sets them), the top game screen and the pause, the input holds, and the menus showing.
+local function Report(Ar, Player, Label)
+    local Parts = {}
+    local function Add(Key, F)
+        local Ok, Value = pcall(F)
+        Parts[#Parts + 1] = Key .. " " .. ((Ok and Value ~= nil) and tostring(Value) or "unreadable")
+    end
+    local Pawn, Manager = nil, ScreenManager()
+    pcall(function() Pawn = Player.Pawn end)
+    Add("controller id", function() return Find(GAMEPLAY_STATICS):GetPlayerControllerID(Player) end)
+    Add("pawn", function() return TextOf(Pawn:GetClass():GetFName()) end)
+    Add("first person", function() return Player:IsInFirstPerson() end)
+    Add("control flags", function() return Pawn:GetControlFlags() end)
+    Add("top screen", function() return TextOf(Manager:GetTopmostScreenName()) end)
+    Add("paused", function() return Manager:IsGamePaused() end)
+    Add("move input ignored", function() return Player:IsMoveInputIgnored() end)
+    Add("look input ignored", function() return Player:IsLookInputIgnored() end)
+    Add("movement mode", function() return Pawn.CharacterMovement.MovementMode end)
+    Add("menus showing", MenusShowing)
+    Out(Ar, Label .. ": " .. table.concat(Parts, "; "))
+end
+
+-- Focus back the game's way: the top screen of its screen stack applies its own input mode (RE-166),
+-- so a game screen opened under the menu, such as the system menu, gets it; with no screen there, the
+-- game's input only.
+local function GiveFocus(Ar, Player)
+    if not Player then return end
+    pcall(function() Player.bShowMouseCursor = false end)
+    local Top = nil
+    pcall(function() Top = ScreenManager():K2_GetTopmostScreen() end)
+    if Valid(Top) and pcall(function() Top:FocusToScreen() end) then
+        Out(Ar, "focus to the game's top screen, " .. TextOf(Top:GetFName()))
+        return
+    end
+    local Library = Find(WIDGET_LIBRARY)
+    if Library then pcall(function() Library:SetInputMode_GameOnly(Player) end) end
+end
+
+-- The holds md_unstuck undoes, and only it: each may be the game's own on purpose, such as a
+-- cinematic's movement mode (RE-166), so closing the menu leaves them alone. The controller id goes back
+-- to 0, first person ends, the pawn's control flags are cleared (not tried in game), the move and look
+-- ignore counters are reset, the pawn's input is enabled, and a movement mode of None becomes walking.
 local function GiveBack(Ar, Player)
     if not Player then
         Out(Ar, "no player controller: nothing to give back")
         return
     end
-    local Library = Find(WIDGET_LIBRARY)
-    if Library then pcall(function() Library:SetInputMode_GameOnly(Player) end) end
-    pcall(function() Player.bShowMouseCursor = false end)
-    local Ignored = nil
-    pcall(function() Ignored = Player:IsMoveInputIgnored() end)
+    pcall(function()
+        local Statics = Find(GAMEPLAY_STATICS)
+        if Statics:GetPlayerControllerID(Player) ~= 0 then Statics:SetPlayerControllerID(Player, 0) end
+    end)
+    pcall(function() if Player:IsInFirstPerson() then Player:DestroyFirstPersonPawn() end end)
     pcall(function() Player:ResetIgnoreMoveInput() end)
     pcall(function() Player:ResetIgnoreLookInput() end)
-    local Pawn, Mode = nil, nil
+    local Pawn = nil
     pcall(function() Pawn = Player.Pawn end)
     if Valid(Pawn) then
+        pcall(function() if Pawn:GetControlFlags() ~= 0 then Pawn:MulticastControlFlagsChanged(0) end end)
         pcall(function() Pawn:EnableInput(Player) end)
-        pcall(function() Mode = tonumber(Pawn.CharacterMovement.MovementMode) end)
-        if Mode == 0 then pcall(function() Pawn.CharacterMovement:SetMovementMode(1, 0) end) end
+        pcall(function()
+            if tonumber(Pawn.CharacterMovement.MovementMode) == 0 then Pawn.CharacterMovement:SetMovementMode(1, 0) end
+        end)
     end
-    Out(Ar, string.format("input given back: move input was %s; movement mode was %s",
-        Ignored == nil and "unreadable" or (Ignored and "ignored" or "not ignored"),
-        Mode == nil and "unreadable" or (Mode == 0 and "0, None (set to walking)" or tostring(Mode))))
 end
 
--- Every copy of the menu on the screen, ours and any other; a copy inside the HUD's own hidden debug
--- screen is not on the screen and is left alone. One that can't be removed is collapsed.
+-- Every copy of the menu on the screen, ours and any other, taken off; a copy inside the HUD's own
+-- hidden debug screen is not on the screen and is left alone. One that can't be removed is collapsed.
 local function TakeOff(Ar)
     local Count = 0
     pcall(function()
@@ -127,7 +206,7 @@ local function TakeOff(Ar)
                 local Removed, Err = pcall(function() W:RemoveFromParent() end)
                 if not Removed then
                     Out(Ar, "RemoveFromParent failed: " .. tostring(Err) .. "; collapsed instead")
-                    pcall(function() W:SetVisibility(1) end)
+                    pcall(function() W:SetVisibility(COLLAPSED) end)
                 end
             end
         end
@@ -135,16 +214,22 @@ local function TakeOff(Ar)
     return Count
 end
 
+-- Closing collapses the menu and keeps it: a collapsed widget isn't painted, so it shouldn't tick, and
+-- the next open shows the same one again without the 10 s build (RE-166; not tried in game). Focus goes
+-- back the game's way, and what can hold the player is logged, not undone.
 local function Hide(Ar)
     local Player = Controller()
     if Valid(Menu) then
-        local Removed, Err = pcall(function() Menu:RemoveFromParent() end)
-        if not Removed then Out(Ar, "RemoveFromParent failed: " .. tostring(Err)) end
+        local Ok, Err = pcall(function() Menu:SetVisibility(COLLAPSED) end)
+        if not Ok then
+            Out(Ar, "collapsing the menu failed (" .. tostring(Err) .. "); removed instead")
+            pcall(function() Menu:RemoveFromParent() end)
+            Menu = nil
+        end
     end
-    local Others = TakeOff(Ar)
-    Menu = nil
-    GiveBack(Ar, Player)
-    Out(Ar, "menu removed" .. (Others > 0 and string.format("; %d more on the screen taken off", Others) or ""))
+    Shown = false
+    GiveFocus(Ar, Player)
+    Report(Ar, Player, "menu closed")
 end
 
 local function Show(Ar)
@@ -154,36 +239,48 @@ local function Show(Ar)
         return
     end
     local Library = Find(WIDGET_LIBRARY)
-    local Class = MenuClass()
-    if not Library or not Class then
-        Out(Ar, "cannot create the menu: " .. (Library and "its class is not loaded" or "the widget library was not found"))
+    if not Library then
+        Out(Ar, "cannot show the menu: the widget library was not found")
         return
     end
-    local Ok, Widget = pcall(function() return Library:Create(Player, Class, Player) end)
-    if not Ok or not Valid(Widget) then
-        Out(Ar, "Create failed: " .. tostring(Widget))
-        return
-    end
-    Menu = Widget
-    local Added, Error = pcall(function() Widget:AddToViewport(100) end)
-    if not Added then
-        Out(Ar, "AddToViewport failed: " .. tostring(Error))
-        Menu = nil
-        return
+    local Again = false
+    pcall(function() Again = Valid(Menu) and Menu:IsInViewport() end)
+    if Again and not pcall(function() Menu:SetVisibility(VISIBLE) end) then Again = false end
+    if not Again then
+        local Class = MenuClass()
+        if not Class then
+            Out(Ar, "cannot create the menu: its class is not loaded")
+            return
+        end
+        local Ok, Widget = pcall(function() return Library:Create(Player, Class, Player) end)
+        if not Ok or not Valid(Widget) then
+            Out(Ar, "Create failed: " .. tostring(Widget))
+            return
+        end
+        local Added, Error = pcall(function() Widget:AddToViewport(100) end)
+        if not Added then
+            Out(Ar, "AddToViewport failed: " .. tostring(Error))
+            return
+        end
+        Menu = Widget
     end
     -- The debug screen calls this when it becomes visible: it fills the spin boxes and gives
     -- the first button the focus.
-    local Notified, NotifyError = pcall(function() Widget:NotifyBecomeVisible() end)
+    local Notified, NotifyError = pcall(function() Menu:NotifyBecomeVisible() end)
     if not Notified then Out(Ar, "NotifyBecomeVisible failed: " .. tostring(NotifyError)) end
     pcall(function() Player.bShowMouseCursor = true end)
     -- Mouse lock mode 0 is DoNotLock; false keeps the cursor visible while a button is held.
-    local Mode, ModeError = pcall(function() Library:SetInputMode_GameAndUIEx(Player, Widget, 0, false) end)
+    local Mode, ModeError = pcall(function() Library:SetInputMode_GameAndUIEx(Player, Menu, 0, false) end)
     if not Mode then Out(Ar, "SetInputMode_GameAndUIEx failed: " .. tostring(ModeError)) end
-    Out(Ar, "menu shown: " .. Widget:GetFullName())
+    Shown = true
+    Out(Ar, (Again and "menu shown again: " or "menu built and shown: ") .. Menu:GetFullName())
 end
 
+local LastToggle = -10 -- os.clock() at the end of the last open or close
+
 local function Toggle(Ar)
-    if Valid(Menu) then Hide(Ar) else Show(Ar) end
+    if Shown and Valid(Menu) then Hide(Ar) else Show(Ar) end
+    LastToggle = os.clock()
 end
 
 -- The dead buttons, built again ---------------------------------------------------------------
@@ -320,9 +417,16 @@ RegisterConsoleCommandHandler("md_slow", function(FullCommand, Parameters, Ar)
     return true
 end)
 
--- The way out if the menu ever leaves you stuck: allowed anywhere, since it only gives back.
+-- The way out if you are ever left stuck: every copy of the menu off the screen, every hold undone,
+-- focus back, and the state logged before and after. Allowed anywhere, since it only gives back.
 RegisterConsoleCommandHandler("md_unstuck", function(FullCommand, Parameters, Ar)
-    Hide(Ar)
+    local Player = Controller()
+    Report(Ar, Player, "before md_unstuck")
+    local Count = TakeOff(Ar)
+    Menu, Shown = nil, false
+    GiveBack(Ar, Player)
+    GiveFocus(Ar, Player)
+    Report(Ar, Player, string.format("after md_unstuck (%d menu%s taken off)", Count, Count == 1 and "" or "s"))
     return true
 end)
 
@@ -336,11 +440,14 @@ RegisterConsoleCommandHandler("megadebug_info", function(FullCommand, Parameters
     return true
 end)
 
--- Key callbacks run off the game thread; the calls themselves must happen on it.
+-- Key callbacks run off the game thread; the calls themselves must happen on it. The game stands still
+-- about 10 s while the menu builds, and F2 presses in that time queue up: one within a second of the
+-- last open or close is one of those, and is dropped.
 RegisterKeyBind(Key.F2, function()
     ExecuteInGameThread(function()
+        if os.clock() - LastToggle < 1 then return end
         Toggle(nil)
     end)
 end)
 
-print(TAG .. " 0.2.1 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_unstuck\n")
+print(TAG .. " 0.2.2 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_unstuck\n")
