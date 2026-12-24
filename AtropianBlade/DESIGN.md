@@ -116,6 +116,12 @@ Read in code and data. Not tested in game.
 - **Keys:** F2, F5 to F9 and F11 are taken by other mods, and F10 and F12 are best avoided. F3 and F4 are free.
 - **The melee key** is read from the game's binding (N on the user's keyboard), never assumed.
 - **Nothing from the game's paks** goes into the mod.
+- **UE4SS cautions.** Community mods for UE4SS 2.5.2 report three crashes. The main session passed them on, and none is checked on our 4.0.0:
+  - an `FName` built from a Lua string. SpeedrunKit builds them for its switches on 4.0.0, and those were seen working;
+  - an `FText` parameter. SpeedrunKit's overlay passes them, and that is not seen in game yet;
+  - reading a property UE4SS can't convert, which crashes the game and which `pcall` can't catch.
+
+  So the mod reads only values of types it knows (number, bool, name, vector, rotator, object), and the probe tries each caution once.
 
 ## Approaches
 
@@ -448,6 +454,13 @@ The reverse-engineering session has answered most of it. The ids are those of `a
 
 All of the answers are `read in code`, untested. Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
 
+**Leads from community mods** (passed on by the main session on 24 Dec; tried in game by their authors on UE4SS 2.5.2, not checked by us):
+- **A pak that removes the sword's cooldown** (Nexus mod 98) replaces the melee ability, the blade's six attacks and the blade's Blueprint. The reverse-engineering session is comparing them with the originals. The fields it finds changed are the levers others used for upgrades 1 and 2.
+  - A lever on the blade or the ability can be written as this design writes the cooldown.
+  - A lever on an attack asset is shared (RE-153). This design doesn't write those; if one turns out to matter, it is the user's call.
+- **An "improved sword"**: another mod sets the melee ability's level to 2 (`SetAbilityLevel`). What level 2 changes in the game is asked.
+- **Giving items** through the pickup's collect calls, in the same mod. RE-157 says that route writes `Stats`, so the direct give stays.
+
 ## In-game checks
 
 Only what reading the code can't settle. Both are on the test profile, with Steam offline, after a backup and with the user's go-ahead for the install.
@@ -455,7 +468,7 @@ Only what reading the code can't settle. Both are on the test profile, with Stea
 **Check 1: the probe.** One launch, about fifteen minutes. It needs a person because only the running game shows whether UE4SS reaches these functions, and what a swing started, cut or turned by a mod looks like.
 
 The probe build changes nothing by itself. It adds test commands, shows a notice for each, and logs:
-- the reflected functions and properties of the blade and of the melee ability, by name, so every name here is checked before anything is built on it;
+- the reflected functions and properties of the blade and of the melee ability, by name and type only, so every name here is checked before anything is built on it;
 - every swing event and every hit you take, with its time;
 - each cycle start it detects.
 
