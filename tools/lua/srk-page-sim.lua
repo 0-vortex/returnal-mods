@@ -8,7 +8,7 @@
 
 package.path = "/repo/tools/lua/fake/?.lua;/tmp/srk/Scripts/?.lua;" .. package.path
 local Fake = require("ue4ss")
-assert(os.execute("rm -rf /tmp/srk && cp -r /repo/SpeedrunKit /tmp/srk && rm -f /tmp/srk/rules/ui.lua /tmp/srk/rules/ui-backup.lua"))
+assert(os.execute("rm -rf /tmp/srk && cp -r /repo/SpeedrunKit /tmp/srk && rm -f /tmp/srk/state/*.lua"))
 
 local Passed, Failed = 0, 0
 local function Check(Name, Ok, Detail)
@@ -146,12 +146,14 @@ Check("the game's own rows untouched", Tab.ValueAimAssist.Values:GetArrayNum() =
 
 -- A template copied into ui ------------------------------------------------------------------------
 Check("pick glitched", Pick(Tab, "Template of ui", "glitched"))
-local Ui = Read("/tmp/srk/rules/ui.lua")
+local Ui = Read("/tmp/srk/state/ui.lua")
 Check("ui.lua written", Ui ~= nil)
 Check("ui.lua names its template", Ui and Ui:find("\n-- from: glitched 086580f5\n", 1, true) ~= nil)
-local Settings = Read("/tmp/srk/settings.lua") or ""
-Check("settings.lua: rules = ui", Settings:find('\n    rules = "ui",\n', 1, true) ~= nil)
-Check("settings.lua: still the shipped form otherwise", select(2, Settings:gsub("\n", "")) == select(2, (Read("/repo/SpeedrunKit/settings.lua") or ""):gsub("\n", "")))
+local Shipped = Read("/repo/SpeedrunKit/settings.lua")
+Check("settings.lua never written", Read("/tmp/srk/settings.lua") == Shipped)
+local function PageFile() return Read("/tmp/srk/state/page.lua") or "" end
+Check("state/page.lua: rules = ui", PageFile():find('rules = "ui"', 1, true) ~= nil, PageFile())
+Check("state/page.lua: settings.lua's fingerprint", PageFile():find('settings = "%x+"') ~= nil)
 Check("the message", (Shown(Tab, "SpeedrunKit 0.8.0") or ""):find("^ui is a copy of glitched") ~= nil, Shown(Tab, "SpeedrunKit 0.8.0"))
 Fake.Run(7)
 Check("the status after the message", Shown(Tab, "SpeedrunKit 0.8.0") == "ui:glitched 5eb215", Shown(Tab, "SpeedrunKit 0.8.0"))
@@ -167,10 +169,10 @@ Check("srk_status names ui's copy", Status:find('"ui"', 1, true) ~= nil and Stat
 Check("the Spitmaw", Pick(Tab, "Weapon", "Spitmaw Blaster"))
 Check("its tier 2 shown", Shown(Tab, "Tier 2") == "Rapid Spitter", Shown(Tab, "Tier 2"))
 Check("tier 2 Explosive Spit", Pick(Tab, "Tier 2", "Explosive Spit", 0.15))
-Check("not written at once", (Read("/tmp/srk/rules/ui.lua") or ""):find('tier2 = "Explosive Spit"', 1, true) == nil)
+Check("not written at once", (Read("/tmp/srk/state/ui.lua") or ""):find('tier2 = "Explosive Spit"', 1, true) == nil)
 Check("the template row says changed at once", Shown(Tab, "Template of ui") == "glitched, changed", Shown(Tab, "Template of ui"))
 Fake.Run(0.6)
-Ui = Read("/tmp/srk/rules/ui.lua") or ""
+Ui = Read("/tmp/srk/state/ui.lua") or ""
 Check("written after the pause", Ui:find('["Spitmaw Blaster"] = { altfire = "Trackerswarm", tier1 = "Slug Shot", tier2 = "Explosive Spit" },', 1, true) ~= nil)
 Check("the header kept", Ui:find("\n-- from: glitched 086580f5\n", 1, true) ~= nil)
 Fake.Run(7)
@@ -183,21 +185,22 @@ Check("a custom value can't be picked", Row(Tab, "Tier 2") and #Row(Tab, "Tier 2
 -- Alt-fires, layouts, the Tower -----------------------------------------------------------------------
 Check("Proximity Mine never", Pick(Tab, "ALT-FIRES: Blast Shell", "allowed") and Pick(Tab, "Proximity Mine", "never", 1))
 Fake.Run(1)
-Check("in ui.lua", (Read("/tmp/srk/rules/ui.lua") or ""):find('"Proximity Mine"', 1, true) ~= nil)
+Check("in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find('"Proximity Mine"', 1, true) ~= nil)
 Check("Citadel the game's", Pick(Tab, "Derelict Citadel", "the game's", 1))
 Check("the kept list still offered", Row(Tab, "Derelict Citadel") and Row(Tab, "Derelict Citadel").values[3] == "kept: 103 seeds, one drawn")
 Check("a Tower part", Pick(Tab, "Tower part", "on, offline only", 1))
 Check("its start weapon", Pick(Tab, "Start weapon", "Electropylon Driver", 1))
 Fake.Run(1)
-Check("the Tower part in ui.lua", (Read("/tmp/srk/rules/ui.lua") or ""):find('tower = { start_weapon = "Electropylon Driver" },', 1, true) ~= nil)
+Check("the Tower part in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find('tower = { start_weapon = "Electropylon Driver" },', 1, true) ~= nil)
 
 -- Overlay settings and the console's switches ----------------------------------------------------------
 Check("overlay size 14", Pick(Tab, "Overlay font size", "14"))
-Settings = Read("/tmp/srk/settings.lua") or ""
-Check("settings.lua: the overlay block", Settings:find("\n    overlay = {\n", 1, true) ~= nil and Settings:find("\n        size = 14,", 1, true) ~= nil)
-Check("settings.lua: rules kept", Settings:find('\n    rules = "ui",\n', 1, true) ~= nil)
+Check("state/page.lua: the overlay size", PageFile():find("overlay = { size = 14 }", 1, true) ~= nil, PageFile())
+Check("state/page.lua: rules kept", PageFile():find('rules = "ui"', 1, true) ~= nil)
+Check("the size in effect now", Output("srk_status"):find("size 14", 1, true) ~= nil)
 Check("a new key from the next start", Pick(Tab, "Overlay key", "F7"))
-Check("the key in settings.lua", (Read("/tmp/srk/settings.lua") or ""):find('key = "F7"', 1, true) ~= nil)
+Check("the key in state/page.lua", PageFile():find('key = "F7"', 1, true) ~= nil, PageFile())
+Check("the key in effect only from the next start", Output("srk_status"):find("(F6 cycles it)", 1, true) ~= nil)
 Check("lockdowns forced now", Pick(Tab, "Lockdowns now", "forced only"))
 Check("srk_lockdowns agrees", Output("srk_lockdowns"):find("forced", 1, true) ~= nil)
 Check("practice start 12", Pick(Tab, "Practice start", "12"))
@@ -232,8 +235,8 @@ Check("the old tab untouched", Tab.LeftHandVBox:GetChildrenCount() == 2)
 
 -- A template over a changed ui keeps the old one -------------------------------------------------------
 Check("glitchless over the changed ui", Pick(Tab2, "Template of ui", "glitchless"))
-Check("ui-backup.lua kept", (Read("/tmp/srk/rules/ui-backup.lua") or ""):find('"Proximity Mine"', 1, true) ~= nil)
-Check("ui is glitchless", (Read("/tmp/srk/rules/ui.lua") or ""):find("\n-- from: glitchless ", 1, true) ~= nil)
+Check("ui-backup.lua kept", (Read("/tmp/srk/state/ui-backup.lua") or ""):find('"Proximity Mine"', 1, true) ~= nil)
+Check("ui is glitchless", (Read("/tmp/srk/state/ui.lua") or ""):find("\n-- from: glitchless ", 1, true) ~= nil)
 Fake.Run(7)
 Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.8.0") == "ui:glitchless be51fe", Shown(Tab2, "SpeedrunKit 0.8.0"))
 
@@ -243,7 +246,7 @@ Check("tower into ui", Pick(Tab2, "Template of ui", "tower"))
 Check("tower's trait level shown", Shown(Tab2, "Trait level") == "by weapon level", Shown(Tab2, "Trait level"))
 Check("tower's locked traits shown", Shown(Tab2, "Locked traits") == "none locked", Shown(Tab2, "Locked traits"))
 Check("tower's part shown", Shown(Tab2, "Tower part") == "on, offline only" and Shown(Tab2, "Tower only") == "yes")
-Check("tower in ui.lua", (Read("/tmp/srk/rules/ui.lua") or ""):find("trait_level = 0,", 1, true) ~= nil)
+Check("tower in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find("trait_level = 0,", 1, true) ~= nil)
 
 -- The console ----------------------------------------------------------------------------------------
 local Prints = Output("srk_page prints")
@@ -254,10 +257,33 @@ local PageLines = Output("srk_page")
 Check("srk_page: no problem", PageLines:find("problems 0", 1, true) ~= nil, PageLines:match("[^\n]*problems[^\n]*"))
 Check("srk_page: the tab's index", PageLines:find("category index", 1, true) ~= nil)
 Check("srk_use from the console", Output("srk_use glitched") ~= nil)
-Check("the console's set is not kept", (Read("/tmp/srk/settings.lua") or ""):find('\n    rules = "ui",\n', 1, true) ~= nil)
+Check("the console's set is not kept", PageFile():find('rules = "ui"', 1, true) ~= nil and Read("/tmp/srk/settings.lua") == Shipped)
 local SelfTest = Output("srk_selftest")
 Check("srk_selftest runs srk_ui_tests", SelfTest:find("srk_ui_tests could not run", 1, true) == nil, SelfTest:match("[^\n]*could not[^\n]*"))
 Check("srk_selftest's count", SelfTest:find("self%-test: %d+ passed") ~= nil, SelfTest:match("[^\n]*self%-test:[^\n]*$"))
+
+-- The next start: the page's choices over settings.lua; then settings.lua edited by hand wins -----------
+local function Restart()
+    Fake.queue, Fake.notify, Fake.commands = {}, {}, {}
+    local From = #Fake.log
+    local Ok, Err = pcall(assert(loadfile("/tmp/srk/Scripts/main.lua")))
+    Fake.Run(1)
+    local Since = {}
+    for i = From + 1, #Fake.log do Since[#Since + 1] = Fake.log[i] end
+    return Ok, Err, table.concat(Since, "\n")
+end
+local Ok2, Err2, Second = Restart()
+Check("a second start", Ok2, Err2)
+Check("the page's rules set at the next start", Second:find('loaded, rules set "ui"', 1, true) ~= nil, Second:match("[^\n]*loaded, rules set[^\n]*"))
+Check("the page's overlay key at the next start", Second:find("overlay key F7: true", 1, true) ~= nil, Second:match("[^\n]*overlay key[^\n]*"))
+local Edited = assert(io.open("/tmp/srk/settings.lua", "wb"))
+Edited:write((Shipped:gsub('rules = "default"', 'rules = "glitched"')))
+Edited:close()
+local Ok3, Err3, Third = Restart()
+Check("a third start", Ok3, Err3)
+Check("settings.lua edited by hand wins", Third:find('loaded, rules set "glitched"', 1, true) ~= nil, Third:match("[^\n]*loaded, rules set[^\n]*"))
+Check("and says so", Third:find("settings.lua was changed after the Settings page's last change", 1, true) ~= nil)
+Check("the page's key no longer", Third:find("overlay key F6: true", 1, true) ~= nil)
 
 -- Nothing went wrong on the way ----------------------------------------------------------------------
 local Errors = {}

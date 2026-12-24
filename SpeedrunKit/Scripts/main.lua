@@ -15,7 +15,8 @@
 -- and put back the same way; with trait_level = 0 the level's switch also follows the weapon's level inside
 -- the roll ("Trait levels by the weapon's level", DESIGN-0.7.0.md). Nothing is changed in the daily
 -- challenge, nor in the Tower unless a set's Tower part says so and the game is offline (0.6.0). The mod
--- writes no saves or flags, and one file: the overlay's run timer, state/timer.lua.
+-- writes no saves or flags, and files only in state/: the overlay's run timer (state/timer.lua) and the
+-- Settings page's set ui and choices (state/ui.lua, state/ui-backup.lua, state/page.lua; 0.8.0).
 --
 --   srk_status     rules set, switches, what each weapon's roll will use, and what the last rolls did
 --   srk_use NAME   use the rules set rules/NAME.lua until the game is restarted (settings.lua picks
@@ -164,8 +165,14 @@ local Menu = (function()
     if Inited then return M end
     Out(nil, "Settings page: srk_menu or srk_ui could not be loaded, so there is no page: " .. tostring(Err))
     return {
-        UI = { SET = "ui", BACKUP = "ui-backup", ReadMeta = function() return nil end, Label = function(Name) return tostring(Name) end,
-            Changed = function() return false end, RulesPrint = function() return "-" end, Canonical = function(R) return R end },
+        UI = { SET = "ui", BACKUP = "ui-backup", PAGE = "state/page.lua", ReadMeta = function() return nil end,
+            Label = function(Name) return tostring(Name) end, Changed = function() return false end,
+            RulesPrint = function() return "-" end, Canonical = function(R) return R end,
+            SetPath = function(Name)
+                if Name == "ui" or Name == "ui-backup" then return "state/" .. Name .. ".lua" end
+                return "rules/" .. tostring(Name) .. ".lua"
+            end,
+            Effective = function(S) return type(S) == "table" and S or {}, false end },
         Start = function() end, StatusLines = function(Line) Line("Settings page: not loaded: " .. tostring(Err)) end,
     }
 end)()
@@ -191,22 +198,6 @@ local function ValidSetName(Name)
     return type(Name) == "string" and Name:match("^[%w_%-]+$") ~= nil
 end
 
--- The set named in settings.lua, or "default".
-local function StartSet()
-    local Settings, Err = LoadTable("settings.lua")
-    if not Settings then
-        Out(nil, tostring(Err) .. "; using the rules set \"default\"")
-        return "default"
-    end
-    if Settings.rules == nil then return "default" end
-    if not ValidSetName(Settings.rules) then
-        Out(nil, "settings.lua: rules must be the name of a file in the rules folder, not " .. tostring(Settings.rules)
-            .. "; using the rules set \"default\"")
-        return "default"
-    end
-    return Settings.rules
-end
-
 -- A file's whole text, or nil when it can't be read (or UE4SS gives no io).
 local function FileText(Path)
     if type(Path) ~= "string" or type(io) ~= "table" or not io.open then return nil end
@@ -217,12 +208,41 @@ local function FileText(Path)
     return Text
 end
 
+-- The set named in settings.lua, or "default"; the Settings page's choice (state/page.lua) wins, unless
+-- settings.lua was changed by hand after it (srk_ui's Effective).
+local function StartSet()
+    local Settings, Err, SettingsPath = LoadTable("settings.lua")
+    if not Settings then
+        Out(nil, tostring(Err) .. "; using the rules set \"default\"")
+        return "default"
+    end
+    local Page = LoadTable(Menu.UI.PAGE)
+    local OkPage, Effective, FromPage = pcall(Menu.UI.Effective, Settings, FileText(SettingsPath), Page)
+    if OkPage then
+        Menu.fromPage = Page ~= nil and FromPage or nil
+        if FromPage and Effective.rules ~= Settings.rules then
+            Out(nil, "the rules set \"" .. tostring(Effective.rules) .. "\" from the Settings page (" .. Menu.UI.PAGE .. ")")
+        elseif Page and not FromPage then
+            Out(nil, "settings.lua was changed after the Settings page's last change, so its own rules set and overlay are used ("
+                .. Menu.UI.PAGE .. " is left as it was)")
+        end
+        Settings = Effective
+    end
+    if Settings.rules == nil then return "default" end
+    if not ValidSetName(Settings.rules) then
+        Out(nil, "settings.lua: rules must be the name of a file in the rules folder, not " .. tostring(Settings.rules)
+            .. "; using the rules set \"default\"")
+        return "default"
+    end
+    return Settings.rules
+end
+
 -- The rules set's table, or nil and why; with the fingerprint of the file it came from (overlay line
 -- 1), taken as it is loaded, so the overlay names the rules in effect, and the file's text (the set "ui"
 -- names in it the set it was copied from).
 local function LoadRules()
     SetName = SetName or StartSet()
-    local Rules, Err, Path = LoadTable("rules/" .. SetName .. ".lua")
+    local Rules, Err, Path = LoadTable(Menu.UI.SetPath(SetName)) -- rules/NAME.lua; the Settings page's ui in state/
     local Print, Text = nil, nil
     if Rules then
         RulesPath = Path
@@ -990,7 +1010,7 @@ local function TimerPath()
     return Folder .. Sep .. "state" .. Sep .. "timer.lua"
 end
 
--- state/timer.lua, the only file SpeedrunKit writes: at a fresh cycle and at each split.
+-- state/timer.lua, written at a fresh cycle and at each split.
 local function SaveTimerFile()
     if not Ov.timer then return end
     local Path = TimerPath()
@@ -1958,7 +1978,9 @@ end
 
 -- settings.lua's overlay table; the key is checked against UE4SS's Key table.
 local function ReadOverlaySettings()
-    local Settings = LoadTable("settings.lua")
+    local Settings, _, SettingsPath = LoadTable("settings.lua")
+    local OkPage, Effective = pcall(Menu.UI.Effective, Settings, FileText(SettingsPath), (LoadTable(Menu.UI.PAGE)))
+    if OkPage then Settings = Effective end -- the Settings page's overlay settings (state/page.lua) over settings.lua's
     local S, W = Overlay.Settings(type(Settings) == "table" and Settings.overlay or nil)
     if Key[S.key] == nil then
         W[#W + 1] = string.format("overlay.key %q is not a key name; F6 is used", tostring(S.key))
@@ -3078,26 +3100,35 @@ function Actions.Write(Relative, Text)
     return true
 end
 
--- settings.lua as it is on disk now (an empty table when it doesn't load).
+-- The settings in effect for the next start: settings.lua's with the Settings page's choices over them
+-- (srk_ui's Effective), and whether they are; state/page.lua's table; settings.lua's text.
 function Actions.Saved()
-    local Settings = LoadTable("settings.lua")
-    return type(Settings) == "table" and Settings or {}
+    local Settings, _, SettingsPath = LoadTable("settings.lua")
+    local Text = FileText(SettingsPath)
+    local Page = LoadTable(Menu.UI.PAGE)
+    local Effective, FromPage = Menu.UI.Effective(Settings, Text, Page)
+    return Effective, FromPage, Page, Text
 end
 
--- settings.lua written again by the page with Changes: { rules = name } or { overlay = { name = value } }.
+-- The page's choices kept in state/page.lua, with Changes: { rules = name } or { overlay = { name = value } }.
+-- settings.lua is not written. When it was changed by hand since the page's last change, the page's older
+-- choices go and its own values stand, but for these Changes.
 function Actions.Save(Changes)
-    local Saved = Actions.Saved()
-    if Changes.rules then Saved.rules = Changes.rules end
+    local _, FromPage, Page, Text = Actions.Saved()
+    local New = (FromPage and type(Page) == "table") and Page or {}
+    if Changes.rules then New.rules = Changes.rules end
     if Changes.overlay then
-        Saved.overlay = type(Saved.overlay) == "table" and Saved.overlay or {}
-        for K, V in pairs(Changes.overlay) do Saved.overlay[K] = V end
+        New.overlay = type(New.overlay) == "table" and New.overlay or {}
+        for K, V in pairs(Changes.overlay) do New.overlay[K] = V end
     end
-    local Ok, Err = Actions.Write("settings.lua", Menu.UI.SettingsText(Saved))
-    if not Ok then Out(nil, "Settings page: settings.lua not written: " .. tostring(Err)) end
+    New.settings = Overlay.RulesFingerprint(Text)
+    local Ok, Err = Actions.Write(Menu.UI.PAGE, Menu.UI.PageText(New))
+    if not Ok then Out(nil, "Settings page: " .. Menu.UI.PAGE .. " not written: " .. tostring(Err)) end
+    Menu.fromPage = Ok or Menu.fromPage
     return Ok, Err
 end
 
--- An overlay setting from the page: kept in settings.lua, and in effect now, the widget made again for a
+-- An overlay setting from the page: kept in state/page.lua, and in effect now, the widget made again for a
 -- new place or size; a new key from the next start, since its binding is made at start-up.
 function Actions.OverlaySetting(Name, Value)
     local Ok, Err = Actions.Save({ overlay = { [Name] = Value } })
@@ -3120,25 +3151,26 @@ function Actions.CopyMeta()
     return { from = SetName, fromPrint = State.fingerprint, copy = Menu.UI.RulesPrint(State.loaded or {}) }
 end
 
--- rules/ui.lua written with the page's rules and Meta's header, then ui in use and kept in settings.lua. A
--- changed or hand-made ui that a copy from another set replaces is kept as rules/ui-backup.lua first.
+-- state/ui.lua written with the page's rules and Meta's header, then ui in use and kept for the next start
+-- (state/page.lua). A changed or hand-made ui that a copy from another set replaces is kept as
+-- state/ui-backup.lua first.
 function Actions.WriteUi(Rules, Meta, Replacing)
     local UI = Menu.UI
     if Replacing then
         local Folder, Sep = ModFolder()
-        local Old = Folder and FileText(Folder .. Sep .. "rules" .. Sep .. UI.SET .. ".lua") or nil
+        local Old = Folder and FileText(Folder .. Sep .. UI.SetPath(UI.SET):gsub("/", Sep)) or nil
         if Old then
-            local OldRules = LoadTable("rules/" .. UI.SET .. ".lua")
+            local OldRules = LoadTable(UI.SetPath(UI.SET))
             local OldMeta = UI.ReadMeta(Old)
             if OldRules and (not OldMeta or UI.Changed(OldRules, OldMeta)) then
-                local Kept, Why = Actions.Write("rules/" .. UI.BACKUP .. ".lua", Old)
-                Out(nil, "Settings page: the changed ui " .. (Kept and ("is kept as rules/" .. UI.BACKUP .. ".lua")
+                local Kept, Why = Actions.Write(UI.SetPath(UI.BACKUP), Old)
+                Out(nil, "Settings page: the changed ui " .. (Kept and ("is kept as " .. UI.SetPath(UI.BACKUP))
                     or ("could not be kept: " .. tostring(Why))))
                 if not Kept then return false, Why end
             end
         end
     end
-    local Ok, Err = Actions.Write("rules/" .. UI.SET .. ".lua", UI.FileText(Rules, Meta))
+    local Ok, Err = Actions.Write(UI.SetPath(UI.SET), UI.FileText(Rules, Meta))
     if not Ok then return false, Err end
     if not Actions.Use(UI.SET, nil, "the Settings page") then return false, State.rulesError end
     Actions.Save({ rules = UI.SET })
@@ -3147,7 +3179,7 @@ end
 
 -- A set's rules and its file's text, or nil and why.
 function Actions.LoadSet(Name)
-    local Rules, Err, Path = LoadTable("rules/" .. Name .. ".lua")
+    local Rules, Err, Path = LoadTable(Menu.UI.SetPath(Name))
     if not Rules then return nil, Err end
     return Rules, FileText(Path)
 end
@@ -3160,11 +3192,11 @@ function Actions.Template(Name)
     return Actions.WriteUi(C, Meta, true)
 end
 
--- A set from the page's set row: in use, and kept in settings.lua for the next start.
+-- A set from the page's set row: in use, and kept for the next start (state/page.lua).
 function Actions.UseAndSave(Name)
     if Name == Menu.UI.SET then
         local Folder, Sep = ModFolder()
-        if not (Folder and FileText(Folder .. Sep .. "rules" .. Sep .. Name .. ".lua")) then
+        if not (Folder and FileText(Folder .. Sep .. Menu.UI.SetPath(Name):gsub("/", Sep))) then
             -- no ui yet: a copy of the set in use
             local C = Menu.UI.Canonical(State.loaded or {})
             return Actions.WriteUi(C, Actions.CopyMeta(), true)
@@ -3178,13 +3210,12 @@ end
 -- What the page shows: srk_ui's Ctx (srk_ui.lua, "The page's rows").
 function Actions.Context()
     local Rules = (State.loadedName == SetName and State.loaded) or {}
-    local _, Level0 = Core.Switches({ trait_level = 0 })
     local Saved = Actions.Saved()
     local SavedOverlay = Overlay.Settings(type(Saved.overlay) == "table" and Saved.overlay or nil)
     return {
         rules = (Menu.UI.Canonical(Rules)), set = SetName, meta = SetName == Menu.UI.SET and State.uiMeta or nil,
         changed = SetName == Menu.UI.SET and Menu.UI.Changed(Rules, State.uiMeta),
-        level0 = #Level0 == 0, off = State.off, lock = Lock.override, practice = Practice.level, mode = View.mode,
+        off = State.off, lock = Lock.override, practice = Practice.level, mode = View.mode,
         overlay = SavedOverlay, label = (State.loadedName == SetName and State.label) or SetName,
         fingerprint = State.fingerprint, version = Core.VERSION, error = State.rulesError,
     }

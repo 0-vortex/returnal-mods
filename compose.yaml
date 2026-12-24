@@ -2,6 +2,7 @@
 # game, so every machine and session runs the same Lua. From the repo's root:
 #   docker compose run --rm syntax       parse every .lua of every mod, as UE4SS would (luac -p)
 #   docker compose run --rm luacheck     luacheck with .luacheckrc: undefined globals, unused values, shadowing
+#   docker compose run --rm locals       the most locals each file's functions have at once (Lua's limit: 200)
 #   docker compose run --rm srk-tests    SpeedrunKit's tests (srk_tests and srk_ui_tests)
 #   docker compose run --rm srk-page-sim SpeedrunKit's main.lua and Settings page on a stand-in for UE4SS
 #   docker compose run --rm lua -e 'print(_VERSION)'    any Lua 5.4 command, run in the repo
@@ -24,6 +25,10 @@ services:
   syntax:
     <<: *lua
     entrypoint: ["sh", "tools/lua/syntax.sh"]
+
+  locals:
+    <<: *lua
+    entrypoint: ["lua5.4", "tools/lua/locals.lua"]
 
   luacheck:
     <<: *lua

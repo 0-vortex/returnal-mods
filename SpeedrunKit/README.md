@@ -59,7 +59,7 @@ See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been
   - one level for every trait and the alt-fire: a fixed one, or the one for the weapon's level (since 0.7.0);
   - locked traits that unlock after one kill.
 - **The daily challenge and the Tower.** The table is never left edited. The daily challenge builds its loadout from the same table at moments of its own, so it never sees your rules. Rolls in a daily challenge are left alone, and so are rolls in the Tower, unless the set has a Tower part and the game is offline (below, "The Tower of Sisyphus"). So is every roll after a daily challenge has been started in that game session, until you restart the game.
-- **What it leaves alone.** It writes no saves or story flags. It writes one file, `state/timer.lua`: the overlay's run timer.
+- **What it leaves alone.** It writes no saves or story flags. It writes files only in `state/`, which an update keeps: the overlay's run timer, and since 0.8.0 the Settings page's set `ui` and its choices (below, [The Settings page](#the-settings-page)). It never writes `settings.lua`.
 
 ## The rules sets
 
@@ -72,7 +72,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `tower` | The Tower of Sisyphus only, and only while the game is offline: the Tower's door hands out the Modified Sidearm as in the game (the runners set no start weapon), its Disgorgers are only Absolution and Dire-Beam, and the Tower's weapons roll with the runners' picks from their `phase3` file: the sidearm Homing Missile, Piercing, Shrapnel and Voidbeam, Dreadbound Fourth Shard, Expanding Shards, Explosive Shards, Damage Steal and Shieldbreaker, the others as in `glitchless`. Since 0.7.0 no trait comes locked, and every trait and alt-fire has the level speedrun.com's table gives for the weapon's level. The main game is left to the game (below, "The Tower of Sisyphus"). |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
-| `ui` | Not shipped: the set the Settings page writes, `rules/ui.lua`, made the first time you change a rule there (below, [The Settings page](#the-settings-page)). |
+| `ui` | Not shipped: the set the Settings page writes, `state/ui.lua`, made the first time you change a rule there (below, [The Settings page](#the-settings-page)). `srk_use ui` uses it like the others. |
 
 In `glitched` and `glitchless`, everything else rolls as in the shipped game, the locks and the levels included (the runners' choice, 23 Dec 2026). A trait your profile hasn't unlocked comes only as the weapon's one locked trait, and a trait's level is drawn up to what your profile has unlocked and the weapon level allows.
 
@@ -228,15 +228,15 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gameplay, SPEEDRUNKIT**, below the game's GAMEPLAY category (0.8.0). It is made of the game's own setting rows, so you move through it like the game's: up and down, left and right to change a value, or the arrows with the mouse. The help line of each row says what it does. It sits on the Gameplay tab rather than Controls, where the Native Gyro mod adds its own category. The way it is added follows Native Gyro's (lud-berthe/Returnal-Native-Gyro, MIT, by neolud), rebuilt in Lua.
 
 - **SpeedrunKit:** the rules in effect and the start of their fingerprint, as the overlay's first line shows them, and after a change what it did. Then the switches the console commands give, as they do:
-  - **Rules set:** the set in use, also kept in `settings.lua` for the next start (`srk_use` changes it until a restart only);
+  - **Rules set:** the set in use, also kept for the next start (`srk_use` changes it until a restart only);
   - **Template of ui:** copies `default`, `glitched`, `glitchless` or `tower` (or the set in use, when it is one of yours) into `ui`, and uses `ui`;
   - **Rules:** on, or off until the game is restarted (`srk_off`, `srk_apply`);
   - **Lockdowns now:** the set's own, forced only or every lockdown, until a restart (`srk_lockdowns`);
   - **Practice start:** off, or the proficiency cycles start at, until a restart (`srk_proficiency`);
   - **Overlay now:** none, minimal or extended (`srk_overlay`, F6).
-- **Overlay:** its mode at start-up, its place, font size, refresh and key, kept in `settings.lua`. The place, size and refresh apply at once; a new key from the next start.
+- **Overlay:** its mode at start-up, its place, font size, refresh and key, kept for the next start. The place, size and refresh apply at once; a new key from the next start.
 - **Rules of ui:** every rule a set can have, each one changed writes `ui`:
-  - locked traits, the trait level, the one-kill unlock and forced lockdowns;
+  - locked traits, the trait level (the game's own, by the weapon's level as in `tower`, or 1 to 3), the one-kill unlock and forced lockdowns;
   - each alt-fire: allowed, or never on any weapon (`disabled_altfires`);
   - each Disgorger: allowed, or replaced by an allowed one (`disabled_consumables`);
   - a weapon, then its alt-fire, its four tiers and one trait it never rolls: the game's own, or one of the pool by name;
@@ -245,20 +245,24 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
 
   A rule the page can't show by itself, such as a pool with chances (`{ ["Leech Rounds"] = 1, ["Payload Rounds"] = 0.5 }`), shows as `custom: ...` and stays as it is until you pick another value.
 
-**The set `ui`.** The page reads and writes one rules set, `rules/ui.lua`, and uses it from the first change:
-- The first change on the page copies the set in use into `ui` and changes it there. The template row copies a set into `ui` on purpose. Every later change writes `ui` again, and `settings.lua` gets `rules = "ui"`, so the next start uses it too.
-- A copy that replaces a changed `ui`, or one you wrote by hand, keeps the old one as `rules/ui-backup.lua` (`srk_use ui-backup` uses it).
+**The set `ui`.** The page reads and writes one rules set, `state/ui.lua`, and uses it from the first change:
+- The first change on the page copies the set in use into `ui` and changes it there. The template row copies a set into `ui` on purpose. Every later change writes `ui` again, and the page keeps `ui` as its rules set for the next start.
+- A copy that replaces a changed `ui`, or one you wrote by hand, keeps the old one as `state/ui-backup.lua` (`srk_use ui-backup` uses it).
 - The file is written whole, in one fixed form, 0.4 s after the last change on the page. Its header names the set it was copied from and the fingerprint of the rules as copied: the same rules always give the same file, whatever order the changes came in. You can edit it by hand like any set; `srk_apply` reads it again, and the page keeps your edit.
 
-**Checking a run's rules.** The overlay's first line shows `ui:glitched` for a `ui` that is `glitched` as copied, and `ui:glitched*` once any rule differs, with the fingerprint of `rules/ui.lua` after it. A runner shares that file; anyone can load it, or hash it (FNV-1a, Windows line endings read as Unix ones), and compare the first six hex digits with the recording. An unchanged copy of a shipped set always has the same fingerprint, so a moderator doesn't even need the file. In 0.8.0 the overlay shows:
+**Checking a run's rules.** The overlay's first line shows `ui:glitched` for a `ui` that is `glitched` as copied, and `ui:glitched*` once any rule differs, with the fingerprint of `state/ui.lua` after it. A runner shares that file; anyone can load it, or hash it (FNV-1a, Windows line endings read as Unix ones), and compare the first six hex digits with the recording. An unchanged copy of a shipped set always has the same fingerprint, so a moderator doesn't even need the file. In 0.8.0 the overlay shows:
 - `ui:default` `6e4109`, `ui:glitched` `5eb215`, `ui:glitchless` `be51fe` and `ui:tower` `e454ac`;
 - the shipped sets used as themselves keep theirs (`default` `65c862`, `glitched` `086580`, `glitchless` `869cab`, below under Overlay).
 
   `srk_page prints` lists them in game for the sets in your `rules` folder, and `srk_status` gives the whole fingerprint and that of the rules as copied. A shipped set changed in a later version gives its copy a new fingerprint.
 
-**What it writes:** `rules/ui.lua`, `rules/ui-backup.lua` when a copy replaces a changed `ui`, and `settings.lua`, written again in full with its shipped comments: comments of your own there are not kept. Each is written to a `.tmp` file first, then moved over the old one. Nothing of the game's own settings is read or written: the game saves a Gameplay setting only from the rows its tab ties to the save game when it is made, and SpeedrunKit's rows are tied to nothing.
+**What it writes,** all in `state/`, which an update keeps (it replaces the rest of the folder, `settings.lua` and `state/` aside):
+- `state/ui.lua`, the set `ui`, and `state/ui-backup.lua` when a copy replaces a changed `ui`;
+- `state/page.lua`, the page's own choices: the rules set it chose last and the overlay settings changed on it. At start-up they apply over `settings.lua`, unless you edited `settings.lua` after them: then `settings.lua`'s own values are used, and `srk_status` says so. Delete `state/page.lua` to go back to `settings.lua` alone.
 
-**Not known until it is seen in game:** whether the menu moves to the added category with the keyboard, a controller and the mouse, and keeps its own index for it. While SpeedrunKit's page is shown, it sets the tab's category index to its own, so the menu's **Restore Defaults** prompt, which resets the game's Gameplay settings when that index is 0, does nothing there; `srk_page` says whether it had to. After a pop-up such as that prompt, the menu may put the focus back on a Gameplay row. To turn the page off, set `page = false` in `settings.lua`.
+The page never writes `settings.lua`, so your edits and comments there stay as they are. Each file is written to a `.tmp` file first, then moved over the old one. Nothing of the game's own settings is read or written: the game saves a Gameplay setting only from the rows its tab ties to the save game when it is made, and SpeedrunKit's rows are tied to nothing (RE-P038: no native code applies, saves or resets a row).
+
+**Not seen in game yet:** whether the menu moves to the added category with the keyboard, a controller and the mouse. In the game's code the menu ties a category to its page by child index only and counts them anew at each move, so an added last category is moved through like the game's own (RE-P038, read in code). The game's **Restore Defaults** prompt resets the Gameplay settings only while the tab's category index is 0, GAMEPLAY's: should the index stay 0 while SpeedrunKit's page is shown, the page sets it to its own, and `srk_page` counts how often it had to. After a pop-up such as that prompt, the menu may put the focus back on a Gameplay row. To turn the page off, set `page = false` in `settings.lua`.
 
 ## What you need
 
@@ -280,7 +284,7 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
    - In the game's console, `srk_status` tells you all of it.
    - Pickups roll as soon as they appear, so weapons that appeared before the hook was in rolled with the game's own chances.
 
-To update, copy the new folder over the old one but keep your `rules/ui.lua` (it is not in the zip, so a copy over the folder keeps it) and your `settings.lua`. To uninstall, delete the folder.
+To update, replace the folder but keep your `settings.lua` and the `state` folder: `state/` holds the run timer and, since 0.8.0, the Settings page's set `ui` and its choices. To uninstall, delete the folder.
 
 ## Your own rules set
 

@@ -302,6 +302,8 @@ local function Build(Tab)
             local L = Create(Parts.line)
             if L then
                 if Valid(Line) then Copy(L, Line, { "Opaque", "WidgetStyle" }) end
+                -- the menu collects every user widget of a page and stops on the focusable ones (RE-P038)
+                pcall(function() L.bIsFocusable = false end)
                 if pcall(function() Box:AddChild(L) end) then
                     Lines = Lines + 1
                     if Valid(Line) then SameSlot(L, Line) end
@@ -356,7 +358,7 @@ local function Build(Tab)
     return true
 end
 
--- A rules change not written yet, written now: rules/ui.lua, ui in use, settings.lua.
+-- A rules change not written yet, written now: state/ui.lua, ui in use, and kept for the next start.
 local function Flush()
     local P = Page.pending
     if not P then return end
@@ -445,17 +447,23 @@ local function Forget()
 end
 
 -- While our page is the one shown, the tab's category index should be ours: the tab's Restore Defaults
--- resets the game's Gameplay settings only when it is 0. The game is seen keeping it or not (srk_page).
+-- resets the game's Gameplay settings only when it is 0, and the menu moves through the rows of the page
+-- at that index. The game's own code sets it (RE-P038: every link is by child index); should it still be
+-- another for two reads in a row, it is set here, and srk_page counts it.
 local function KeepIndex()
     local Shown = Try(function() return Page.tab.VerticalOptionSwitcher:GetActiveWidgetIndex() end)
-    if Shown ~= Page.index then return end
     local Index = Try(function() return Page.tab.VerticalTabIndex end)
-    if Index ~= nil and Index ~= Page.index then
-        if pcall(function() Page.tab.VerticalTabIndex = Page.index end) then
-            Page.indexFixed = Page.indexFixed + 1
-            if Page.indexFixed == 1 then Out("the tab's category index was " .. tostring(Index) .. " with our page shown; set to " .. Page.index) end
-        end
+    if Shown ~= Page.index or Index == nil or Index == Page.index then
+        Page.wrongIndex = 0
+        return
     end
+    Page.wrongIndex = (Page.wrongIndex or 0) + 1
+    if Page.wrongIndex < 2 then return end
+    if pcall(function() Page.tab.VerticalTabIndex = Page.index end) then
+        Page.indexFixed = Page.indexFixed + 1
+        if Page.indexFixed == 1 then Out("the tab's category index was " .. tostring(Index) .. " with our page shown; set to " .. Page.index) end
+    end
+    Page.wrongIndex = 0
 end
 
 -- The page's loop: each row's index read; a change done, then every row refreshed.
@@ -628,6 +636,10 @@ function Menu.StatusLines(Line)
         Page.watched and "registered" or "not registered", Page.builds, Page.problems, Page.indexFixed,
         Page.pending and ", a change waits to be written" or ""))
     if #Page.steps > 0 then Line("Settings page, last build: " .. table.concat(Page.steps, "; ")) end
+    if Menu.fromPage ~= nil then
+        Line("Settings page's choices (" .. UI.PAGE .. "): " .. (Menu.fromPage and "in effect over settings.lua"
+            or "not in effect: settings.lua was changed after them"))
+    end
 end
 
 return Menu

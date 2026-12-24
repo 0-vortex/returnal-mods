@@ -103,7 +103,7 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     -- The rows.
     local function Ctx(Rules, Extra)
         local C = { rules = UI.Canonical(Rules or {}), set = UI.SET, meta = nil, changed = false,
-            weapon = "BP_Player_BionicShotgun_WithTraits_C", level0 = false, off = false, lock = nil, practice = nil,
+            weapon = "BP_Player_BionicShotgun_WithTraits_C", off = false, lock = nil, practice = nil,
             mode = "none", overlay = Overlay.DEFAULTS, kept = UI.Kept(UI.Canonical(Rules or {}), {}) }
         for K, V in pairs(Extra or {}) do C[K] = V end
         return C
@@ -162,10 +162,17 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
 
     -- Switches, levels, the Tower, the live rows.
     local C = Ctx({})
-    local Level = UI.Choose(C, "trait_level", 2)
+    local LevelRow = RowOf(UI.Rows(C), "trait_level")
+    Check("the trait levels", LevelRow and table.concat(LevelRow.values, ",") == "the game's,by weapon level,1,2,3",
+        LevelRow and table.concat(LevelRow.values, ","))
+    local Level = UI.Choose(C, "trait_level", 3)
     Check("trait level 1", Level and Level.rules.trait_level == 1)
-    local Level0 = UI.Choose(Ctx({}, { level0 = true }), "trait_level", 2)
+    local Level0 = UI.Choose(C, "trait_level", 2)
     Check("trait level by weapon level", Level0 and Level0.rules.trait_level == 0)
+    if Sets.tower then
+        local Tower = RowOf(UI.Rows(Ctx(Sets.tower)), "trait_level")
+        Check("the set tower's trait level shown", Tower and Tower.values[Tower.index] == "by weapon level", Tower and Tower.values[Tower.index])
+    end
     local Back2 = UI.Choose(Ctx({ trait_level = 2 }), "trait_level", 1)
     Check("the game's trait level is no setting", Back2 and Back2.rules.trait_level == nil)
     local Forced = UI.Choose(C, "random_lockdowns", 2)
@@ -200,22 +207,24 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     Check("a rule with chances shows as custom", Custom and Custom.values[Custom.index]:find("^custom: ") ~= nil,
         Custom and Custom.values[Custom.index])
 
-    -- settings.lua
-    local Plain = Load(UI.SettingsText({ rules = "ui" }))
-    Check("settings.lua: the set", Plain and Plain.rules == "ui")
-    Check("settings.lua: the overlay at its defaults stays a comment", Plain and Plain.overlay == nil)
-    local Moved = Load(UI.SettingsText({ rules = "glitched", overlay = { key = "F6", start = "minimal", corner = "left", size = 14, refresh_ms = 500 } }))
-    Check("settings.lua: overlay settings", Moved and Moved.overlay and Moved.overlay.corner == "left" and Moved.overlay.size == 14
-        and Moved.overlay.start == "minimal" and Moved.overlay.refresh_ms == 500 and Moved.overlay.key == "F6")
-    local S, W = Overlay.Settings(Moved and Moved.overlay or nil)
-    Check("settings.lua: read back without warnings", #W == 0 and S.corner == "left", table.concat(W, "; "))
-    Check("settings.lua: the page left on is no setting", Plain and Plain.page == nil)
-    local Off = Load(UI.SettingsText({ rules = "default", page = false, future = { 1, 2 } }))
-    Check("settings.lua: the page off", Off and Off.page == false)
-    Check("settings.lua: a key SpeedrunKit doesn't know is kept", Off and type(Off.future) == "table" and Off.future[2] == 2)
-    if Sets.settingsText then
-        Check("settings.lua: the shipped file is the page's own form", UI.SettingsText({ rules = "default" }) == Sets.settingsText:gsub("\r\n", "\n"))
-    end
+    -- Where the page keeps things: state/, which updates keep.
+    Check("ui in state/", UI.SetPath("ui") == "state/ui.lua" and UI.SetPath("ui-backup") == "state/ui-backup.lua")
+    Check("the shipped sets in rules/", UI.SetPath("glitched") == "rules/glitched.lua")
+    local SettingsText = "return { rules = \"glitchless\" }\n"
+    local Mine = { rules = "glitchless" }
+    local Page = Load(UI.PageText({ rules = "ui", overlay = { size = 14 }, settings = Overlay.RulesFingerprint(SettingsText) }))
+    Check("state/page.lua loads", Page and Page.rules == "ui" and Page.overlay.size == 14)
+    local E, Applies = UI.Effective(Mine, SettingsText, Page)
+    Check("the page's choices over settings.lua", Applies and E.rules == "ui" and E.overlay.size == 14, E.rules)
+    local E2, Applies2 = UI.Effective({ rules = "glitched" }, "return { rules = \"glitched\" }\n", Page)
+    Check("settings.lua changed by hand since: its own values", not Applies2 and E2.rules == "glitched" and E2.overlay == nil)
+    local E3, Applies3 = UI.Effective({ rules = "default" }, "-- a newer shipped file\nreturn { rules = \"default\" }\n", Page)
+    Check("a plain settings.lua takes the page's choices", Applies3 and E3.rules == "ui")
+    local E4 = UI.Effective({ rules = "glitched", overlay = { corner = "left" } }, "x", nil)
+    Check("no page: settings.lua alone", E4.rules == "glitched" and E4.overlay.corner == "left")
+    local E5 = UI.Effective({ overlay = { corner = "left" } }, "y", Load(UI.PageText({ overlay = { size = 20 }, settings = Overlay.RulesFingerprint("y") })))
+    Check("the page's overlay settings over settings.lua's, key by key", E5.overlay.corner == "left" and E5.overlay.size == 20)
+    Check("settings.lua's table is not changed", Mine.overlay == nil)
 
     return Passed, Failed
 end

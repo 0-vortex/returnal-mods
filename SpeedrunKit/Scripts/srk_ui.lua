@@ -2,7 +2,7 @@
 -- UE4SS call (README, "The Settings page"). srk_menu.lua draws the rows; main.lua carries out what a row's
 -- change asks for.
 --
--- rules/ui.lua is the one set the page writes. It is always written in one canonical form: the same rules
+-- state/ui.lua is the one set the page writes. It is always written in one canonical form: the same rules
 -- give the same file, so the same fingerprint on the overlay, whatever order the edits came in. Its header
 -- names the set it was copied from (a template, or the set in use when the page was first used) and the
 -- fingerprint of the rules as copied, so the overlay can say "ui:glitched" or, once anything differs,
@@ -11,7 +11,7 @@
 local UI = {}
 
 UI.SET = "ui"
-UI.BACKUP = "ui-backup" -- the ui a template copy replaced, when it had been changed: srk_use ui-backup reads it
+UI.BACKUP = "ui-backup" -- the ui a template copy replaced when it had been changed (state/ui-backup.lua): srk_use ui-backup
 UI.TEMPLATES = { "default", "glitched", "glitchless", "tower" }
 
 local Core, Seeds, Overlay = nil, nil, nil
@@ -412,58 +412,53 @@ function UI.CopyOf(Rules, Name, Text)
     return C, { from = Name, fromPrint = Print, copy = Overlay.Fingerprint(UI.Body(C)) }
 end
 
--- settings.lua -----------------------------------------------------------------------------------
+-- Where the page keeps things --------------------------------------------------------------------
+-- An update of SpeedrunKit replaces its folder but keeps settings.lua and state/, so the page writes only
+-- into state/: the set ui (state/ui.lua), the ui a template copy replaced (state/ui-backup.lua), and its own
+-- choices (state/page.lua): the rules set it chose last and the overlay settings changed on it. It never
+-- writes settings.lua, the file you edit.
 
--- settings.lua as the page writes it, from the settings table (Saved): the shipped file's comments, the
--- rules set, the overlay settings, and page = false when the page is off. Overlay values at their defaults
--- stay the shipped comment. A key SpeedrunKit doesn't know is kept at the end.
-function UI.SettingsText(Saved)
-    Saved = type(Saved) == "table" and Saved or {}
-    local D = Overlay.DEFAULTS
-    local Ov = type(Saved.overlay) == "table" and Saved.overlay or {}
-    local Changed = false
-    for K, V in pairs(D) do
-        if Ov[K] ~= nil and Ov[K] ~= V then Changed = true end
+UI.PAGE = "state/page.lua"
+
+-- The file a rules set is read from: the page's two in state/, any other in rules/.
+function UI.SetPath(Name)
+    if Name == UI.SET or Name == UI.BACKUP then return "state/" .. Name .. ".lua" end
+    return "rules/" .. tostring(Name) .. ".lua"
+end
+
+-- settings.lua at its plain values, as it is shipped: no rules set but "default", no overlay table.
+local function Plain(Settings)
+    if type(Settings) ~= "table" then return true end
+    return (Settings.rules == nil or Settings.rules == "default") and Settings.overlay == nil
+end
+
+-- The settings SpeedrunKit starts with: settings.lua's (Settings, read from SettingsText) with the page's
+-- choices (Page, state/page.lua's table) over them, unless settings.lua was changed by hand after the
+-- page's last change: the page keeps settings.lua's fingerprint as it was then. A settings.lua at its plain
+-- values, as an update may ship it, takes the page's choices too. Returns the table and whether the page's
+-- choices are in it.
+function UI.Effective(Settings, SettingsText, Page)
+    local S = Copy(type(Settings) == "table" and Settings or {})
+    if type(Page) ~= "table" then return S, false end
+    if Page.settings ~= Overlay.RulesFingerprint(SettingsText) and not Plain(Settings) then return S, false end
+    if type(Page.rules) == "string" then S.rules = Page.rules end
+    if type(Page.overlay) == "table" then
+        S.overlay = type(S.overlay) == "table" and S.overlay or {}
+        for K, V in pairs(Page.overlay) do S.overlay[K] = Copy(V) end
     end
-    local Lines = {
-        "-- SpeedrunKit settings. Edit, save, and restart the game. SpeedrunKit's page in the game's Settings",
-        "-- menu (Settings, Gameplay, SPEEDRUNKIT) writes this file too, with these comments.",
-        "return {",
-        "    -- The rules set used from start-up: the name of a file in the rules folder, without \".lua\".",
-        "    -- Shipped: \"default\" (the game's own rolls and layouts), \"glitched\" and \"glitchless\" (their",
-        "    -- weapon rules and fixed layouts for biomes 1 to 6), and \"tower\" (the Tower of Sisyphus only,",
-        "    -- offline only, with the runners' weapon picks, no locked traits, speedrun.com's trait levels and",
-        "    -- only Absolution and Dire-Beam Disgorgers). \"ui\" is the set the Settings page writes. In game,",
-        "    -- srk_use NAME switches to another set until the game is restarted.",
-        string.format("    rules = %q,", tostring(Saved.rules ~= nil and Saved.rules or "default")),
-        "",
-        "    -- The on-screen overlay: its key cycles none, minimal and extended. Uncomment to change a default.",
-    }
-    local function Add(Line) Lines[#Lines + 1] = Line end
-    local P = Changed and "" or "-- "
-    local S = {}
-    for K, V in pairs(D) do
-        if Ov[K] ~= nil then S[K] = Ov[K] else S[K] = V end
-    end
-    Add("    " .. P .. "overlay = {")
-    Add(string.format("    %s    key = %s,          -- a UE4SS key name", P, Inline(S.key)))
-    Add(string.format("    %s    start = %s,      -- the mode at start-up: none, minimal or extended", P, Inline(S.start)))
-    Add(string.format("    %s    corner = %s, -- the right edge, a fifth of the way down; or upper-left, right, left,", P, Inline(S.corner)))
-    Add("    --                             -- top-right, top-left, bottom-right, bottom-left")
-    Add(string.format("    %s    size = %s,           -- font size, 8 to 48", P, Inline(S.size)))
-    Add(string.format("    %s    refresh_ms = %s,    -- how often the values are read, 100 to 2000", P, Inline(S.refresh_ms)))
-    for _, K in ipairs(SortedKeys(Ov)) do
-        if D[K] == nil then Add(string.format("    %s    %s = %s,", P, KeyText(K), Inline(Ov[K]))) end
-    end
-    Add("    " .. P .. "},")
-    Add("")
-    Add("    -- SpeedrunKit's page in the game's Settings menu. false leaves the menu as the game makes it.")
-    Add((Saved.page == false and "    " or "    -- ") .. "page = false,")
-    for _, K in ipairs(SortedKeys(Saved)) do
-        if K ~= "rules" and K ~= "overlay" and K ~= "page" then Add("    " .. KeyText(K) .. " = " .. Inline(Saved[K]) .. ",") end
-    end
-    Add("}")
-    return table.concat(Lines, "\n") .. "\n"
+    return S, true
+end
+
+-- state/page.lua's text: the page's choices, with settings.lua's fingerprint when they were made.
+function UI.PageText(Page)
+    local Parts = {}
+    if Page.rules ~= nil then Parts[#Parts + 1] = "rules = " .. Inline(Page.rules) end
+    if type(Page.overlay) == "table" and next(Page.overlay) ~= nil then Parts[#Parts + 1] = "overlay = " .. Inline(Page.overlay) end
+    if Page.settings ~= nil then Parts[#Parts + 1] = "settings = " .. Inline(Page.settings) end
+    return "-- SpeedrunKit's Settings page: the rules set it chose last and the overlay settings changed on it. They\n"
+        .. "-- apply over settings.lua at start-up, unless settings.lua was changed by hand after this was written\n"
+        .. "-- (settings is its fingerprint then). Delete this file to go back to settings.lua alone.\n"
+        .. "return { " .. table.concat(Parts, ", ") .. " }\n"
 end
 
 -- The page's rows ---------------------------------------------------------------------------------
@@ -471,8 +466,8 @@ end
 -- what main.lua does: { kind = "rules", rules } (write ui and use it), "use" (set), "template" (set),
 -- "off" (off), "lock" (word), "practice" (level), "mode" (mode), "overlay" (key, value), "weapon" (row),
 -- or nil for nothing. Ctx, from main.lua: rules (the canonical rules shown), set (the set in use), meta
--- and changed (ui's header and whether it differs), weapon (the row of the weapon shown), level0 (the
--- rules take trait_level = 0), off, lock (nil, "forced" or "all"), practice (nil or 0 to 30), mode (the
+-- and changed (ui's header and whether it differs), weapon (the row of the weapon shown), off, lock (nil,
+-- "forced" or "all"), practice (nil or 0 to 30), mode (the
 -- overlay's), overlay (its settings), kept (seeds values kept for the session, by biome name).
 
 UI.SIZES = { 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48 }
@@ -572,7 +567,7 @@ local function LiveRows(Ctx)
         values = { Short(Status) }, index = 1 }
     local Sets = UI.SetNames(Ctx.set)
     Rows[#Rows + 1] = { id = "set", label = "Rules set",
-        help = "The rules set in use, kept in settings.lua for the next start. Any change below writes the set \"ui\" and uses it.",
+        help = "The rules set in use, kept for the next start (state/page.lua). Any change below writes the set \"ui\" and uses it.",
         values = Sets, index = IndexIn(Sets, Ctx.set) or 1 }
     local Names, From = TemplateNames(Ctx)
     local Values, Index = Texts(Names), IndexIn(Names, From) or 1
@@ -606,19 +601,19 @@ end
 local function OverlayRows(Ctx)
     local S = type(Ctx.overlay) == "table" and Ctx.overlay or Overlay.DEFAULTS
     local Rows = {}
-    Rows[#Rows + 1] = { id = "ov_start", label = "Overlay at start-up", help = "The overlay's mode when the game starts (settings.lua).",
+    Rows[#Rows + 1] = { id = "ov_start", label = "Overlay at start-up", help = "The overlay's mode when the game starts (kept in state/page.lua).",
         values = Texts(Overlay.MODES), index = IndexIn(Overlay.MODES, S.start) or 1, setting = "start", list = Overlay.MODES }
     Rows[#Rows + 1] = { id = "ov_corner", label = "Overlay place",
-        help = "upper-right and upper-left: that edge, a fifth of the way down; right and left: its middle; or a corner (settings.lua).",
+        help = "upper-right and upper-left: that edge, a fifth of the way down; right and left: its middle; or a corner (kept in state/page.lua).",
         values = Texts(Overlay.CORNERS), index = IndexIn(Overlay.CORNERS, S.corner) or 1, setting = "corner", list = Overlay.CORNERS }
     local Sizes = With(UI.SIZES, S.size)
-    Rows[#Rows + 1] = { id = "ov_size", label = "Overlay font size", help = "8 to 48 (settings.lua).",
+    Rows[#Rows + 1] = { id = "ov_size", label = "Overlay font size", help = "8 to 48 (kept in state/page.lua).",
         values = Texts(Sizes), index = IndexIn(Sizes, S.size) or 1, setting = "size", list = Sizes }
     local Refresh = With(UI.REFRESH, S.refresh_ms)
-    Rows[#Rows + 1] = { id = "ov_refresh", label = "Overlay refresh (ms)", help = "How often the overlay reads its values (settings.lua).",
+    Rows[#Rows + 1] = { id = "ov_refresh", label = "Overlay refresh (ms)", help = "How often the overlay reads its values (kept in state/page.lua).",
         values = Texts(Refresh), index = IndexIn(Refresh, S.refresh_ms) or 1, setting = "refresh_ms", list = Refresh }
     local Keys = With(UI.KEYS, S.key)
-    Rows[#Rows + 1] = { id = "ov_key", label = "Overlay key", help = "The key that cycles the overlay, from the next start (settings.lua).",
+    Rows[#Rows + 1] = { id = "ov_key", label = "Overlay key", help = "The key that cycles the overlay, from the next start (kept in state/page.lua).",
         values = Texts(Keys), index = IndexIn(Keys, S.key) or 1, setting = "key", list = Keys }
     return Section(Rows, "Overlay")
 end
@@ -665,7 +660,7 @@ local function RuleRows(Ctx)
         "None locked: any trait of a tier can roll unlocked, so the picks below also come on a fresh profile.",
         C.disable_locked_traits == true, "as in the game", "none locked")
     local Levels, Words = { -1 }, { GAME }
-    if Ctx.level0 then Levels[#Levels + 1], Words[#Words + 1] = 0, "by weapon level" end
+    Levels[#Levels + 1], Words[#Words + 1] = 0, "by weapon level" -- 0.7.0: speedrun.com's table
     for L = 1, 3 do Levels[#Levels + 1], Words[#Words + 1] = L, tostring(L) end
     local Level = type(C.trait_level) == "number" and C.trait_level or -1
     local LevelIndex = IndexIn(Levels, Level)
@@ -674,7 +669,7 @@ local function RuleRows(Ctx)
         LevelIndex = #Levels
     end
     Rows[#Rows + 1] = { id = "trait_level", label = "Trait level",
-        help = "Every trait and alt-fire at this level; the game's own: up to what your profile and the weapon level allow.",
+        help = "By weapon level: speedrun.com's table for the weapon's level. 1 to 3: every trait and alt-fire at that level. The game's own: up to what your profile and the weapon level allow.",
         values = Words, index = LevelIndex, levels = Levels }
     Rows[#Rows + 1] = Bool("one_kill_level_up", "One-kill unlock", "A locked trait unlocks after one kill (may do nothing: untested).",
         C.one_kill_level_up == true, "off", "on")
