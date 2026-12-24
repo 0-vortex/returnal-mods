@@ -2,11 +2,11 @@
 
 Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. The mod creates the menu with the engine's stock widget functions and adds it to the screen.
 
-**Status: not run yet.** It was written on 23 Dec 2026 from the reading in the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
+**Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0). F2 showed the menu, it took input, and a lot of its buttons worked; `UE4SS.log` had no error. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
 
 ## What the menu offers
 
-Read from the game's Blueprints, not seen in game:
+Read from the game's Blueprints; seen in game only as a whole ("a lot of buttons work"):
 - **Works:** teleport to a room picked from a list; reveal the minimap; money, clarity and keys; clear status effects; create a resume point, and the auto-save modes; first-person view; the enemies-cannot-see toggle; the debug settings panel; the loadout, meta-modifier, interactable and weapon-spawner panels; switch biome (only in a fast-boot game).
 - **Empty in this build:** god mode and every demigod or one-shot toggle, kill all enemies, spawn enemy, spawn collectible, slow motion, infinite ammo, the alt-fire toggle, damage numbers, the notification test, map copy and paste, the entitlement boxes, and the menu's own close button.
 - **Writes to your save:** Reset Save (wipes all three saves), the two developer-save buttons, Max and Reset abilities, the ciphers box, Start Challenge and the challenge tier buttons.
@@ -33,9 +33,7 @@ While the menu is up, it stops your movement every frame; the game is not paused
 
 ## Not known yet
 
-- Whether the menu builds and takes input when it is added straight to the screen. The developers' own route, the game's screen stack, is the fallback.
-- Whether the mouse reaches the buttons. The menu sets keyboard and gamepad focus itself.
-- What each working control does in practice.
+- What each control does in practice, one by one.
 
 ## Credits
 
