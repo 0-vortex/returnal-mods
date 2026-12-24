@@ -110,7 +110,7 @@ About fifteen minutes, in one launch, on a profile that has the sword. Type each
 - **In the Tower and in a daily challenge** every probe command refuses, and what the probe wrote is put back when you enter either, and again before any swing there. So it is for the rest of the game session once a daily challenge has been started.
 - **At the title** the probe refuses too: the game reads no biome there.
 - **Kills are the game's own.** A kill with the blade counts in your profile as in any play. `blade probe give` uses the game's call that records nothing (read in code, RE-157).
-- **A given item stays for that cycle,** as a collected one would. Whether it would carry into the Tower is not read yet, so don't enter the Tower in a cycle where you gave one.
+- **A given item stays for that cycle,** as a collected one would. The game takes every item off you at the Tower's door and at the start of a daily challenge (read in code, RE-168). A debug route into the Tower, such as a biome switch from a mod, skips that door: don't take one in a cycle where you gave an item.
 
 ## Not known yet
 

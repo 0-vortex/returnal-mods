@@ -23,6 +23,7 @@ It is a mod of its own, for the user's exploration now. A melee-only category fo
 - RE-159: when an item's numbers count.
 - RE-160: hit-stop, shields and barriers.
 - RE-161 and RE-162: what a community no-cooldown pak changes, and what the melee ability's level does.
+- RE-168: what the game takes off the player on the way into the Tower and a daily challenge.
 - RE-121 to RE-125, RE-061, RE-076 and RE-106: damage, stagger, tweakables, the Tower and the daily challenge, the cheat commands.
 
 All of them are `read in code`: nothing about melee is tested in game yet. Anything here that goes beyond them is marked `hypothesis`.
@@ -274,6 +275,8 @@ At the start of each fresh cycle, once you have control and have the blade, the 
 - **Why not as pickups.** The user asked for items "spawned in base". But collecting a pickup makes the game add 1 to that item's count in the profile's `Stats` and set its "collected" and "discovered" flags for good (RE-157). `Stats` is off limits, so pickups are out unless the user says otherwise. The same console route SpeedrunKit uses for weapon pickups would spawn them.
 - **One of each.** The game refuses a second copy of an item you hold (RE-155). To make an item stronger, scale it (below).
 - **Without the blade** (a new save, before the sword room) the mod gives nothing and changes nothing.
+- **Into the Tower and a daily challenge** the kit's items don't follow you (RE-168): the Tower's door takes every item off the player, and a challenge loads the character's first state back. A debug route into the Tower skips the door.
+- **The kit never gives inside either.** A cycle can start inside a scored mode (the Tower restarts after a death, and a challenge spawns its own character), so the kit asks the Tower and challenge guard before every give, not only at the mod's start.
 
 ### 5. Scaled items
 
@@ -470,7 +473,7 @@ The reverse-engineering session has answered most of it. The ids are those of `a
 | Round 5 | The live ability object; the height limits; Adrenaline Fury's numbers; the low band's time limit; a fall out of the world | the cut; the chain; scaled items; the auto-repair | **answered:** RE-158, RE-159, RE-154 |
 | Round 6 | What the melee ability's level 2 changes (a lead, below) | whether the game has an upgraded blade of its own | **answered:** RE-162. Nothing on this blade |
 | — | Whether the enemy list still holds enemies that are dying | a chain swing wasted on a dying enemy | not read; check 2 shows it |
-| Round 7 | Whether items a player holds in a cycle carry into the Tower or a daily challenge, and how a mod takes a given item away again | whether the kit's items must be removed before either | asked, not read |
+| Round 7 | Whether items a player holds in a cycle carry into the Tower or a daily challenge, and how a mod takes a given item away again | whether the kit's items must be removed before either | **answered:** RE-168. The game strips the player itself |
 
 All of the answers are `read in code`, untested. Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
 
