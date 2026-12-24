@@ -7,7 +7,7 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [TheiaFight](TheiaFight/) | The cut boss fight against Theia | F7, or `theia` in the console |
 | [CutRooms](CutRooms/) | 13 cut and test maps you can play in, and a free camera | F8 / Shift+F8 next or previous map, F9 back to base, F5 free camera |
 | [LayoutCheck](LayoutCheck/) | Shows the current biome and the layout and seed the game loaded, to check and reproduce a run | `biome_cache`, `biome_info`, `biome_enter` in the console |
-| [MegaDebug](MegaDebug/) | Returnal's own in-game developer menu, Mega Debug: teleport to a room, money, keys and more; god mode, demigod, kill all, slow motion and spawning as commands | F2, or `megadebug` in the console; `md_god`, `md_demigod`, `md_killall`, `md_slow`, `md_spawn` |
+| [MegaDebug](MegaDebug/) | Returnal's own in-game developer menu, Mega Debug: teleport to a room, money, keys and more; god mode, demigod, kill all, slow motion, spawning and the game's own enemy relays as commands | F2, or `megadebug` in the console; `md_god`, `md_demigod`, `md_killall`, `md_slow`, `md_spawn`, `md_relay` |
 | [SpeedrunKit](SpeedrunKit/) | Speedrun tools: rules sets for which weapon traits and alt-fires can roll, fixed layouts (one seed, or one drawn at random from a list) and forced lockdowns only, with sets for the glitched and glitchless categories, practice starts, and an on-screen overlay (F6) | `srk_status`, `srk_use`, `srk_lockdowns`, `srk_proficiency` and more in the console |
 
 [BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.

@@ -1,5 +1,8 @@
--- MegaDebug 0.3.0 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
+-- MegaDebug 0.4.0 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
 -- buttons as console commands, spawning included.
+--   0.4.0: md_relay places the game's own enemy materializer, red or purple, which counts down and then
+--          brings the enemy (RE-P001 to RE-P003); xN multiplies a spawned enemy's health and damage through
+--          the game's own scaling (RE-P005, RE-P008). Not run yet.
 --   0.3.0: md_spawn and md_spawnlist: enemies, weapons, pickups and artifacts by in-game name, through the
 --          cheat manager's SpawnActor (RE-155, RE-169), from megadebug_spawnlist.lua. Not run yet.
 --   0.2.2: closing collapses the menu and keeps it, so the next open has no 10 s build. It gives focus back
@@ -31,6 +34,8 @@
 --   md_spawn NAME [COUNT] [anyway]  spawn an enemy, weapon, pickup or artifact in front of you (up to 10);
 --                    "anyway" for a pickup that writes to your profile when collected
 --   md_spawnlist [enemies|weapons|pickups|artifacts] [WORDS]  what md_spawn knows, with filters
+--   md_relay NAME [SECONDS] [xN]  the game's materializer for that enemy 6 m ahead: a countdown, then the enemy
+--   xN, after md_spawn or md_relay for an enemy: its health and damage times N (0.1 to 10)
 --   md_unstuck       every copy of the menu off the screen, and every hold on your input undone
 -- The menu's own buttons for these call functions that are empty in this build (RE-105, RE-106). God
 -- mode and demigod use the player's health component, which has its own switches (seen working by a
@@ -471,6 +476,52 @@ local function Matches(Query)
     return #Exact > 0 and Exact or Partial
 end
 
+-- Strength. The main game has no enemy level (RE-P004); a spawned enemy's health and damage are scaled
+-- by the call the game uses for co-op, EnemyManager:DoApplyMultiplayerScalingToActor, which multiplies
+-- the damage it deals and rescales its health in one go (RE-P008).
+local function EnemyManager()
+    local Manager = nil
+    pcall(function()
+        for _, M in ipairs(FindAllOf("EnemyManager") or {}) do
+            if Valid(M) and not M:GetFullName():find("Default__", 1, true) then
+                Manager = M
+                break
+            end
+        end
+    end)
+    return Manager
+end
+
+local function Scale(Ar, Enemy, Mult, Label)
+    local Manager = EnemyManager()
+    local Ok, Err = false, "the enemy manager was not found"
+    if Manager then Ok, Err = pcall(function() Manager:DoApplyMultiplayerScalingToActor(Enemy, Mult, Mult) end) end
+    local Health = nil
+    pcall(function() Health = tonumber(Enemy.HealthComponent:GetMaxHealth()) end)
+    if Ok then
+        Out(Ar, string.format("%s: health and damage x%s%s", Label, tostring(Mult), Health and string.format(", max health now %.0f", Health) or ""))
+    else
+        Out(Ar, Label .. ": scaling failed: " .. tostring(Err))
+    end
+end
+
+-- "x2", "x1.5": a multiplier, or nil.
+local function Multiplier(Word)
+    local N = tonumber(tostring(Word):lower():match("^x(%d+%.?%d*)$"))
+    return N
+end
+
+-- The actors of a class there are now, by address.
+local function Present(ClassName)
+    local Set = {}
+    pcall(function()
+        for _, A in ipairs(FindAllOf(ClassName) or {}) do
+            if Valid(A) then Set[A:GetAddress()] = A end
+        end
+    end)
+    return Set
+end
+
 local function Describe(E)
     return string.format("%s: %s (%s)%s", E.kind, E.name, E.class,
         E.refuse and (" - never spawned: " .. E.refuse) or (E.profile and (" - writes your profile: " .. E.profile) or ""))
@@ -479,11 +530,13 @@ end
 local function Spawn(Ar, Rest)
     local Words = {}
     for W in tostring(Rest or ""):gmatch("%S+") do Words[#Words + 1] = W end
-    local Count, Anyway = 1, false
+    local Count, Anyway, Mult = 1, false, nil
     while #Words > 1 do
         local Last = Words[#Words]
         if Last:lower() == "anyway" then
             Anyway = true
+        elseif Multiplier(Last) then
+            Mult = Multiplier(Last)
         elseif tonumber(Last) and math.floor(tonumber(Last)) == tonumber(Last) then
             Count = math.floor(tonumber(Last))
         else
@@ -520,10 +573,20 @@ local function Spawn(Ar, Rest)
         Out(Ar, E.name .. " writes to your profile when you collect it (" .. E.profile .. "); add \"anyway\" to spawn it")
         return
     end
+    if Mult and (E.kind ~= "enemy" or Mult < 0.1 or Mult > 10) then
+        Out(Ar, E.kind ~= "enemy" and "xN is for enemies only" or "xN takes 0.1 to 10")
+        return
+    end
+    local Before = Mult and Present(E.class .. "_C") or nil
     for i = 1, Count do
         if not Cheat(Ar, "SpawnActor " .. E.blueprint) then return end
     end
     Out(Ar, string.format("spawned %d %s (%s) in front of you", Count, E.name, E.class))
+    if Mult then
+        for Address, Enemy in pairs(Present(E.class .. "_C")) do
+            if not Before[Address] then Scale(Ar, Enemy, Mult, E.name) end
+        end
+    end
 end
 
 local function ShowList(Ar, Rest)
@@ -543,12 +606,151 @@ local function ShowList(Ar, Rest)
     Out(Ar, string.format("%d of %d entries", Shown, #List()))
 end
 
+-- Relays ------------------------------------------------------------------------------------
+-- md_relay places the game's own enemy materializer, the red portal (or the purple one for a Malformed
+-- enemy) that counts down with a growing glow and sound and then brings its enemy (RE-P001). It is placed
+-- the game's own way, a deferred spawn with the enemy and the countdown set before it begins (RE-P002).
+-- Its timer starts at once (bOnlySpawnIfPlayerIsInRoom off), so a spot outside the room's volume works
+-- too. Like the game's, it locks the room once it sees you, except in Derelict Citadel and Abyssal Scar
+-- and for a few classes, and the enemy holds the lock until it dies (RE-P003).
+local RELAY_BASE = "/Game/Gameplay/GameplayModifiers/EnemyMaterializer/BP_EnemyMaterializerBase"
+local RELAY_ELITE = "/Game/Gameplay/GameplayModifiers/EnemyMaterializer/Elite/BP_EliteMaterializer"
+local RELAY_EVENT = RELAY_BASE .. ".BP_EnemyMaterializerBase_C:OnActorMaterialized"
+local Pending = {} -- [materializer address] = { mult, name }, until its enemy appears
+local RelayHookDone = false
+
+-- A Blueprint class by its package path, loaded when it isn't in memory yet.
+local function ClassOf(Package)
+    local Name = Package:match("([^/]+)$")
+    local Path = Package .. "." .. Name .. "_C"
+    local Class = Find(Path)
+    if Class then return Class end
+    pcall(function() LoadAsset(Package) end)
+    return Find(Path)
+end
+
+-- The moment a relay's enemy appears (RE-P002): the multiplier asked for, if any.
+local function RegisterRelayHook(Ar)
+    if RelayHookDone then return end
+    local Ok, Err = pcall(RegisterHook, RELAY_EVENT, function(Context, Materialized)
+        local Okay, Problem = pcall(function()
+            local Placed = Context:get()
+            local Want = Pending[Placed:GetAddress()]
+            if not Want then return end
+            Pending[Placed:GetAddress()] = nil
+            local Enemy = Materialized:get()
+            Out(nil, Want.name .. " materialized")
+            if Want.mult then Scale(nil, Enemy, Want.mult, Want.name) end
+        end)
+        if not Okay then Out(nil, "after a relay: " .. tostring(Problem)) end
+    end)
+    RelayHookDone = Ok
+    if not Ok then Out(Ar, "hook " .. RELAY_EVENT .. " failed: " .. tostring(Err) .. " (the multiplier won't apply to relays)") end
+end
+
+local function Relay(Ar, Rest)
+    if Refused(Ar) then return end
+    local Words = {}
+    for W in tostring(Rest or ""):gmatch("%S+") do Words[#Words + 1] = W end
+    local Seconds, Mult = nil, nil
+    while #Words > 1 do
+        local Last = Words[#Words]
+        if Multiplier(Last) then
+            Mult = Multiplier(Last)
+        elseif tonumber(Last) then
+            Seconds = tonumber(Last)
+        else
+            break
+        end
+        table.remove(Words)
+    end
+    local Name = table.concat(Words, " ")
+    if Name == "" then
+        Out(Ar, "md_relay NAME [SECONDS] [xN]; md_spawnlist enemies shows the names")
+        return
+    end
+    if Seconds and (Seconds < 1 or Seconds > 120) then
+        Out(Ar, "md_relay counts down 1 to 120 seconds")
+        return
+    end
+    if Mult and (Mult < 0.1 or Mult > 10) then
+        Out(Ar, "xN takes 0.1 to 10")
+        return
+    end
+    local Found = {}
+    for _, E in ipairs(Matches(Name)) do
+        if E.kind == "enemy" then Found[#Found + 1] = E end
+    end
+    if #Found ~= 1 then
+        Out(Ar, #Found == 0 and ("no enemy called \"" .. Name .. "\"; md_spawnlist enemies shows the names")
+            or string.format("\"%s\" means %d enemies; give one's name or class", Name, #Found))
+        for i = 1, math.min(#Found, 12) do Out(Ar, "  " .. Describe(Found[i])) end
+        return
+    end
+    local E = Found[1]
+    if E.refuse then
+        Out(Ar, E.name .. " is never spawned: " .. E.refuse)
+        return
+    end
+    local Player = Controller()
+    local Pawn = nil
+    pcall(function() Pawn = Player.Pawn end)
+    local Statics = Find(GAMEPLAY_STATICS)
+    if not (Valid(Pawn) and Statics) then
+        Out(Ar, "no player in a cycle yet: start a cycle first")
+        return
+    end
+    local Elite = E.class:find("_Elite", 1, true) ~= nil
+    local Package = E.relay or (Elite and RELAY_ELITE or RELAY_BASE)
+    local Shell, Enemy = ClassOf(Package), ClassOf(E.blueprint:match("^Blueprint'([^%.']+)%."))
+    if not (Shell and Enemy) then
+        Out(Ar, "cannot place the relay: " .. (Shell and "the enemy's class" or "the materializer's class") .. " did not load")
+        return
+    end
+    RegisterRelayHook(Ar)
+    local Spot = nil
+    pcall(function()
+        local Here, Ahead = Pawn:K2_GetActorLocation(), Pawn:GetActorForwardVector()
+        Spot = { X = Here.X + Ahead.X * 600, Y = Here.Y + Ahead.Y * 600, Z = Here.Z }
+    end)
+    if not Spot then
+        Out(Ar, "cannot place the relay: your position could not be read")
+        return
+    end
+    local Transform = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = Spot, Scale3D = { X = 1, Y = 1, Z = 1 } }
+    local Ok, Actor = pcall(function() return Statics:BeginDeferredActorSpawnFromClass(Player, Shell, Transform, 1, nil) end)
+    if not Ok or not Valid(Actor) then
+        Out(Ar, "placing the relay failed: " .. tostring(Actor))
+        return
+    end
+    pcall(function() Actor.SpawnActorClass = Enemy end)
+    if Seconds then pcall(function() Actor.MaterializeMinTime = Seconds; Actor.MaterializeMaxTime = Seconds end) end
+    if Elite then pcall(function() Actor.bIsEliteEnemy = true end) end
+    pcall(function() Actor.bForceAggroOnEnemyWhenSpawned = true end)
+    pcall(function() Actor.bOnlySpawnIfPlayerIsInRoom = false end)
+    local Finished, Err = pcall(function() Statics:FinishSpawningActor(Actor, Transform) end)
+    if not Finished then
+        Out(Ar, "finishing the relay failed: " .. tostring(Err))
+        return
+    end
+    pcall(function() Pending[Actor:GetAddress()] = { mult = Mult, name = E.name } end)
+    Out(Ar, string.format("%s relay placed 6 m ahead (%s): %s comes in %s s%s; the room may lock, as with the game's own",
+        Elite and "purple" or "red", Package:match("([^/]+)$"), E.name,
+        Seconds and tostring(Seconds) or (E.relaytime or (Elite and "3" or "15 to 30")) .. " (the game's own)",
+        Mult and string.format(", with health and damage x%s", tostring(Mult)) or ""))
+end
+
 local function RestOf(FullCommand)
     return type(FullCommand) == "string" and (FullCommand:match("^%S+%s+(.-)%s*$") or "") or ""
 end
 
 RegisterConsoleCommandHandler("md_spawn", function(FullCommand, Parameters, Ar)
     Spawn(Ar, RestOf(FullCommand))
+    return true
+end)
+
+RegisterConsoleCommandHandler("md_relay", function(FullCommand, Parameters, Ar)
+    Relay(Ar, RestOf(FullCommand))
     return true
 end)
 
@@ -590,4 +792,4 @@ RegisterKeyBind(Key.F2, function()
     end)
 end)
 
-print(TAG .. " 0.3.0 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_spawnlist, md_unstuck\n")
+print(TAG .. " 0.4.0 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")

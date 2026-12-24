@@ -37,6 +37,18 @@ They are refused in the daily challenge and in the Tower, which both submit scor
 
 The list is `Scripts/megadebug_spawnlist.lua`, derived from the returnal-save-editor research (RE-169).
 
+## Relays and stronger enemies (0.4.0)
+
+`md_relay NAME [SECONDS]` places the game's own relay for that enemy 6 m in front of you: the red portal, or the purple one for a Malformed enemy. It counts down with a growing glow and sound, and then the enemy comes, as in the game, so you can get ready instead of being ambushed: `md_relay titanops`, `md_relay malformed kerberonyx 10`. **Not run yet.**
+
+- **The countdown** is the game's own for that relay unless you give one (1 to 120 s): Titanops 15 to 20 s, the red base relay 15 to 30 s, the purple ones 3 s. 24 enemies have a relay of their own; the others use the base red or purple one.
+- **The room locks** as with the game's relays, once the portal has a clear line to you, and the enemy holds the lock until it dies. Not in Derelict Citadel or Abyssal Scar, and not for a few relays (the Crimson Wastes ones and four others). With SpeedrunKit's forced lockdowns on, a relay in a random room doesn't lock it either.
+- Refused in the daily challenge and the Tower, like `md_spawn`.
+
+**Stronger enemies:** the main game has no enemy level; an enemy's health and damage are the same everywhere, except for the Malformed versions, co-op and the Tower (RE-P004). So `xN` after `md_spawn` or `md_relay` multiplies the enemy's health and the damage it deals by N, from 0.1 to 10, through the call the game uses for co-op (RE-P008): `md_spawn titanops x3`, `md_relay malformed typhonops 15 x2`. The console says the new max health. **Not run yet.**
+
+Read in the game's code by the Priority reversing session (RE-P001 to RE-P008); the relay classes and their countdowns come from its `materializers.md`.
+
 ## What you need
 
 - Returnal on PC (written for the Steam version).
