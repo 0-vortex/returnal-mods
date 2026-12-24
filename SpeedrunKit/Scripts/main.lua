@@ -451,7 +451,13 @@ local State = {
 local ChallengeStarted = false
 
 -- What every roll counted since start-up.
-local Rolls = { applied = 0, off = 0, challenge = 0, tower = 0, unchecked = 0, unknown = 0, failed = 0, kept = 0, last = "none yet" }
+local Rolls = { applied = 0, off = 0, challenge = 0, tower = 0, unchecked = 0, unknown = 0, failed = 0, kept = 0, last = "none yet",
+    noAltFire = 0, noAltFireLast = nil } -- weapons that rolled with the rules and came with no alt-fire
+-- The alt-fire unlock SpeedrunKit runs again after each respawn (RunAltFireUnlock, near the end).
+local AltFix = { runs = 0, problems = 0, last = "not run yet" }
+local function AltFixLine()
+    return string.format("%d times, %d problems; last: %s", AltFix.runs, AltFix.problems, AltFix.last)
+end
 
 -- The row edited for the roll under way, with what to put back: { table, row, saved }.
 local Pending = nil
@@ -1235,6 +1241,17 @@ local function AfterRoll(Weapon)
     if Applied then
         Out(nil, "rolled with set \"" .. tostring(SetName) .. "\""
             .. ": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
+        -- A weapon with traits and no alt-fire: the game draws an alt-fire only from those the profile has
+        -- unlocked (RE-077), so none of those the set allows for it was unlocked yet. A rules question for
+        -- the set, said here, not changed.
+        local Count = nil
+        pcall(function() Count = Weapon.TraitsRuntime:GetArrayNum() end)
+        if Ok and type(Count) == "number" and Count > 0 and not Line:find("alt-fire ", 1, true) then
+            Rolls.noAltFire = Rolls.noAltFire + 1
+            Rolls.noAltFireLast = (Line:gsub(", owned by [^:]+:", ":"))
+            Out(nil, "no alt-fire: " .. Rolls.noAltFireLast .. ": none of the alt-fires the set allows for it is unlocked"
+                .. " on this profile yet (an alt-fire joins when its biome is first entered)")
+        end
     elseif Rolls.reason == "kept" then
         -- Not a roll, so the overlay's last roll stays as it was.
         Out(nil, "set up with the traits it already had (no roll): " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
@@ -1816,6 +1833,11 @@ local function Status(Ar)
     LockdownLines(Ar)
     Out(Ar, string.format("rolls since start-up: %d with the rules, %d with rules off, %d in the daily challenge, %d in the Tower, %d unchecked, %d weapons not in the table, %d problems; %d weapons set up with the traits they already had (no roll); last: %s",
         Rolls.applied, Rolls.off, Rolls.challenge, Rolls.tower, Rolls.unchecked, Rolls.unknown, Rolls.failed, Rolls.kept, Rolls.last))
+    if Rolls.noAltFire > 0 then
+        Out(Ar, string.format("weapons that came with no alt-fire: %d; last: %s. None of the alt-fires the set allows for them"
+            .. " was unlocked on this profile yet.", Rolls.noAltFire, tostring(Rolls.noAltFireLast)))
+    end
+    Out(Ar, "alt-fire unlocks run again after a respawn: " .. AltFixLine())
     local Table = FindTable(false)
     if not Table then
         Out(Ar, "trait table: not loaded")
@@ -2014,10 +2036,46 @@ end)
 -- The game's classes may not exist yet when UE4SS starts mods, and a failed RegisterHook stops the
 -- script, so the roll hook is tried now and again on every pawn restart until it is in, in pcall
 -- (as TheiaFight and CutRooms do).
+-- The alt-fire unlock the game skips (RE-P025). Entering a biome unlocks its alt-fires for good: the game
+-- state's BPC_PlayerWeaponProgressManager hears the biome change and has each one written into the profile
+-- (RE-077). The write needs the player's character, and an in-session restart (the Act 1 ending's way into
+-- Echoing Ruins, and every death's) destroys the character first and enters the biome after, so the write
+-- is skipped without a word. Tendrilpod, the one alt-fire locked until Echoing Ruins, then never rolls
+-- until a resume, a relaunch or a door. So after each respawn, with the character there, SpeedrunKit runs
+-- the game's own handler again for the current biome: it writes what entering the biome writes, and
+-- nothing when that is there already, before any room or pickup of the biome exists. Not with the rules
+-- off, in a daily challenge or in the Tower.
+local function RunAltFireUnlock(PC)
+    if State.off or not State.rules or ChallengeStarted then return end
+    local Pawn = nil
+    pcall(function() Pawn = PC.Pawn end)
+    if not Valid(Pawn) then return end
+    local Biome = CurrentBiome()
+    if not Biome or Biome == 0 or TOWER_BIOMES[Biome] then return end
+    if InChallenge(PC) ~= false or ChallengeActive() ~= false then return end
+    local Component = nil
+    pcall(function() Component = UEHelpers.GetGameStateBase().BPC_PlayerWeaponProgressManager end)
+    if not Valid(Component) then
+        AltFix.problems, AltFix.last = AltFix.problems + 1, "the game state's alt-fire component was not found"
+        return
+    end
+    local B = Seeds.BiomeOfId(Biome)
+    local Ok, Err = pcall(function() Component:OnBiomeChanged(Biome) end)
+    if Ok then
+        AltFix.runs = AltFix.runs + 1
+        AltFix.last = "the game's own unlock run again for " .. (B and B.name or ("biome " .. Biome))
+    else
+        AltFix.problems = AltFix.problems + 1
+        AltFix.last = "the game's own unlock could not be run: " .. tostring(Err)
+        Out(nil, "alt-fire unlocks: " .. AltFix.last)
+    end
+end
+
 local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerController:ClientRestart", function(Context, NewPawn)
     -- The enabler makes its cheat manager in a ClientRestart hook of its own, which may run after this one.
     local PC = nil
     pcall(function() PC = Context:get() end)
+    pcall(RunAltFireUnlock, PC)
     if not DebugKeysOff(PC) then
         local function Retry() DebugKeysOff(PC) end
         if type(ExecuteInGameThreadWithDelay) == "function" then

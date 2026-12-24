@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.5.0 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.5.1 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.5.1, 24 Dec 2026:** 0.5.0, plus a fix for a game bug that left the Electropylon Driver with no alt-fire in `glitchless`: after the Act 1 ending, Echoing Ruins' Tendrilpod stayed locked, and SpeedrunKit now runs the game's own unlock again (below, [The alt-fire unlock after a restart](#the-alt-fire-unlock-after-a-restart)). Not run in game yet.
 
 **Status of 0.5.0, 24 Dec 2026:** only what a speedrun needs. The testing and travel commands went to MegaDebug, a separate mod: `srk_spawn` is MegaDebug's `md_spawn`, `srk_biome` its `md_biome`, and `srk_level` is gone. SpeedrunKit doesn't need UE4SS's CheatManagerEnablerMod. Not run in game yet.
 
@@ -108,6 +110,13 @@ With `random_lockdowns = false` in a set, as in `glitched` and `glitchless`, onl
 - **What else changes in such a room,** as read in the game's code: no lockdown notice or sound; the music follows the enemies alone; a turret needs range and sight to come up, and can go back down; the rabbit hole works during the fight; and the lockdown no longer holds back a Suspend Cycle resume point.
 - **Left to the game:** with the rules off, in a daily challenge and in the Tower, as for rolls.
 - `srk_lockdowns forced|all|off` switches it in game, until `srk_lockdowns off` (the set's own) or a restart. `srk_status` shows the switch, your room and its class, and the locks it sees. The overlay's line 2 says "forced lockdowns" while it is on, and the extended room line gives the room's class.
+
+## The alt-fire unlock after a restart
+
+Entering a biome unlocks its alt-fires for good: the first time you enter Echoing Ruins, Tendrilpod joins the pool on your profile (RE-077). The game writes that unlock only while your character exists. The Act 1 ending takes you into Echoing Ruins through an in-session restart, as a death does, and that restart removes your character before it enters the biome. So the unlock is skipped, and Tendrilpod stays locked until a resume, a relaunch or a door into the biome (RE-P025, read in the game's code). The unmodded game then never rolls Tendrilpod on those cycles. `glitchless` and `glitched`, which give the Electropylon Driver Tendrilpod only, left it with no alt-fire at all (seen in the runners' save, 24 Dec).
+
+- **The fix (0.5.1):** after each respawn, once your character exists, SpeedrunKit runs the game's own unlock again for the biome you are in. It writes what entering the biome writes, and nothing when that is there already, before any room or pickup of the biome exists. Tendrilpod is the only alt-fire it can change: it is the only one locked until Echoing Ruins, the only biome a restart enters first. Not with the rules off, in a daily challenge or in the Tower. `srk_status` says how often it ran. **Not run in game yet.**
+- **A weapon with no alt-fire** is still possible with a rules set of your own that allows only alt-fires your profile hasn't unlocked yet. The game draws only from unlocked ones, so it then has none to give. SpeedrunKit doesn't change that roll: `UE4SS.log` says `no alt-fire:` with the weapon, and `srk_status` counts them.
 
 ## Practice starts
 
