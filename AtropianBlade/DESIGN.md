@@ -22,6 +22,7 @@ It is a mod of its own, for the user's exploration now. A melee-only category fo
 - RE-158: the enemies near the player, and the live ability object.
 - RE-159: when an item's numbers count.
 - RE-160: hit-stop, shields and barriers.
+- RE-161 and RE-162: what a community no-cooldown pak changes, and what the melee ability's level does.
 - RE-121 to RE-125, RE-061, RE-076 and RE-106: damage, stagger, tweakables, the Tower and the daily challenge, the cheat commands.
 
 All of them are `read in code`: nothing about melee is tested in game yet. Anything here that goes beyond them is marked `hypothesis`.
@@ -182,6 +183,7 @@ The swing's animation plays faster, so the hit window closes sooner and you can 
 - **The mod cuts the running swing only when the next one may start:** the cooldown is over and the hit window has closed. So every swing in a hold lands its whole sweep, and a slow rate lets each swing play out.
 - **The top rate** is set by the hit window, whatever the cooldown: about 3.8 swings a second at speed 0, 7 at speed 2 and 11 at speed 4. Each lunge takes time off that, and so does each hit's freeze while hit-stop is on.
 - **There is no gap for a shot** while a hold or a pattern runs. Release the key to shoot.
+- **The fallback, if cutting and restarting a swing can't be made to work,** is a switch the blade already has (`bInterruptByComboButton`, RE-161). With it on, a second press after the point where you can act ends the swing, and the game's own 0.18 s queue starts the next one. A community pak gets its speed this way. It needs presses, not a hold, and it tops out at that point: about 3 swings a second at speed 0.
 - **`hold = false`** in the settings leaves presses only.
 
 ### 3. Cleave
@@ -465,16 +467,18 @@ The reverse-engineering session has answered most of it. The ids are those of `a
 | B6 | The living enemies near the player, and which ones a swing refuses | the chain | **answered:** RE-158 |
 | B5, B4 | What the hit-stop slows; what a hit does to shields and barriers | the top rate; fast hits on things that aren't enemies | **answered:** RE-160 |
 | Round 5 | The live ability object; the height limits; Adrenaline Fury's numbers; the low band's time limit; a fall out of the world | the cut; the chain; scaled items; the auto-repair | **answered:** RE-158, RE-159, RE-154 |
-| Round 6 | What the melee ability's level 2 changes (a lead, below) | whether the game has an upgraded blade of its own | asked, not read |
+| Round 6 | What the melee ability's level 2 changes (a lead, below) | whether the game has an upgraded blade of its own | **answered:** RE-162. Nothing on this blade |
 | — | Whether the enemy list still holds enemies that are dying | a chain swing wasted on a dying enemy | not read; check 2 shows it |
 
 All of the answers are `read in code`, untested. Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
 
-**Leads from community mods** (passed on by the main session on 24 Dec; tried in game by their authors on UE4SS 2.5.2, not checked by us):
-- **A pak that removes the sword's cooldown** (Nexus mod 98) replaces the melee ability, the blade's six attacks and the blade's Blueprint. The reverse-engineering session is comparing them with the originals. The fields it finds changed are the levers others used for upgrades 1 and 2.
-  - A lever on the blade or the ability can be written as this design writes the cooldown.
-  - A lever on an attack asset is shared (RE-153). This design doesn't write those; if one turns out to matter, it is the user's call.
-- **An "improved sword"**: another mod sets the melee ability's level to 2 (`SetAbilityLevel`). What level 2 changes in the game is asked.
+**Leads from community mods** (passed on by the main session on 24 Dec; tried in game by their authors on UE4SS 2.5.2, not checked by us). The reverse-engineering session compared them with the game's files (RE-161, RE-162):
+- **A pak that removes the sword's cooldown** (Nexus mod 98) changes 17 values and no animation.
+  - **On the blade:** the cooldown to 0, and `bInterruptByComboButton` on. Both are the blade's own, so a mod can write them. The first is this design's rate. The second is now the fallback for the hold ("Rate and hold").
+  - **On the six attacks:** the hit-stop's hold times to 0. Those are shared assets. This design switches hit-stop off on the blade instead.
+  - **On the melee ability:** it may start while an enemy holds you still. Not used here.
+  - **Its rate** is two to three swings a second, set by the point where you can act. It has no cut and no faster animation, which is what this design adds.
+- **An "improved sword"** by melee ability level 2: on the player's blade the level changes nothing (RE-162). It was written for a cut katana with a three-hit combo and a charged attack, which the shipped game never hands out. Not used.
 - **Giving items** through the pickup's collect calls, in the same mod. RE-157 says that route writes `Stats`, so the direct give stays.
 
 ## In-game checks

@@ -35,7 +35,7 @@
 - **Nothing goes into the game or save folders** in this plan. The install for check 1 needs the user's go-ahead, with the game closed, after a backup, and agreed with the SpeedrunKit session (`local_fcfeffc4-ad40-4e6d-9886-00062c158cff`), since only one session changes game files at a time.
 - **The game's names** (the finding that gives each):
   - the player's blade: `PlayerCharacter.CurrentMeleeWeapon`, class `BP_SubWeapon_PlasmaBlade_Simple_C`, native `/Script/Returnal.MeleeWeaponBase` (RE-149);
-  - on the blade: `CoolDown`, `CoolDownRemaining`, `MaxAirAttacksPerFlight`, `bUseTimeDilations`, `MaxElevationForGroundTargets`, `MaxHeightDifferenceForAirTargets`, and the attack sets `AttackSetIdle`, `AttackSetMoving`, `AttackSetAir` plus the adrenaline ones, each with `TargetingMaxAngleHorizontal` (RE-152, RE-153, RE-158, RE-160);
+  - on the blade: `CoolDown`, `CoolDownRemaining`, `MaxAirAttacksPerFlight`, `bUseTimeDilations`, `bInterruptByComboButton`, `MaxElevationForGroundTargets`, `MaxHeightDifferenceForAirTargets`, and the attack sets `AttackSetIdle`, `AttackSetMoving`, `AttackSetAir` plus the adrenaline ones, each with `TargetingMaxAngleHorizontal` (RE-152, RE-153, RE-158, RE-160, RE-161);
   - the blade's functions: `MulticastStartMelee`, `MulticastDoMeleeAttack`, `MulticastEndMelee`, `OnNotifyBeginReceived`, `OnNotifyEndReceived`, `OnMontageBlendingOut`; the notify names `MeleeDamageWindow` and `MeleeAllowExit` (RE-149 and the answers note's A1 and A7);
   - the ability: class `/Game/Gameplay/Abilities/GA_Melee.GA_Melee_C`, native `/Script/Returnal.GameplayAbility_Melee` with `MeleeEnded` and `MeleeCooldownEnded` (RE-149);
   - the ability system: `PlayerCharacter.AbilitySystemComponent`, with `TryActivateAbilityByClass(Class, bAllowRemoteActivation)`, `GetAbilityByClass(Class, bUseInstance)`, `IsAbilityActive(Class)`; on the ability object `K2_CancelAbility()` (RE-153, RE-158);
@@ -456,7 +456,7 @@
 - **`blade probe`** (the status) prints:
   - `Game.Allowed()`'s answer;
   - one line per hook: `<key>: in, fired <n>` or `<key>: not in (<error>)`;
-  - the blade's `CoolDown`, `CoolDownRemaining`, `MaxAirAttacksPerFlight`, `bUseTimeDilations` and `MaxElevationForGroundTargets`;
+  - the blade's `CoolDown`, `CoolDownRemaining`, `MaxAirAttacksPerFlight`, `bUseTimeDilations`, `bInterruptByComboButton` and `MaxElevationForGroundTargets`;
   - `GetHealth()` and `GetMaxHealth()`;
   - `IsAbilityActive` for the melee class;
   - each state in `Probe.state` that is on.
@@ -489,6 +489,7 @@
   | `cooldown <seconds>` | keeps the blade's `CoolDown` the first time, then writes the number | does the base cooldown set the rate? |
   | `air <n>` | keeps and writes `MaxAirAttacksPerFlight` | is it the only air limit? |
   | `hitstop on\|off` | keeps and writes `bUseTimeDilations` | does the blade's switch remove the freeze? |
+  | `interrupt on\|off` | keeps and writes `bInterruptByComboButton` | the fallback for the hold: with the cooldown at 0, does a second press after the exit point start the next swing (RE-161)? |
   | `speed <factor>` | sets `state.speed`. While it isn't 1: at each `notify_begin` named `MeleeDamageWindow`, `Montage_SetPlayRate(the current montage, factor)` on the character's animation instance | do the notify times shrink? |
   | `swing` | `TryActivateAbilityByClass(MeleeClass, true)` on the ability system, and prints what it returned | is a swing started this way complete? |
   | `chain <n> [now]` | sets `state.chain = { left = n, now = <true with the word now> }`. While `left` is above 0: at each `notify_end` named `MeleeDamageWindow`, it cuts and restarts (below) and takes 1 off `left` | does cancel-then-start work, and how many swings a second does it give? |
@@ -504,7 +505,7 @@
 - **Kept values** are stored per blade (by `GetAddress()`), so a new blade is never given another blade's numbers.
 - `state.speed` goes back to 1 and `state.chain` is cleared when `Game.Allowed()` turns false, and at each `ClientRestart`.
 
-- [ ] **Step 1: Implement** the seven sub-commands and the two `Probe.On` handlers.
+- [ ] **Step 1: Implement** the eight sub-commands and the two `Probe.On` handlers.
 - [ ] **Step 2: Review Focus 1, 3 and 4, by reading.**
   - Each sub-command's first two lines are the allowed test and the blade test.
   - The two handlers test `Game.Allowed()` on every call and switch their state off when it is false.
@@ -572,7 +573,7 @@
     3. Swing three times at an enemy and three times at nothing. Hold melee for two seconds.
     4. `blade probe repair on`, then let an enemy hit you until a hit would have killed. Then `blade probe repair off`.
     5. `blade probe chain 6`, then one melee press at an enemy. Then `blade probe chain 6 now` and one press.
-    6. `blade probe speed 2`, two swings; `blade probe hitstop off`, two swings at an enemy; `blade probe cooldown 0.25`, four swings.
+    6. `blade probe speed 2`, two swings; `blade probe hitstop off`, two swings at an enemy; `blade probe cooldown 0.25`, four swings. Then `blade probe cooldown 0` and `blade probe interrupt on`, and press melee as fast as you can for three seconds; then `blade probe interrupt off`.
     7. `blade probe turn 90` with an enemy ahead; `blade probe view 90`.
     8. `blade probe give emergency melee`; `blade probe enemies`; `blade probe key` while pressing melee (set `melee_key` first).
     9. Last, because it is the likeliest to crash: `blade probe notice`.
@@ -602,7 +603,7 @@ The log and the user's five answers decide how each of these is built. Each gets
 
 | Plan | Builds | What check 1 decides for it |
 |---|---|---|
-| 2 | Swing speed, rate, hold, the hit-stop switch, F4 and the levels' commands | hooks or the timer; whether cancel-then-start works in one step; the real times of the hit window; the key read |
+| 2 | Swing speed, rate, hold, the hit-stop switch, F4 and the levels' commands | hooks or the timer; whether cancel-then-start works, or the blade's own interrupt switch has to stand in for it; the real times of the hit window; the key read |
 | 3 | The kit, the scaled items and the auto-repair | whether the repair inside the damage event stops a killing hit; whether the direct give works; whether a notice can be shown |
 | 4 | The fans and the whirl, with both camera modes | whether a swing follows the character's turn and the narrowed angle; whether the camera follows the view |
 | 5 | The chain | whether the enemy query works from Lua |
