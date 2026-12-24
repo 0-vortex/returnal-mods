@@ -237,7 +237,7 @@ end
 
 -- One row of the page: the game's setting row with its spinner, laid out like the tab's own (a spinner
 -- that takes no focus, the row moved through by index), and given no game setting.
-local function MakeRow(Spec, Parts, Tab, Owner)
+local function MakeRow(Spec, Parts, Tab)
     local Row, Why = Create(Parts.row)
     if not Row then return nil, "row " .. tostring(Why) end
     local Spinner, Why2 = Create(Parts.spinner)
@@ -246,7 +246,6 @@ local function MakeRow(Spec, Parts, Tab, Owner)
     pcall(function() Row.BodyTitle = FText("") end)
     pcall(function() Row.BodyDescription = FText(((Spec.help or ""):gsub("[<>]", ""))) end)
     pcall(function() Row.OwningSysSettingsTab = Tab end)
-    if Owner then pcall(function() Row.OwningSysSettingsMenu = Owner end) end
     pcall(function() Spinner.bIsFocusable = false end)
     if Parts.cursorFrom then
         pcall(function() Spinner.bOverride_Cursor = Parts.cursorFrom.bOverride_Cursor end)
@@ -278,8 +277,6 @@ local function Build(Tab)
     if not Valid(Model) then Model = Pages[1] end
     local ModelButton = Try(function() return Tab.MainButton end)
     if not Valid(ModelButton) then ModelButton = Buttons[1] end
-    local Owner = Try(function() return Tab.OwningSysSettingsMenu end)
-    Step("the tab's menu " .. (Valid(Owner) and "found" or "not set yet"), true)
     local Parts = {
         row = ClassOf(Tab, "SettingAimAssist", PATHS.row),
         spinner = ClassOf(Tab, "ValueAimAssist", PATHS.spinner),
@@ -311,7 +308,7 @@ local function Build(Tab)
             end
         end
         Section = Spec.section
-        local R, Err = MakeRow(Spec, Parts, Tab, Valid(Owner) and Owner or nil)
+        local R, Err = MakeRow(Spec, Parts, Tab)
         if not R then
             Step("row " .. Spec.id, false, Err)
             return false
@@ -335,10 +332,13 @@ local function Build(Tab)
     if not Step("the category button", Button ~= nil, Why3) then return false end
     Step("its look copied from " .. ClassName(ModelButton), Copy(Button, ModelButton, BUTTON_STYLE) > 0)
     pcall(function() Button.ToggleBottomLine = true end) -- the last category closes the list, as Controls' does on PC
+    -- A category button, like the tab's own: not one of the menu's top tabs, and with an owning tab but no
+    -- owning menu. A click then focuses its category (SetFocusToTab); with bIsTabButton and a menu it would
+    -- switch the menu's top tabs to one that isn't there (RE-P038). The menu sets the owning tab only on the
+    -- widgets it finds when it is entered, so it is set here.
     pcall(function() Button.bIsTabButton = false end)
     pcall(function() Button.bIsSetting = false end)
     pcall(function() Button.OwningSysSettingsTab = Tab end)
-    if Valid(Owner) then pcall(function() Button.OwningSysSettingsMenu = Owner end) end
     Step("its text", pcall(function() Button.Text = FText(CATEGORY) end))
     StopNavigation(Button)
     -- the page and its button at the same index, which is how the menu ties them
