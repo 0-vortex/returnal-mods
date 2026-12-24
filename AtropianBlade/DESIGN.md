@@ -28,6 +28,8 @@ It is a mod of its own, for the user's exploration now. A melee-only category fo
 
 All of them are `read in code`: nothing about melee is tested in game yet. Anything here that goes beyond them is marked `hypothesis`.
 
+From 24 Dec 2026 the mod's questions go to the "Priority reversing" session instead. Its findings are in `research/reverse-engineering/priority/` of the same repo, numbered RE-P###.
+
 **Words used here.**
 - A **swing** is one attack of the blade.
 - A **pattern** is the set of swings one melee becomes when the cleave is on.
