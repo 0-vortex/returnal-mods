@@ -26,6 +26,10 @@ return {
     -- alt-fire your profile doesn't have yet comes with none.
     disabled_altfires = { "Shockstream", "Trackerswarm", "Horizontal Barrage", "Shieldbreaker", "Killsight" },
 
+    -- Consumables that never appear (0.6.1): each is replaced by an allowed one of its kind. So far only
+    -- the Disgorgers, which come only in the Tower: these two become Absolution and Dire-Beam.
+    disabled_consumables = { "Quad-Swarm Disgorger", "Blight-Wave Disgorger" },
+
     -- One trait per tier, by in-game name; a tier left out rolls as in the game. A trait your profile
     -- hasn't unlocked yet comes as the weapon's one locked trait. template.lua lists every option, and the
     -- switches for trait levels and locked traits.

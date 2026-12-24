@@ -2351,6 +2351,233 @@ local function PoolText(Row, Pool, Entries, Chances)
     return Core.Describe(Row, Pool, Entries, Chances)
 end
 
+-- Consumables (0.6.1) -----------------------------------------------------------------------------
+-- A set's disabled_consumables (Core.ConsumableRules). So far the Disgorgers, which appear only in the
+-- Tower (RE-P033), from three sources: an altar's own list of four, picked when the player first reaches
+-- it; key chests; and Tower elites. A left-out Disgorger is replaced by an allowed one. An altar's list is
+-- rewritten as its room is shown, before the player can reach it: the only lever before it picks, and its
+-- spawned item can't be swapped, since its lock holds it. Key chests and elites are only logged for now:
+-- what a chest drew, and each Disgorger pickup that appears. Wherever the set applies, as for rolls: in the
+-- Tower only with its Tower part on and the game offline. Only what the rest of the file calls is a local
+-- of the main chunk (Lua's limit is 200).
+local RegisterConsumableHooks, ConsumablesStatus
+do
+    local ALTAR_CLASS = "BP_SuperWeapon_Altar_C"
+    local ALTAR_ROOMS = { "TT_Thinkfast_00", "TT_Thinkfast_01", "TT_Thinkfast_03", "TT_Reward_10" } -- RE-P033
+    local LOOTBOX_SPAWN = "/Script/Returnal.LootBox:LootBoxSpawn"
+    local PICKUP_BEGIN = "/Game/Gameplay/Collectibles/Consumables/BP_ColCon_Base.BP_ColCon_Base_C:ReceiveBeginPlay"
+    local C = { partFor = nil, rules = nil, warnings = {}, hooks = {}, pickupHook = nil, pickupTried = nil,
+        altars = 0, slots = 0, chests = 0, seen = 0, problems = 0, last = "no altar seen yet" }
+
+    -- The set's consumable rules, read once for each rules table; their warnings go to the log once.
+    local function Rules()
+        if State.off or not State.rules then return nil end
+        if C.partFor ~= State.rules then
+            C.partFor = State.rules
+            C.rules, C.warnings = Core.ConsumableRules(Core.Normalize(State.rules).disabled_consumables)
+            for _, W in ipairs(C.warnings) do Out(nil, "rules, consumables: " .. W) end
+        end
+        return C.rules
+    end
+
+    -- Whether the set applies here, as for rolls (Core.TowerDecision).
+    local function Applies()
+        if State.off or not State.rules or ChallengeStarted then return false, "the rules are off, or a daily challenge" end
+        return TowerAllows(TOWER_BIOMES[CurrentBiome() or -1] == true)
+    end
+
+    -- A consumable's class, loaded when it isn't in memory yet.
+    local function ClassOf(Row)
+        local Path, Asset = Core.ConsumableClass(Row)
+        if not Path then return nil end
+        local Class = nil
+        pcall(function() Class = StaticFindObject(Path) end)
+        if Valid(Class) then return Class end
+        for _, Name in ipairs({ Asset, Path }) do
+            pcall(LoadAsset, Name)
+            pcall(function() Class = StaticFindObject(Path) end)
+            if Valid(Class) then return Class end
+        end
+        return nil
+    end
+
+    -- An altar's own list, its "Reward Item" array (RE-P033), and its length.
+    local function AltarArray(Altar)
+        for _, Name in ipairs({ "Reward Item", "RewardItem" }) do
+            local Arr = nil
+            pcall(function() Arr = Altar[Name] end)
+            local Ok, Count = pcall(function() return Arr:GetArrayNum() end)
+            if Ok and type(Count) == "number" then return Arr, Count end
+        end
+        return nil, nil
+    end
+
+    -- Rewrites one altar's list, element by element, and reads each back.
+    local function RewriteAltar(Altar, Swap)
+        local Arr, Count = AltarArray(Altar)
+        if not Arr then
+            C.problems = C.problems + 1
+            C.last = "an altar's Reward Item list was not found"
+            Out(nil, "Disgorgers: " .. C.last)
+            return
+        end
+        local Rows = {}
+        for i = 1, Count do Rows[i] = tostring(NameOf(Arr[i])) end
+        local New, Changed = Core.AltarList(Rows, Swap)
+        if Changed == 0 then return end
+        local Done, Failed = 0, {}
+        for i = 1, Count do
+            local Base = (Rows[i]:gsub("_C$", ""))
+            if New[i] ~= Base then
+                local Class = ClassOf(New[i])
+                local Ok, Problem = false, "its class was not found"
+                if Class then Ok, Problem = pcall(function() Arr[i] = Class end) end
+                if Ok and NameOf(Arr[i]) == New[i] .. "_C" then
+                    Done = Done + 1
+                else
+                    Failed[#Failed + 1] = Core.ConsumableName(Base) .. " ("
+                        .. (Ok and ("it reads back as " .. tostring(NameOf(Arr[i]))) or tostring(Problem)) .. ")"
+                end
+            end
+        end
+        C.altars, C.slots = C.altars + 1, C.slots + Done
+        if #Failed > 0 then C.problems = C.problems + 1 end
+        local Now = {}
+        for i = 1, Count do Now[i] = Core.ConsumableName(NameOf(Arr[i])) end
+        C.last = string.format("an altar's list is now %s (%d replaced%s)", table.concat(Now, ", "), Done,
+            #Failed > 0 and ("; could not replace " .. table.concat(Failed, ", ")) or "")
+        Out(nil, "Disgorgers: " .. C.last)
+    end
+
+    -- The pickups' begin play: a Blueprint event, hooked once its Blueprint is loaded, and again if it is
+    -- loaded anew. Its callback comes after the event.
+    local function AtPickup(Pickup)
+        local Name = NameOf(Pickup:GetClass())
+        if type(Name) ~= "string" or not Name:find("^BP_ColCon_SuperWeapon_") then return end
+        C.seen = C.seen + 1
+        local R = Rules()
+        local Base = (Name:gsub("_C$", ""))
+        local LeftOut = R ~= nil and R.swap[Base] ~= nil
+        Out(nil, "Disgorgers: a " .. Core.ConsumableName(Base) .. " pickup appeared"
+            .. (LeftOut and " (the set leaves it out; replacing it at chests and elites is not built yet)" or ""))
+    end
+    local function RegisterPickupHook()
+        local Fn = nil
+        pcall(function() Fn = StaticFindObject(PICKUP_BEGIN) end)
+        if not Valid(Fn) then return end
+        local Address = Fn:GetAddress()
+        if C.pickupHook == Address or C.pickupTried == Address then return end
+        C.pickupTried = Address
+        local Ok, Err = pcall(RegisterHook, PICKUP_BEGIN, function(Context)
+            local Okay, Problem = pcall(function() AtPickup(Context:get()) end)
+            if not Okay then
+                C.problems = C.problems + 1
+                Out(nil, "consumables, a pickup: " .. tostring(Problem))
+            end
+        end)
+        Out(nil, "hook " .. PICKUP_BEGIN .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+        if Ok then C.pickupHook = Address end
+    end
+
+    -- A room is shown: in an altar's room, every altar gets the set's list before the player can reach it.
+    local function OnRoomShown(Room)
+        RegisterPickupHook()
+        local R = Rules()
+        if not R or next(R.swap) == nil then return end
+        local Index = Attempt(function() return tonumber(Room.RoomIndex) end)
+        local Name = Attempt(function() return Room.InGameMap:GetRoomName(Index):ToString() end) or LockRoomName(Room, Index)
+        local AltarRoom = type(Name) ~= "string" -- unreadable: look anyway
+        for _, Prefix in ipairs(ALTAR_ROOMS) do
+            if type(Name) == "string" and Name:sub(1, #Prefix) == Prefix then AltarRoom = true end
+        end
+        if not AltarRoom then return end
+        local Ok, Why = Applies()
+        if not Ok then
+            C.last = "an altar's room, left to the game: " .. tostring(Why)
+            return
+        end
+        local Altars = nil
+        pcall(function() Altars = FindAllOf(ALTAR_CLASS) end)
+        for _, Altar in ipairs(Altars or {}) do
+            if Valid(Altar) then
+                local Okay, Problem = pcall(RewriteAltar, Altar, R.swap)
+                if not Okay then
+                    C.problems = C.problems + 1
+                    Out(nil, "Disgorgers, at an altar: " .. tostring(Problem))
+                end
+            end
+        end
+    end
+
+    -- After a chest's LootBoxSpawn (native: its hook's second callback comes after it): what it drew,
+    -- logged when that is a Disgorger, with the Disgorger pickups present at that moment (RE-P033's open
+    -- point: whether the chest's pickups exist yet).
+    local function AfterChest(Chest)
+        local Drawn = {}
+        pcall(function()
+            Chest.SpawnerComponent.SpawnClasses:ForEach(function(_, E) Drawn[#Drawn + 1] = tostring(NameOf(E:get())) end)
+        end)
+        local Has = false
+        for _, N in ipairs(Drawn) do
+            if N:find("^BP_ColCon_SuperWeapon_") then Has = true end
+        end
+        if not Has then return end
+        C.chests = C.chests + 1
+        local Group = Attempt(function() return Chest.LootGroup:ToString() end)
+            or Attempt(function() return Chest.LootGroup.RowName:ToString() end)
+        local Present = nil
+        pcall(function() Present = #(FindAllOf("BP_ColCon_SuperWeaponBase_C") or {}) end)
+        Out(nil, string.format("Disgorgers: a chest (%s) drew %s; Disgorger pickups present right after: %s",
+            tostring(Group), table.concat(Drawn, ", "), tostring(Present)))
+    end
+
+    function RegisterConsumableHooks()
+        if not C.hooks[LEVEL_SHOWN] then
+            local Ok, Err = pcall(RegisterHook, LEVEL_SHOWN, function(Context)
+                local Okay, Problem = pcall(function() OnRoomShown(Context:get()) end)
+                if not Okay then
+                    C.problems = C.problems + 1
+                    Out(nil, "consumables, a room shown: " .. tostring(Problem))
+                end
+            end)
+            Out(nil, "hook " .. LEVEL_SHOWN .. " (consumables): " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+            if Ok then C.hooks[LEVEL_SHOWN] = true end
+        end
+        if not C.hooks[LOOTBOX_SPAWN] then
+            local Ok, Err = pcall(RegisterHook, LOOTBOX_SPAWN, function() end, function(Context)
+                local Okay, Problem = pcall(function() AfterChest(Context:get()) end)
+                if not Okay then
+                    C.problems = C.problems + 1
+                    Out(nil, "consumables, after a chest: " .. tostring(Problem))
+                end
+            end)
+            Out(nil, "hook " .. LOOTBOX_SPAWN .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+            if Ok then C.hooks[LOOTBOX_SPAWN] = true end
+        end
+        RegisterPickupHook()
+    end
+
+    -- srk_status's consumables lines.
+    function ConsumablesStatus(Ar)
+        local R = Rules()
+        if not R then
+            Out(Ar, "consumables: the rules are off")
+            return
+        end
+        local Swaps = {}
+        for _, Row in ipairs(Core.DISGORGERS) do
+            if R.swap[Row] then Swaps[#Swaps + 1] = Core.ConsumableName(Row) .. " -> " .. Core.ConsumableName(R.swap[Row]) end
+        end
+        Out(Ar, "consumables: " .. (#Swaps > 0 and ("Disgorgers replaced: " .. table.concat(Swaps, ", ")) or "none left out"))
+        for _, W in ipairs(C.warnings or {}) do Out(Ar, "  consumables warning: " .. W) end
+        Out(Ar, string.format("consumables: altars rewritten %d (%d slots), chests that drew a Disgorger %d, Disgorger pickups seen %d, %d problems; last: %s",
+            C.altars, C.slots, C.chests, C.seen, C.problems, C.last))
+        Out(Ar, "consumables: hooks: rooms shown " .. (C.hooks[LEVEL_SHOWN] and "in" or "not in") .. ", chests "
+            .. (C.hooks[LOOTBOX_SPAWN] and "in" or "not in") .. ", pickups "
+            .. (C.pickupHook and "in" or "not yet (their Blueprint loads with the first consumable)"))
+    end
+end
+
 local function Status(Ar)
     Out(Ar, "SpeedrunKit " .. Core.VERSION .. ", rules: "
         .. (State.off and "off (srk_off: the game's own rolls; srk_apply or srk_use turns them back on)"
@@ -2388,6 +2615,7 @@ local function Status(Ar)
         Ov.kills, (KillMinutes and KillMinutes > 0.05) and string.format(", %.1f a minute over %.1f minutes", Ov.kills / KillMinutes, KillMinutes) or ""))
     TowerStatus(Ar)
     Out(Ar, "Nemesis' platform holders kept: " .. PlatformLine())
+    ConsumablesStatus(Ar)
     local Table = FindTable(false)
     if not Table then
         Out(Ar, "trait table: not loaded")
@@ -2642,6 +2870,7 @@ local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerControll
     if not LockHooksDone() then RegisterLockdownHooks() end
     pcall(RegisterTowerHooks)
     RegisterPlatformHooks()
+    pcall(RegisterConsumableHooks)
 end)
 if not OkRestart then Out(nil, "hook ClientRestart failed: " .. tostring(ErrRestart)) end
 
@@ -2682,6 +2911,7 @@ ExecuteInGameThread(function()
     RegisterLockdownHooks()
     pcall(RegisterTowerHooks)
     RegisterPlatformHooks()
+    pcall(RegisterConsumableHooks)
     local Ok, Err = pcall(Prepare, "start-up", nil, nil)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
     pcall(ReapplyLockdowns)

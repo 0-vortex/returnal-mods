@@ -589,6 +589,40 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
         Check("tower decision: says why", type(Why) == "string" and Why:find("online", 1, true) ~= nil, Why)
     end
 
+    -- Consumables (0.6.1): names, classes, and the Disgorgers' replacement.
+    do
+        local ABS, QUAD, BLIGHT, DIRE = "BP_ColCon_SuperWeapon_DetonatingBlast", "BP_ColCon_SuperWeapon_Minigun",
+            "BP_ColCon_SuperWeapon_MissileSwarm", "BP_ColCon_SuperWeapon_OverdriveBeam"
+        Check("consumables: 35 by in-game name", #Core.CONSUMABLES == 35, #Core.CONSUMABLES)
+        local Q, Q2, Vial = Core.FindConsumable("Quad-Swarm Disgorger"), Core.FindConsumable("quad-swarm"), Core.FindConsumable("Silphium Vial")
+        Check("consumables: found by name", Q ~= nil and Q.row == QUAD and Q2 ~= nil and Q2.row == QUAD and Vial ~= nil
+            and Vial.row == "BP_ColCon_HPSmall" and Core.FindConsumable("Nope") == nil)
+        Check("consumables: a Disgorger's class", (Core.ConsumableClass(QUAD))
+            == "/Game/Gameplay/Collectibles/Consumables/SuperWeapons/BP_ColCon_SuperWeapon_Minigun.BP_ColCon_SuperWeapon_Minigun_C",
+            tostring((Core.ConsumableClass(QUAD))))
+        Check("consumables: a vial's class", (Core.ConsumableClass("BP_ColCon_HPSmall"))
+            == "/Game/Gameplay/Collectibles/Health/BP_ColCon_HPSmall.BP_ColCon_HPSmall_C", tostring((Core.ConsumableClass("BP_ColCon_HPSmall"))))
+        Check("consumables: names from rows and classes", Core.ConsumableName(DIRE) == "Dire-Beam Disgorger"
+            and Core.ConsumableName(DIRE .. "_C") == "Dire-Beam Disgorger")
+        local R, RW = Core.ConsumableRules({ "Quad-Swarm Disgorger", "Blight-Wave Disgorger" })
+        Check("consumables: two Disgorgers replaced in turn", R.swap[QUAD] == ABS and R.swap[BLIGHT] == DIRE
+            and R.swap[ABS] == nil and R.swap[DIRE] == nil and #RW == 0, RW[1])
+        local A, AC = Core.AltarList({ ABS .. "_C", QUAD .. "_C", BLIGHT .. "_C", DIRE .. "_C" }, R.swap)
+        Check("consumables: an altar's list keeps four, half each", AC == 2 and A[1] == ABS and A[2] == ABS and A[3] == DIRE
+            and A[4] == DIRE, table.concat(A, ","))
+        local All, AllW = Core.ConsumableRules({ "Absolution", "Quad-Swarm", "Blight-Wave", "Dire-Beam" })
+        Check("consumables: all four left out keeps them", next(All.swap) == nil and AnyWarning(AllW, "all four Disgorgers"), AllW[1])
+        local V, VW = Core.ConsumableRules({ "Silphium Vial" })
+        Check("consumables: other consumables still appear, with a warning", next(V.swap) == nil and V.left[1] == "Silphium Vial"
+            and AnyWarning(VW, "only the Disgorgers"), VW[1])
+        local U, UW = Core.ConsumableRules({ "Nope" })
+        Check("consumables: an unknown name warns", next(U.swap) == nil and AnyWarning(UW, "is not a consumable"), UW[1])
+        local N, NW = Core.Normalize({ disabled_consumables = { "Quad-Swarm Disgorger" } })
+        Check("consumables: a setting", type(N.disabled_consumables) == "table" and #NW == 0, NW[1])
+        Check("consumables: one name alone", Core.ConsumableRules("Quad-Swarm Disgorger").swap[QUAD] == ABS)
+        Check("consumables: none", next(Core.ConsumableRules(nil).swap) == nil)
+    end
+
     -- The shipped rules sets, when given (from the command line; in game your files may differ).
     if Sets then
         -- Blast Shell, Shockstream, Shieldbreaker, Proximity Mine, Killsight, Tendrilpod, Voidbeam,
@@ -783,6 +817,9 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
             and Only(DREADBOUND, "AltFire", "Shieldbreaker"))
         Check("tower set: the Spitmaw Blaster's picks", Only(SHOTGUN, "Tier1", "Slug Shot") and Only(SHOTGUN, "Tier2", "Explosive Spit")
             and Only(SHOTGUN, "AltFire", "Trackerswarm"))
+        local CR, CW = Core.ConsumableRules(Sets.tower.disabled_consumables)
+        Check("tower set: Quad-Swarm and Blight-Wave Disgorgers replaced", CR.swap.BP_ColCon_SuperWeapon_Minigun == "BP_ColCon_SuperWeapon_DetonatingBlast"
+            and CR.swap.BP_ColCon_SuperWeapon_MissileSwarm == "BP_ColCon_SuperWeapon_OverdriveBeam" and #CW == 0, CW[1])
     end
     if Nemesis then
         -- Floor pieces with whoever listens to their end-play: one platform holder each, in no fixed order,

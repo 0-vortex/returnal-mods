@@ -146,6 +146,11 @@ return {
     --     others = "default",                              -- the story states not named above; or "random". Left out: "default"
     -- },
 
+    -- Consumables that never appear (0.6.1), by in-game name, wherever this set applies: each is replaced
+    -- by an allowed one of its kind. So far only the Disgorgers (Absolution, Quad-Swarm, Blight-Wave,
+    -- Dire-Beam), which come only in the Tower; at least one of the four must stay. Others warn and stay.
+    -- disabled_consumables = { "Quad-Swarm Disgorger", "Blight-Wave Disgorger" },
+
     -- The Tower of Sisyphus (0.6.0). Left out, the Tower is left to the game. With it, while the game says
     -- it is offline, this set's weapon picks apply in the Tower too, and the Tower's door (and every restart
     -- inside the Tower) hands out start_weapon instead of the Modified Sidearm SD-M8. Online, or when

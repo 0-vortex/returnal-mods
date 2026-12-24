@@ -7,7 +7,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.6.0"
+Core.VERSION = "0.6.1"
 
 -- EGunTraitType: the value a trait has in the table and in saves, and its internal name.
 Core.TRAITS = {
@@ -398,7 +398,7 @@ end
 -- The settings a rules file can have, and the keys of a weapon's table. Keys are matched like names,
 -- so "Tier1", "tier_1" and "alt_fire" work; anything else is reported.
 local SETTINGS = { "weapons", "disabled_altfires", "disable_locked_traits", "trait_level", "one_kill_level_up", "seeds",
-    "random_lockdowns", "tower" }
+    "random_lockdowns", "tower", "disabled_consumables" }
 local WEAPON_KEYS = { "altfire", "tier1", "tier2", "tier3", "tier4", "never" }
 
 local function Canonical(List, Given)
@@ -551,6 +551,126 @@ local function NameList(Value, Where, Warn)
         end
     end
     return List
+end
+
+-- The consumables a set can leave out (0.6.1), by their in-game names from the game's databank
+-- (research/reverse-engineering/in-game-names.tsv), with each class's folder under Gameplay/Collectibles.
+Core.CONSUMABLES = {
+    { row = "BP_ColCon_SuperWeapon_DetonatingBlast", name = "Absolution Disgorger", folder = "Consumables/SuperWeapons" },
+    { row = "BP_ColCon_DoubleCharge", name = "Alt-Fire Coolant", folder = "Consumables" },
+    { row = "BP_ColCon_DashUpMeleeCharges", name = "Alt-Fire Stimulant", folder = "Consumables" },
+    { row = "BP_ColCon_Pulse", name = "Anti-Energy Pulse", folder = "Consumables" },
+    { row = "BP_ColCon_InstantMaxAdrenaline", name = "Apex Sphere", folder = "Consumables" },
+    { row = "BP_ColCon_SuperWeapon_MissileSwarm", name = "Blight-Wave Disgorger", folder = "Consumables/SuperWeapons" },
+    { row = "BP_ColCon_DMGHeals", name = "Damage Siphon", folder = "Consumables" },
+    { row = "BP_ColCon_SuperWeapon_OverdriveBeam", name = "Dire-Beam Disgorger", folder = "Consumables/SuperWeapons" },
+    { row = "BP_ColCon_SmartBomb", name = "Dismantler", folder = "Consumables" },
+    { row = "BP_ColCon_Barricade", name = "Energy Barricade", folder = "Consumables" },
+    { row = "BP_ColCon_RemoveParasites", name = "Extermination Sphere", folder = "Consumables" },
+    { row = "BP_ColCon_RerollShop", name = "Fabricator Shifter", folder = "Consumables" },
+    { row = "BP_ColCon_SummonSpike", name = "Ground Surge", folder = "Consumables" },
+    { row = "BP_ColCon_DisableRoomTurrets", name = "Interference Sphere", folder = "Consumables" },
+    { row = "BP_ColCon_KeysToMaxHP", name = "Key Liquifier", folder = "Consumables" },
+    { row = "BP_ColCon_Radiance", name = "Kinetic Field", folder = "Consumables" },
+    { row = "BP_ColCon_DashUpMeleeHeals", name = "Kinetic Siphon", folder = "Consumables" },
+    { row = "BP_ColCon_HPLarge", name = "Large Silphium Vial", folder = "Health" },
+    { row = "BP_ColCon_LeachKit", name = "Leeching Nanoswarm", folder = "Consumables" },
+    { row = "BP_ColCon_RemoveCurses", name = "Nullification Sphere", folder = "Consumables" },
+    { row = "BP_ColCon_EnemyKillCurrencyRadius", name = "Obolite Seeder", folder = "Consumables" },
+    { row = "BP_ColCon_MoneyHeals", name = "Obolite Siphon", folder = "Consumables" },
+    { row = "BP_ColCon_ReplaceParasite", name = "Parasite Harvester", folder = "Consumables" },
+    { row = "BP_ColCon_Turret", name = "Projectile Portal", folder = "Consumables" },
+    { row = "BP_ColCon_SuperWeapon_Minigun", name = "Quad-Swarm Disgorger", folder = "Consumables/SuperWeapons" },
+    { row = "BP_ColCon_SlowDownTime", name = "Reflex Stimulant", folder = "Consumables" },
+    { row = "BP_ColCon_DoubleHeal", name = "Repair Enhancer", folder = "Consumables" },
+    { row = "BP_ColCon_DropMaxHPUp", name = "Residual Sphere", folder = "Consumables" },
+    { row = "BP_ColCon_1HitShield", name = "Shield Vial", folder = "Consumables" },
+    { row = "BP_ColCon_ExplosiveJump", name = "Shocking Springs", folder = "Consumables" },
+    { row = "BP_ColCon_HPSmall", name = "Silphium Vial", folder = "Health" },
+    { row = "BP_ColCon_FreezeBlast", name = "Sub-zero Pulse", folder = "Consumables" },
+    { row = "BP_ColCon_RabbitHole", name = "Translocation Sphere", folder = "Consumables" },
+    { row = "BP_ColCon_ReplaceWeapon", name = "Weapon Harvester", folder = "Consumables/ReplaceItemCollectibles" },
+    { row = "BP_ColCon_DamageNoMovement", name = "Weapon Stimulant", folder = "Consumables" },
+}
+-- The four Disgorgers, in the order of the Tower altars' own list (RE-P033). They appear only in the Tower.
+Core.DISGORGERS = { "BP_ColCon_SuperWeapon_DetonatingBlast", "BP_ColCon_SuperWeapon_Minigun",
+    "BP_ColCon_SuperWeapon_MissileSwarm", "BP_ColCon_SuperWeapon_OverdriveBeam" }
+
+local function ConsumableByRow(Row)
+    local K = string.lower(tostring(Row)):gsub("_c$", "")
+    for _, C in ipairs(Core.CONSUMABLES) do
+        if string.lower(C.row) == K then return C end
+    end
+    return nil
+end
+
+-- A consumable by its in-game name ("Quad-Swarm Disgorger", or "Quad-Swarm" for a Disgorger) or its row.
+function Core.FindConsumable(Name)
+    local K = Key(Name)
+    for _, C in ipairs(Core.CONSUMABLES) do
+        if Key(C.name) == K or Key(C.row) == K or Key((C.name:gsub(" Disgorger$", ""))) == K then return C end
+    end
+    return nil
+end
+
+-- A consumable's in-game name, from its row or its class's name.
+function Core.ConsumableName(Row)
+    local C = ConsumableByRow(Row)
+    return C and C.name or tostring(Row)
+end
+
+-- A consumable's class: its object path, and the asset path LoadAsset takes.
+function Core.ConsumableClass(Row)
+    local C = ConsumableByRow(Row)
+    if not C then return nil end
+    local Package = "/Game/Gameplay/Collectibles/" .. C.folder .. "/" .. C.row
+    return Package .. "." .. C.row .. "_C", Package .. "." .. C.row
+end
+
+-- A set's disabled_consumables, checked: { swap = { [row] = row }, left = { names } } and warnings.
+-- A left-out Disgorger is replaced by an allowed one, in turn in the altars' order, so the four
+-- sources keep their Disgorger rate (the user, 24 Dec 2026: "Replace them"). Other consumables
+-- can't be left out yet: they are named in left, and still appear.
+function Core.ConsumableRules(Raw)
+    local Warnings = {}
+    local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
+    local Out = { swap = {}, left = {} }
+    local Banned = {}
+    for _, Name in ipairs(NameList(Raw, "disabled_consumables", Warn)) do
+        local C = Core.FindConsumable(Name)
+        if not C then
+            local Known = {}
+            for i, K in ipairs(Core.CONSUMABLES) do Known[i] = K.name end
+            Warn("disabled_consumables: %q is not a consumable (consumables: %s); ignored", Name, table.concat(Known, ", "))
+        elseif not C.row:find("^BP_ColCon_SuperWeapon_") then
+            Out.left[#Out.left + 1] = C.name
+            Warn("disabled_consumables: %s still appears; only the Disgorgers can be left out so far", C.name)
+        else
+            Banned[C.row] = true
+        end
+    end
+    local Allowed, Left = {}, {}
+    for _, Row in ipairs(Core.DISGORGERS) do
+        if Banned[Row] then Left[#Left + 1] = Row else Allowed[#Allowed + 1] = Row end
+    end
+    if #Left > 0 and #Allowed == 0 then
+        Warn("disabled_consumables: all four Disgorgers are left out, so they stay as the game makes them: at least one has to stay to replace the others")
+    else
+        for i, Row in ipairs(Left) do Out.swap[Row] = Allowed[((i - 1) % #Allowed) + 1] end
+    end
+    return Out, Warnings
+end
+
+-- An altar's list of rows (or class names) with the left-out Disgorgers replaced: the new rows and how
+-- many changed.
+function Core.AltarList(Rows, Swap)
+    local New, Changed = {}, 0
+    for i, Row in ipairs(Rows) do
+        local Base = (tostring(Row):gsub("_C$", ""))
+        New[i] = Swap[Base] or Base
+        if Swap[Base] then Changed = Changed + 1 end
+    end
+    return New, Changed
 end
 
 -- What a pool's rule asks for: index -> chance, or nil to keep the game's chances.
