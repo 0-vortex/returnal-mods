@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.0 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.1 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time (none in Overgrown Ruins); and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.4.1, 24 Dec 2026:** 0.4.0, plus three changes. Forced lockdowns keep no lockdown in Overgrown Ruins, its fixed rooms included (the runners' clips). Practice starts come with `srk_proficiency`. The log tells a weapon that already had its traits from a roll. The first two aren't run in game yet.
 
 **Status of 0.4.0, 24 Dec 2026:** the runners' `glitched` and `glitchless`, with their fixed layouts switched off. The overlay is seen in game, on the right, left-justified and outlined. Forced lockdowns only: its hooks register and the room switch reads each room and its class in game, but a random room with its doors open isn't seen yet.
 
