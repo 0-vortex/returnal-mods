@@ -30,7 +30,9 @@
 return {
     -- The game's own switches, for every weapon these rules apply to (all false / -1 in the game):
     -- disable_locked_traits = true,  -- no trait comes locked, whatever your profile has unlocked
-    -- trait_level = 1,               -- every trait and alt-fire at this level (1 to 3); -1 = the game's rules
+    -- trait_level = 0,               -- every trait and alt-fire at the level for the weapon's level, as in
+    --                                   speedrun.com's table: 1, from weapon level 10 on 2, from 20 on 3.
+    --                                   Or 1, 2 or 3: always that level; -1: the game's rules
     -- one_kill_level_up = true,      -- a locked trait unlocks after one kill (may do nothing: untested)
 
     -- Alt-fires that never roll, on any weapon. The pool: Blast Shell, Shockstream, Trackerswarm,

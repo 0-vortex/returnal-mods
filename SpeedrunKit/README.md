@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.6.1 does five things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls and its Disgorgers, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.7.0 does five things: a rules set decides which weapon traits and alt-fires can roll and at which level, can fix the layouts of biomes 1 to 6, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls and its Disgorgers, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.7.0, 24 Dec 2026:** 0.6.1, plus trait levels by the weapon's level: with `trait_level = 0`, every trait and alt-fire comes at the level of speedrun.com's "Proficiency Requirements" table instead of the game's draw (below, [Trait levels by the weapon's level](#trait-levels-by-the-weapons-level)). The set `tower` has it, with no locked traits; `default`, `glitched` and `glitchless` are unchanged. Tested outside the game only, against a stand-in for the game's roll; not run in game yet.
 
 **Status of 0.6.1, 24 Dec 2026:** 0.6.0, plus `disabled_consumables`: a set can leave out consumables, so far the Disgorgers, which come only in the Tower. A left-out one is replaced by an allowed one: the Tower altars' own lists are rewritten before you reach them, and a key chest's or an elite's is swapped as it appears, with the game's own loot spawn (RE-P033). The set `tower` keeps only Absolution and Dire-Beam. Not run in game yet.
 
@@ -52,7 +54,7 @@ See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been
 - **What SpeedrunKit changes.** For the moment a weapon rolls, it writes the rules set into that weapon's line of the table: a chance of 0 means that entry never rolls. Right after the roll, it puts the game's own chances back.
 - **The game's own switches.** It sets them for each roll the same way, if the set asks for them, and puts them back after:
   - no locked traits;
-  - one fixed level for every trait;
+  - one level for every trait and the alt-fire: a fixed one, or the one for the weapon's level (since 0.7.0);
   - locked traits that unlock after one kill.
 - **The daily challenge and the Tower.** The table is never left edited. The daily challenge builds its loadout from the same table at moments of its own, so it never sees your rules. Rolls in a daily challenge are left alone, and so are rolls in the Tower, unless the set has a Tower part and the game is offline (below, "The Tower of Sisyphus"). So is every roll after a daily challenge has been started in that game session, until you restart the game.
 - **What it leaves alone.** It writes no saves or story flags. It writes one file, `state/timer.lua`: the overlay's run timer.
@@ -66,10 +68,30 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
 | `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Derelict Citadel's first visit is one of its 103 fast-tower layouts, drawn at random at each read of the rules; every other layout is the game's own (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
-| `tower` | The Tower of Sisyphus only, and only while the game is offline: the Tower's door hands out the Modified Sidearm as in the game (the runners set no start weapon), its Disgorgers are only Absolution and Dire-Beam, and the Tower's weapons roll with the runners' picks from their `phase3` file: the sidearm Homing Missile, Piercing, Shrapnel and Voidbeam, Dreadbound Fourth Shard, Expanding Shards, Explosive Shards, Damage Steal and Shieldbreaker, the others as in `glitchless`. The main game is left to the game (below, "The Tower of Sisyphus"). |
+| `tower` | The Tower of Sisyphus only, and only while the game is offline: the Tower's door hands out the Modified Sidearm as in the game (the runners set no start weapon), its Disgorgers are only Absolution and Dire-Beam, and the Tower's weapons roll with the runners' picks from their `phase3` file: the sidearm Homing Missile, Piercing, Shrapnel and Voidbeam, Dreadbound Fourth Shard, Expanding Shards, Explosive Shards, Damage Steal and Shieldbreaker, the others as in `glitchless`. Since 0.7.0 no trait comes locked, and every trait and alt-fire has the level speedrun.com's table gives for the weapon's level. The main game is left to the game (below, "The Tower of Sisyphus"). |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
 In `glitched` and `glitchless`, everything else rolls as in the shipped game, the locks and the levels included (the runners' choice, 23 Dec 2026). A trait your profile hasn't unlocked comes only as the weapon's one locked trait, and a trait's level is drawn up to what your profile has unlocked and the weapon level allows.
+
+## Trait levels by the weapon's level
+
+New in 0.7.0, for less luck in a weapon. In the game, a weapon's level only caps the level of its traits, and below the cap the game draws. With `trait_level = 0` in a set, every trait and the alt-fire come at the level of speedrun.com's "Proficiency Requirements":
+
+| Weapon level | Traits | Level of every trait and of the alt-fire |
+|---|---|---|
+| 0 to 4 | 1 | 1 |
+| 5 to 9 | 2 | 1 |
+| 10 to 14 | 2 | 2 |
+| 15 to 19 | 3 | 2 |
+| 20 to 24 | 3 | 3 |
+| 25 and up | 4 | 3 |
+
+- **The weapon's level** is your proficiency, plus 1 or 2 on an improved pickup and 3 on a shop's weapon, as for the game's own cap (RE-064).
+- **Your profile's unlocks** don't limit the level: a trait you have at level 1 comes at level 3 from weapon level 20.
+- **The number of traits** is the game's own, and the game takes your unlocks into account: on a profile that lacks some traits, a tier can come empty or locked. With `disable_locked_traits = true` as well, the table holds on every profile. `tower` has both.
+- **How:** just before a roll, SpeedrunKit gives the game's own switch `force_trait_level` the level for your proficiency. Inside the roll, once the game has settled the weapon's level, a hook on `ProficiencyComponent:GetSettings` corrects it for improved and shop weapons. After the roll the switch is back at -1. The game never gets the 0, and the hook goes in only for a set that has it.
+- **To check it:** a roll's line in `UE4SS.log` has the weapon's level and the level of every trait. SpeedrunKit compares them with the table itself: a difference is logged (`trait levels: 2 of 3 differ from level 2`), counted in `srk_status`, and counts as a problem on the overlay.
+- **Other values:** 1, 2 or 3 is that level on every weapon; -1, or no `trait_level` at all, is the game's draw, as in the other shipped sets.
 
 ## Fixed layouts
 
@@ -149,7 +171,7 @@ The cause, read in the game's code: an unseen holder carries each third of the p
 New in 0.6.0, for the runners' Tower practice: a set can have a Tower part, and the set `tower` (`rules = "tower"` in `settings.lua`, or `srk_use tower`) has one and changes nothing else. The Tower part works only while the game says it is offline:
 
 - **A start weapon.** The Tower's door takes your gear and hands out the default gun (RE-168). Just before it does, SpeedrunKit puts the set's `start_weapon` there, in the player and in the class defaults a restart's new player copies, so every restart inside the Tower starts with it too. Entering any biome outside the Tower puts the game's own back. The "just before" comes from a hook on `RemoveGear`, a native function, whose callback runs before it. The door Blueprint's own `Interact` is hooked too, but a Blueprint hook's callback runs after the function, so on its own it covers only the restarts. The technique is yakuzadeso's, from [Custom Starting Weapons](https://www.nexusmods.com/returnal/mods/54), in SpeedrunKit's own code.
-- **The set's rolls.** That gun, and every weapon you pick up in the Tower, rolls with the set's weapon picks; in `tower`, the runners' picks from their `phase3` file. Tower weapons roll from the same table as any other (RE-076).
+- **The set's rolls.** That gun, and every weapon you pick up in the Tower, rolls with the set's weapon picks; in `tower`, the runners' picks from their `phase3` file, at the [levels of speedrun.com's table](#trait-levels-by-the-weapons-level). Tower weapons roll from the same table as any other (RE-076).
 - **Offline only.** SpeedrunKit asks the game's own `IsConnectedToServers` at the door, when the Tower starts and at each roll. Online, or when it can't be asked, the Tower is left to the game, so a run that starts online gets none of the set's rules. The game submits a Tower score when the run ends, with no connection check of its own (RE-P029), so keep Steam offline until the run is over. Offline, the game's own submit fails and the game keeps nothing to send later; what Sony's leaderboard layer does with it is not known yet. The overlay's line 2 says which: "Tower rules on, offline" (with a start weapon, ", start" and its name after it) or "left to the game (Tower, online)".
 - **The main game:** `only = true` leaves the main game's rolls, layouts and lockdowns to the game, whatever else the set has (`srk_lockdowns` still works, as a command you type). Line 2 then says "rules for the Tower only". `tower` has it.
 
@@ -181,7 +203,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - the game's own cycle time, and FPS;
   - your kills since the cycle started or the Tower was entered, and how many a minute in real time (0.6.0; in minimal mode too, in the Tower only). A kill counts when the enemy dies from your own hit; one killed by a hazard, a fall or another enemy doesn't (RE-P028). They are counted whether the overlay is on or off, and `srk_status` says them too;
   - deaths, cycles, loads and rolls;
-  - the hooks registered, of five, and the problems count.
+  - the hooks registered, of six, and the problems count.
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
@@ -234,7 +256,8 @@ weapons = {
 },
 disabled_altfires = { "Proximity Mine" }, -- never, on any weapon
 disable_locked_traits = true,             -- no trait comes locked
-trait_level = 1,                          -- every trait and alt-fire at this level, 1 to 3; -1 for the game's rules
+trait_level = 0,                          -- every trait and alt-fire at the level for the weapon's level;
+                                          -- or 1 to 3 for one fixed level, -1 for the game's rules
 ```
 
 - **Names:**
@@ -278,13 +301,13 @@ Type these in the console.
   T1 and T2 check most of them. The daily-challenge check is not tested: until it is, type `srk_off` before a daily challenge, to be sure.
 - **Before alt-fires are unlocked,** while the profile lacks the flag `AltFireUnlocked`, the game rolls no traits at all: every weapon comes bare, whatever the rules say (RE-151; seen 24 Dec on an early test profile).
 - **Before the alt-fire tutorial,** while the profile lacks the flag `AltFireIntroduced`, the game gives every weapon Trackerswarm by itself, whatever the rules say. That doesn't go through the trait table.
-- **Traits your profile hasn't unlocked,** under the game's own rules (`default`, or a set without `disable_locked_traits`), can only come as the weapon's one locked trait. So on a fresh profile, a tier whose only allowed trait isn't unlocked often gives nothing. `glitched` and `glitchless` leave this as the game does (the runners' choice); `disable_locked_traits = true` in your own copy changes it.
+- **Traits your profile hasn't unlocked,** under the game's own rules (`default`, or a set without `disable_locked_traits`), can only come as the weapon's one locked trait. So on a fresh profile, a tier whose only allowed trait isn't unlocked often gives nothing. `glitched` and `glitchless` leave this as the game does (the runners' choice); `disable_locked_traits = true` in your own copy changes it, and `tower` has it since 0.7.0.
 - **Alt-fires:** seven join the pool only once your profile has entered their biome, and they stay for good (`read in code`, RE-077). "No locked traits" doesn't change that.
   - With the five that `glitched` and `glitchless` turn off, a profile that has never entered another biome gets only Blast Shell.
   - A save that has visited them all gets every allowed alt-fire from the first weapon.
 - **What keeps its traits:** a pickup that already exists, and a weapon restored from a suspended cycle (it is rebuilt from the save, not rolled). Whether pickups in a resumed room roll again is not known. Such a weapon keeps its old traits, even ones the set turns off (seen 24 Dec in a resumed cycle). SpeedrunKit leaves the table alone for it and logs `set up with the traits it already had (no roll)`, since the game doesn't roll it (RE-151); before 0.4.1 the log called it a roll.
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
-- **`trait_level` is not seen in game yet.** Like the other switches it is set only for the instant of a roll, and the game reads it while it gives the traits (RE-068, read in code).
+- **`trait_level` is not seen in game yet,** neither 0 nor 1 to 3. Like the other switches it is set only for the instant of a roll, and the game reads it while it gives the traits (RE-068, read in code). With 0, should the hook inside the roll not run, ordinary weapons still get the right level; an improved or shop weapon whose bonus crosses level 10 or 20 comes one level low, and is reported.
 - **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Untested.
 - **The Tower of Sisyphus (0.6.0).** Seen in game (24 Dec, Steam offline): the Tower starts offline, the game's `IsConnectedToServers` says false, and the door's hand-out and the Tower's restarts give the start weapon. The gun the door hands out rolls its alt-fire only, like the sidearm at a cycle start, so the set's tier picks show on dropped weapons, not on the start weapon. Not tried: the Tower with the game online. Not known yet:
   - what Sony's leaderboard layer does with a score it couldn't send. The game submits a Tower score when the run ends, with no connection check of its own, and keeps nothing it couldn't send (RE-P029). So the checks at the door, at the Tower's start and at each roll don't cover a connection that comes back before the run ends: keep Steam offline until the run is over.
@@ -299,7 +322,7 @@ Type these in the console.
 The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua`, the overlay's in `Scripts/srk_overlay.lua` and the Nemesis fix's in `Scripts/srk_nemesis.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
 
 ```bash
-lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns"), require("srk_nemesis")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template","tower"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns"), require("srk_nemesis")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 ```
 
 `srk_selftest` runs the same checks in game, on the sets in your `rules` folder.

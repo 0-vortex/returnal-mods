@@ -12,9 +12,10 @@
 -- weapon's row just before its roll, in the callback before the native
 -- PlayerWeapon:MulticastSetupWeaponForPlayer that every roll runs inside, and the game's own chances
 -- are put back in the callback after it (RE-074, RE-076). The game's trait switches (RE-068) are set
--- and put back the same way. Nothing is changed in the daily challenge, nor in the Tower unless a set's
--- Tower part says so and the game is offline (0.6.0). The mod writes
--- no saves or flags, and one file: the overlay's run timer, state/timer.lua.
+-- and put back the same way; with trait_level = 0 the level's switch also follows the weapon's level inside
+-- the roll ("Trait levels by the weapon's level", DESIGN-0.7.0.md). Nothing is changed in the daily
+-- challenge, nor in the Tower unless a set's Tower part says so and the game is offline (0.6.0). The mod
+-- writes no saves or flags, and one file: the overlay's run timer, state/timer.lua.
 --
 --   srk_status     rules set, switches, what each weapon's roll will use, and what the last rolls did
 --   srk_use NAME   use the rules set rules/NAME.lua until the game is restarted (settings.lua picks

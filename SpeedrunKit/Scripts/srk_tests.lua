@@ -836,6 +836,9 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
         local CR, CW = Core.ConsumableRules(Sets.tower.disabled_consumables)
         Check("tower set: Quad-Swarm and Blight-Wave Disgorgers replaced", CR.swap.BP_ColCon_SuperWeapon_Minigun == "BP_ColCon_SuperWeapon_DetonatingBlast"
             and CR.swap.BP_ColCon_SuperWeapon_MissileSwarm == "BP_ColCon_SuperWeapon_OverdriveBeam" and #CW == 0, CW[1])
+        local TS, TW = Core.Switches(Sets.tower)
+        Check("tower set: levels by the weapon's level, nothing locked", TS.level_by_weapon == true and TS.force_trait_level == -1
+            and TS.disable_locked_traits == true and TS.one_kill_level_up == false and #TW == 0, TW[1])
     end
     if Nemesis then
         -- Floor pieces with whoever listens to their end-play: one platform holder each, in no fixed order,
