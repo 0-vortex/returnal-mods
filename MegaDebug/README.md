@@ -32,7 +32,7 @@ They are refused in the daily challenge and in the Tower, which both submit scor
 - **Never spawned:** the six bosses, Proteron (not an enemy pawn), and the Crimson Turret, which the developer menu itself blacklists.
 - **Pickups that write to your profile** when you collect them need the word `anyway`: the keys, the house and car keys, the abilities (Thrustpack, Icarian Grapnel and the others), the prisms, the transmitter, the sunface fragments, the datacube, ether, the white poppy, the tutorial modules and the story logs. `md_spawn house key anyway`.
 - Refused in the daily challenge and the Tower: a spawned enemy's kills count like any kill.
-- Not known yet: whether an enemy spawned in a cleared room changes the room's state.
+- **A spawned enemy counts for its room** (RE-170, read in code): it joins the enemy list of the room it stands in. In a room whose fight is running, it delays the clear. Its death can clear an explored room that was never cleared, which also counts in the run's statistics. In a room already cleared, it changes nothing.
 
 The list is `Scripts/megadebug_spawnlist.lua`, derived from the returnal-save-editor research (RE-169).
 
