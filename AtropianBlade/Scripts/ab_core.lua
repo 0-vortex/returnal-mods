@@ -26,12 +26,13 @@ local NUMBERS = {
     speed = { 1, 4, 2, false },          -- how fast each slash plays
     angle = { 0, 90, 15, false },        -- fan: how far the second and third slash turn
     reach = { 100, 3000, 1000, false },  -- hop and circle: how far away an enemy may be
-    radius = { 100, 1000, 300, false },  -- circle: how far from the enemy you appear
+    radius = { 100, 1000, 250, false },  -- hop and circle: how far from the enemy you appear
+    gap = { 0, 200, 60, false },         -- milliseconds between cutting a slash and starting the next
 }
-local NUMBER_ORDER = { "swings", "speed", "angle", "reach", "radius" }
+local NUMBER_ORDER = { "swings", "speed", "angle", "reach", "radius", "gap" }
 local TOP_KEYS = {
     enabled = true, mode = true, swings = true, speed = true, angle = true, reach = true, radius = true,
-    camera = true, iframes = true, keys = true, probe = true, melee_key = true,
+    gap = true, camera = true, iframes = true, keys = true, probe = true, melee_key = true,
 }
 
 local function G(V) return string.format("%g", V) end
@@ -169,7 +170,7 @@ function Core.StatusLines(S, Warnings, On)
     local L = {}
     L[#L + 1] = "AtropianBlade " .. Core.VERSION .. ": " .. (On and "on" or "off") .. ", mode " .. S.mode
     L[#L + 1] = string.format("one melee press: %d slash(es) at speed x%s", S.swings, G(S.speed))
-    L[#L + 1] = string.format("fan angle %s, reach %s, circle radius %s", G(S.angle), G(S.reach), G(S.radius))
+    L[#L + 1] = string.format("fan angle %s, reach %s, radius %s, gap %s ms", G(S.angle), G(S.reach), G(S.radius), G(S.gap))
     L[#L + 1] = "camera " .. S.camera .. ", iframes " .. (S.iframes and "on" or "off")
     L[#L + 1] = "keys: " .. S.keys.toggle .. " on/off, " .. S.keys.mode .. " next mode"
     L[#L + 1] = "warnings: " .. #Warnings
@@ -245,8 +246,9 @@ function Core.Nearest(X, Y, List, Skip, Reach)
     return Best
 end
 
--- Circle: where slash N starts from, and the way it faces. Side is the yaw from the enemy to where
--- the first slash stood; each later slash starts a third of the way further round the enemy.
+-- Hop and circle: where slash N starts from, and the way it faces. Side is the yaw from the enemy
+-- to the side to start from; each later N is a third of the way further round the enemy. Hop asks
+-- for N = 1 with the side the player comes from.
 function Core.CirclePoint(EnemyX, EnemyY, Side, N, Radius)
     local Angle = Side + 120 * (N - 1)
     local X = EnemyX + math.cos(math.rad(Angle)) * Radius

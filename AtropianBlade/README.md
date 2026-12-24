@@ -7,8 +7,8 @@ It comes in three versions, to compare in the game:
 | Mode | What the second and third slash do |
 |---|---|
 | `fan` | stay on the enemy in front: one turns a little left, the next a little right |
-| `hop` | each goes for another enemy near you |
-| `circle` | each comes at the same enemy from another side |
+| `hop` | each starts next to another enemy near you |
+| `circle` | each starts on another side of the same enemy |
 
 The first slash is always the game's own.
 
@@ -31,7 +31,8 @@ Open UE4SS's console and type `blade` for the status. Each of these changes one 
 | `blade speed 3` | how fast each slash plays: 1 (the game's own) to 4 |
 | `blade angle 30` | fan: how far the second and third slash turn |
 | `blade reach 1500` | hop and circle: how far away an enemy may be |
-| `blade radius 400` | circle: how far from the enemy you appear |
+| `blade radius 400` | hop and circle: how far from the enemy you appear |
+| `blade gap 0` | the pause between cutting a slash and starting the next, in milliseconds |
 | `blade camera locked`, `blade camera free` | whether the view turns with each slash |
 | `blade iframes off`, `blade iframes on` | whether you can be hurt during the move |
 
@@ -41,8 +42,10 @@ Open UE4SS's console and type `blade` for the status. Each of these changes one 
 
 - **Seen working in the game** (the test of 24 Dec 2026): cutting a slash and starting the next, the faster play, the turn for a standing slash.
 - **More than three slashes from one press breaks the game.** That is why three is the most.
-- **Not yet seen in the game:** hop finding enemies, circle moving you, the lunge after either, and being unhurtable for the whole move. If one of them does nothing, the slash still goes where you face.
-- **Circle moves you without looking at the ground,** so near a ledge it can drop you.
+- **A likely cause of that break** (read in the game's code, RE-P018): the slash that was just cut can end the next one a moment later and leave its pose playing. So this build starts the next slash a few frames after the cut (`gap`). Whether that removes the break is for the game to show; `blade gap 0` is the old way.
+- **Not yet seen in the game:** hop finding enemies, hop and circle moving you, and being unhurtable for the whole move. If one of them does nothing, the slash still goes where you face.
+- **By the game's code you are unhurtable only while a slash's hit window is open** (RE-P019), and a faster slash shortens that. The move asks the game for the same protection from the first slash's hit window to the last one's.
+- **Hop and circle move you without looking at the ground,** so near a ledge they can drop you.
 - **It is off in the Tower and in a daily challenge,** and stays off for the rest of the game session once a daily challenge was started. Play it with Steam offline.
 
 After a session, `UE4SS.log` has one line for each move: its mode, how many of its slashes ran, and how it ended.

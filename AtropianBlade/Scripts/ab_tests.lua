@@ -20,7 +20,7 @@ return function(Core, Print)
     -- settings
     local S, W = Core.Settings(nil)
     Check("settings: defaults", S.enabled == true and S.mode == "fan" and S.swings == 3 and S.speed == 2
-        and S.angle == 15 and S.reach == 1000 and S.radius == 300 and S.camera == "free" and S.iframes == true
+        and S.angle == 15 and S.reach == 1000 and S.radius == 250 and S.gap == 60 and S.camera == "free" and S.iframes == true
         and S.probe == false and S.keys.toggle == "F4" and S.keys.mode == "F3" and #W == 0)
     S, W = Core.Settings({ swings = 6, mode = "whirl", speed = "fast", camera = "locked", extra = 1 })
     Check("settings: more than three slashes is refused", S.swings == 3 and Has(W, "swings"))

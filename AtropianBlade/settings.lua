@@ -7,7 +7,8 @@ return {
     speed = 2,           -- how fast each slash plays: 1 (the game's own) to 4
     angle = 15,          -- fan: the second slash turns this far left, the third this far right
     reach = 1000,        -- hop and circle: how far away an enemy may be
-    radius = 300,        -- circle: how far from the enemy you appear
+    radius = 250,        -- hop and circle: how far from the enemy you appear
+    gap = 60,            -- milliseconds between cutting a slash and starting the next (0: none)
     camera = "free",     -- "locked": the view turns with each slash
     iframes = true,      -- you can't be hurt from the first slash to the end of the last
 

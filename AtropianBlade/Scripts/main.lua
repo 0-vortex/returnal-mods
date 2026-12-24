@@ -7,7 +7,7 @@
 --   F3               the next way: fan, hop, circle
 --   blade            the status
 --   blade on|off, blade fan|hop|circle, blade swings <1-3>, blade speed <1-4>, blade angle <0-90>,
---   blade reach <n>, blade radius <n>, blade camera free|locked, blade iframes on|off
+--   blade reach <n>, blade radius <n>, blade gap <ms>, blade camera free|locked, blade iframes on|off
 --   blade test       the self-test of the pure logic (ab_core.lua)
 --   blade reload     reads settings.lua again
 --

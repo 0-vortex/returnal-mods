@@ -1,17 +1,22 @@
 -- AtropianBlade: the move. One melee press makes up to three fast slashes, in one of three ways:
 --
 --   fan     at the enemy in front: the second slash turns a little left, the third a little right
---   hop     each further slash goes for another enemy near you
---   circle  each further slash comes at the same enemy from another side
+--   hop     each further slash starts next to another enemy near you
+--   circle  each further slash starts on another side of the same enemy
 --
 -- The first slash is the game's own. Each time a slash's hit window closes, the mod cuts it and
 -- starts the next (the calls of the probe's chain, seen working in game on 24 Dec 2026). The last
 -- slash plays out as the game plays it. The game's cooldown, its air rule and its items are not
 -- touched, and nothing the mod writes outlives a move.
 --
+-- Why the next slash starts a moment after the cut, and not in the same step (RE-P018, read in
+-- code): the cut leaves the old slash's montage with its end handler bound, and when that handler
+-- fires after the new slash's attack it ends the new slash and leaves its loop pose playing. That
+-- is the break seen in game after three. Started a few frames later, the new slash comes after it.
+--
 -- Seen in game: the cut and restart, the play rate, the turn (for a standing slash), the view turn.
--- Not yet seen in game: the list of enemies with enemies near, the teleport of circle, the movement
--- direction written for a lunge, and the invulnerability hold (RE-154, read in code).
+-- Not yet seen in game: the start a moment after the cut, the list of enemies with enemies near,
+-- the teleport of hop and circle, and the invulnerability hold (RE-P019, read in code).
 --
 -- Returns function(Game, Core) -> Blade. Game is main.lua's table of finders; Core is ab_core.
 
@@ -116,10 +121,11 @@ return function(Game, Core)
         return Allowed == true
     end
 
-    -- Invulnerability across the move (RE-154, read in code: a counter of requests on the player's
-    -- health component; above 0 no hit lands). The mod asks once, at the first slash's own
-    -- invulnerability window, and gives it back where the last slash's window ends, or whenever the
-    -- move ends another way, or after three seconds at the latest.
+    -- Invulnerability across the move (RE-P019, read in code: a counter of requests on the player's
+    -- health component; above 0 no hit lands; nothing but the matching call takes a request back).
+    -- The game itself holds one only while a slash's hit window is open. The mod asks once, when the
+    -- first slash's hit window opens, and gives it back when the last slash's closes, or whenever
+    -- the move ends another way, or after two seconds at the latest.
     local function GiveBack()
         local Health = Held
         Held = nil
@@ -141,10 +147,10 @@ return function(Game, Core)
         Held = Health
         HeldSerial = HeldSerial + 1
         local Serial = HeldSerial
-        ExecuteWithDelay(3000, function()
+        ExecuteWithDelay(2000, function()
             ExecuteInGameThread(function()
                 if Held and HeldSerial == Serial then
-                    pcall(EndMove, "three seconds passed")
+                    pcall(EndMove, "two seconds passed")
                     pcall(GiveBack)
                 end
             end)
@@ -154,35 +160,22 @@ return function(Game, Core)
     -- Turning the character and the view -----------------------------------------------------------
 
     -- Faces the character along a yaw. A movement direction that is held is pointed the same way,
-    -- since a slash follows it before the facing (RE-152). With Push, a direction is set even when
-    -- none is held, so the slash lunges that way; it is put back by the function this returns.
-    local function Face(YawDegrees, Push)
+    -- since a slash follows it before the facing (RE-152).
+    local function Face(YawDegrees)
         local Player = Game.Player()
-        if not Player then return nil end
+        if not Player then return end
         Call("K2_SetActorRotation", function()
             local R = Player:K2_GetActorRotation()
             Player:K2_SetActorRotation({ Pitch = tonumber(R.Pitch) or 0, Yaw = YawDegrees, Roll = tonumber(R.Roll) or 0 }, false)
         end)
-        local Undo = nil
         Call("turning MovementInputWorldSpace", function()
             local Input = Player.MovementInputWorldSpace
             local X, Y = tonumber(Input.X), tonumber(Input.Y)
             local Length = math.sqrt(X * X + Y * Y)
-            if Length == 0 then
-                if not Push then return end
-                Length = 1
-                Undo = function()
-                    pcall(function()
-                        local Now = Player.MovementInputWorldSpace
-                        Now.X = 0.0
-                        Now.Y = 0.0
-                    end)
-                end
-            end
+            if Length == 0 then return end
             Input.X = math.cos(math.rad(YawDegrees)) * Length
             Input.Y = math.sin(math.rad(YawDegrees)) * Length
         end)
-        return Undo
     end
 
     -- Turns the view by Delta degrees, keeping what the player's own hand has added since.
@@ -274,48 +267,106 @@ return function(Game, Core)
         M.side = Core.YawTo(Enemy.x, Enemy.y, Here.X, Here.Y)
     end
 
-    -- Where the next slash goes. Gives a function that undoes a pushed movement direction, or nil.
+    -- Hop and circle: puts the character at a point beside an enemy, facing it. A slash started
+    -- with no direction held is a standing one, which reaches only what is close (RE-P016), so the
+    -- mod moves the character there itself. Closer than the point already, it only turns.
+    local function Beside(Player, Here, Enemy, X, Y)
+        local DX, DY = Enemy.X - Here.X, Enemy.Y - Here.Y
+        if math.sqrt(DX * DX + DY * DY) > Game.Settings.radius then
+            local Toward = Core.YawTo(X, Y, Enemy.X, Enemy.Y)
+            Call("K2_TeleportTo", function()
+                Player:K2_TeleportTo({ X = X, Y = Y, Z = Here.Z }, { Pitch = 0, Yaw = Toward, Roll = 0 })
+            end)
+        end
+        -- Wherever the game let the character land, it faces the enemy from there.
+        local Now = Location(Player) or Here
+        local Facing = Core.YawTo(Now.X, Now.Y, Enemy.X, Enemy.Y)
+        if Game.Settings.camera == "locked" then LookAlong(Facing) end
+        Face(Facing)
+    end
+
+    -- Where slash N goes.
     local function Aim(M, N)
         local S = Game.Settings
-        local Player = Game.Player()
-        local Here = Player and Location(Player) or nil
         if M.mode == "fan" then
             local Offset = Core.Offset(S, N)
-            if M.base and Offset ~= 0 then Face(Core.Direction(M.base, Offset), false) end
+            if M.base and Offset ~= 0 then Face(Core.Direction(M.base, Offset)) end
             if S.camera == "locked" then
                 TurnView(Offset - M.view)
                 M.view = Offset
             end
-            return nil
+            return
         end
-        if not Here then return nil end
+        local Player = Game.Player()
+        local Here = Player and Location(Player) or nil
+        if not Here then return end
         if M.mode == "hop" then
             local List = Enemies(Here, S.reach)
             local Index = Core.Nearest(Here.X, Here.Y, List, M.hit, S.reach)
-            if not Index then return nil end -- no other enemy: the slash goes where you face
+            if not Index then return end -- no other enemy: the slash goes where you face
             local Enemy = List[Index]
             M.hit[Enemy.id] = true
-            local Facing = Core.YawTo(Here.X, Here.Y, Enemy.x, Enemy.y)
-            if S.camera == "locked" then LookAlong(Facing) end
-            return Face(Facing, true)
+            -- The side of that enemy the character comes from.
+            local X, Y = Core.CirclePoint(Enemy.x, Enemy.y, Core.YawTo(Enemy.x, Enemy.y, Here.X, Here.Y), 1, S.radius)
+            Beside(Player, Here, { X = Enemy.x, Y = Enemy.y }, X, Y)
+            return
         end
         -- circle
         local Target = Valid(M.target) and Location(M.target) or nil
-        if not Target or not M.side then return nil end -- no enemy: the slash goes where you face
-        local X, Y, Facing = Core.CirclePoint(Target.X, Target.Y, M.side, N, S.radius)
+        if not Target or not M.side then return end -- no enemy: the slash goes where you face
+        local X, Y = Core.CirclePoint(Target.X, Target.Y, M.side, N, S.radius)
         Call("K2_TeleportTo", function()
-            Player:K2_TeleportTo({ X = X, Y = Y, Z = Here.Z }, { Pitch = 0, Yaw = Facing, Roll = 0 })
+            Player:K2_TeleportTo({ X = X, Y = Y, Z = Here.Z }, { Pitch = 0, Yaw = Core.YawTo(X, Y, Target.X, Target.Y), Roll = 0 })
         end)
-        -- Wherever the game let the character land, it faces the enemy from there.
         local Now = Location(Player) or Here
-        Facing = Core.YawTo(Now.X, Now.Y, Target.X, Target.Y)
+        local Facing = Core.YawTo(Now.X, Now.Y, Target.X, Target.Y)
         if S.camera == "locked" then LookAlong(Facing) end
-        return Face(Facing, true)
+        Face(Facing)
     end
 
-    -- Cuts the running slash and starts the next. Runs at the start of an engine tick, so nothing is
-    -- cancelled or started from inside the game's own notify call.
-    local function Next()
+    -- A slash's loop pose that plays on with no slash running (RE-P018): stopped, so the character
+    -- is free again.
+    local function Unstick()
+        local Anim, Current, Name = Montage()
+        if Anim and Current and type(Name) == "string" and Name:find("melee", 1, true) and Name:find("_Loop$") then
+            Call("Montage_Stop", function() Anim:Montage_Stop(0.15, Current) end)
+        end
+    end
+
+    -- Starts the next slash, a moment after the cut.
+    local function Start()
+        local M = Move
+        if not M or not M.cut then return end
+        M.cut = false
+        if not May() then
+            EndMove("switched off, or not allowed here")
+            return
+        end
+        local Sword, Abilities, Class = Game.Blade(), Game.Abilities(), Game.MeleeClass()
+        if not Sword or not Abilities or not Class then
+            EndMove("no blade")
+            return
+        end
+        Aim(M, M.n + 1)
+        Call("clearing CoolDownRemaining", function() Sword.CoolDownRemaining = 0.0 end)
+        Starting, SawStart = true, false
+        local Ok, Started = Call("TryActivateAbilityByClass", function()
+            return Abilities:TryActivateAbilityByClass(Class, true)
+        end)
+        Starting = false
+        if Move ~= M then return end -- the game ended the move inside that call
+        if not Ok or Started ~= true then
+            EndMove("the game refused the next slash")
+            return
+        end
+        M.n = M.n + 1
+        M.window = false
+        if not SawStart then M.expect = Game.Time() end
+    end
+
+    -- Cuts the running slash. Runs at the start of an engine tick, so nothing is cancelled from
+    -- inside the game's own notify call.
+    local function Cut()
         local M = Move
         if not M or not M.pending then return end
         M.pending = false
@@ -323,8 +374,8 @@ return function(Game, Core)
             EndMove("switched off, or not allowed here")
             return
         end
-        local Sword, Abilities, Class = Game.Blade(), Game.Abilities(), Game.MeleeClass()
-        if not Sword or not Abilities or not Class then
+        local Abilities, Class = Game.Abilities(), Game.MeleeClass()
+        if not Abilities or not Class then
             EndMove("no blade")
             return
         end
@@ -339,21 +390,23 @@ return function(Game, Core)
                 Cutting = false
             end
         end
-        local Undo = Aim(M, M.n + 1)
-        Call("clearing CoolDownRemaining", function() Sword.CoolDownRemaining = 0.0 end)
-        Starting, SawStart = true, false
-        local Ok, Started = Call("TryActivateAbilityByClass", function()
-            return Abilities:TryActivateAbilityByClass(Class, true)
-        end)
-        Starting = false
-        if Undo then Undo() end
-        if not Ok or Started ~= true then
-            EndMove("the game refused the next slash")
+        if Move ~= M then return end
+        M.cut = true
+        local Gap = Game.Settings.gap
+        if Gap <= 0 then
+            Start()
             return
         end
-        M.n = M.n + 1
-        M.window = false
-        if not SawStart then M.expect = Game.Time() end
+        ExecuteWithDelay(math.floor(Gap), function()
+            ExecuteInGameThread(function()
+                if Move ~= M then return end
+                local Ok, Err = pcall(Start)
+                if not Ok then
+                    Problem("the next slash", Err)
+                    pcall(EndMove, "an error")
+                end
+            end)
+        end)
     end
 
     -- The hooks ----------------------------------------------------------------------------------
@@ -373,17 +426,16 @@ return function(Game, Core)
         Move = {
             id = Blade.moves, mode = Game.Settings.mode, n = 1, total = Game.Settings.swings,
             base = nil, view = 0, hit = {}, target = nil, side = nil,
-            window = false, pending = false, expect = nil,
+            window = false, pending = false, cut = false, expect = nil,
         }
     end
 
     local function OnNotifyBegin(Name)
         local M = Move
         if not M then return end
-        if Name == "InvulnerabilityWindow" and M.n == 1 then
-            Hold()
-        elseif Name == "MeleeDamageWindow" then
+        if Name == "MeleeDamageWindow" then
             M.window = true
+            if M.n == 1 then Hold() end
             if M.n == 1 and M.base == nil then TakeBearings(M) end
             local Speed = Game.Settings.speed
             if Speed > 1 then
@@ -393,7 +445,7 @@ return function(Game, Core)
                 end
             end
         elseif Name == "MeleeAllowExit" and M.n >= M.total then
-            EndMove("done") -- the last slash is past its own invulnerability window
+            EndMove("done") -- the last slash is at the point where the game lets you act
         end
     end
 
@@ -401,14 +453,17 @@ return function(Game, Core)
         local M = Move
         if not M or Name ~= "MeleeDamageWindow" or not M.window then return end
         M.window = false
-        if M.n >= M.total then return end -- the last slash plays out
+        if M.n >= M.total then
+            GiveBack() -- the last slash's hit window has closed; it plays out as the game's own
+            return
+        end
         local _, _, MontageName, Position = Montage()
         if not Core.NaturalClose(MontageName, Position) then return end -- broken off: MeleeEnded ends the move
         M.pending = true
         Game.AtTick(function()
-            local Ok, Err = pcall(Next)
+            local Ok, Err = pcall(Cut)
             if not Ok then
-                Problem("the next slash", Err)
+                Problem("the cut", Err)
                 pcall(EndMove, "an error")
             end
         end)
@@ -416,9 +471,10 @@ return function(Game, Core)
 
     local function OnEnded()
         local M = Move
-        if not M or Cutting or M.pending then return end
+        if not M or Cutting or M.pending or M.cut then return end
         if M.n < M.total then
             EndMove("the game ended a slash early") -- a dash, a jump, a hit, or the game's refusal
+            Unstick()
         else
             EndMove("done")
         end
@@ -518,8 +574,8 @@ return function(Game, Core)
         if Word == "fan" or Word == "hop" or Word == "circle" then Word, Value = "mode", Word end
         if Value == nil then
             Out(Ar, "blade: the status. blade on|off, blade fan|hop|circle, blade swings <1-3>, blade speed <1-4>, "
-                .. "blade angle <0-90>, blade reach <100-3000>, blade radius <100-1000>, blade camera free|locked, "
-                .. "blade iframes on|off, blade reload, blade test")
+                .. "blade angle <0-90>, blade reach <100-3000>, blade radius <100-1000>, blade gap <0-200>, "
+                .. "blade camera free|locked, blade iframes on|off, blade reload, blade test")
             return
         end
         if Move then EndMove("a setting changed") end
