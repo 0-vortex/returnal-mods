@@ -488,6 +488,14 @@ All of the answers are `read in code`, untested. Open on the reverse-engineering
 - **An "improved sword"** by melee ability level 2: on the player's blade the level changes nothing (RE-162). It was written for a cut katana with a three-hit combo and a charged attack, which the shipped game never hands out. Not used.
 - **Giving items** through the pickup's collect calls, in the same mod. RE-157 says that route writes `Stats`, so the direct give stays.
 
+More leads, from the community-mods session's catalogue (`community-mods-leads.md` in the shared notes, 24 Dec). They are leads: nothing here is copied from a mod, and each is checked before it is built on.
+- **One more value of the no-cooldown pak** (JobesJoestar, Nexus 98; RE-161): the blade's `PreviousAttackBlendOutTime`, 0.2 to 0. It is the blade's own. It may matter for how swings blend when one follows another at once, so the plan for rate and hold can try it.
+- **A ray from the camera** (ChaddingtonDuck, on GitHub; read in its code, and its author reports it working on UE4SS 2.5.2): the engine's `LineTraceSingle` from the camera's place along its view, with the hit actor read from the result. Two uses here:
+  - the camera's direction, for the free camera mode (`PlayerCameraManager:GetCameraRotation`);
+  - a line-of-sight test for the chain, which the game's own target choice doesn't have.
+- **Enemies from Lua** (Str4ng3us, Nexus 111; read in its code): `FindAllOf("EnemyBase")` lists the enemies. It is the fallback for the chain's list if the enemy manager's query can't be called. The same mod deals damage with `HealthComponent:Drain`; that is way 3, and stays out.
+- **Mods that act every so many kills** (Nexus 53 and 59, not read yet): for the packaging session's heal rule, not for this mod.
+
 ## In-game checks
 
 Only what reading the code can't settle. Both are on the test profile, with Steam offline, after a backup and with the user's go-ahead for the install.
