@@ -106,6 +106,7 @@ local function Part(Object, Name)
     return Valid(Value) and Value or nil
 end
 
+Game.Part = Part
 function Game.Player() return Part(Game.Controller(), "Pawn") end
 function Game.Blade() return Part(Game.Player(), "CurrentMeleeWeapon") end           -- RE-149
 function Game.Abilities() return Part(Game.Player(), "AbilitySystemComponent") end   -- RE-153
@@ -277,7 +278,16 @@ if not OkSettings then
     Game.Settings, Game.Warnings = Core.Settings(nil)
 end
 
+-- The probe, once Game is complete. Without it the rest still works.
+local OkProbe, LoadedProbe = pcall(function() return Load("ab_probe")(Game, Core) end)
+if OkProbe and type(LoadedProbe) == "table" then
+    Probe = LoadedProbe
+else
+    Out(nil, "the probe could not be loaded: " .. tostring(LoadedProbe))
+end
+
 Out(nil, Core.VERSION .. " loaded: type blade in the console")
 ExecuteInGameThread(function()
     RegisterFrameHooks()
+    if Probe then pcall(Probe.RegisterHooks) end
 end)
