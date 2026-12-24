@@ -30,7 +30,7 @@ local STATICS = "/Script/Engine.Default__GameplayStatics"
 local CATEGORY = "SPEEDRUNKIT"
 local POLL_MS = 100
 local SAVE_MS = 400 -- a rules change is written this long after the last one
-local MESSAGE_S = 6 -- a change's result shows this long on the status row
+local ACT_MS = 700 -- a row that does something (a template, a set, a switch) does it once its value rests this long
 local BUILD_TRIES = 40 -- the tab's own widgets come a few ticks after it is made: every 50 ms, for 2 s
 local STOP, DIRECTIONS = 3, { 0, 1, 2, 3, 4, 5 } -- EUINavigationRule::Stop; Left, Right, Up, Down, Next, Previous
 
@@ -43,7 +43,7 @@ local BUTTON_STYLE = { "IsButton", "ToggleTopLine", "ExpectedPreviewState", "Opa
 local Actions = nil
 local Page = {
     tab = nil, button = nil, box = nil, rows = {}, index = nil, loop = 0,
-    weapon = nil, kept = {}, pending = nil, saveAt = nil, message = nil, messageUntil = nil,
+    weapon = nil, kept = {}, pending = nil, saveAt = nil, queued = {}, message = nil,
     steps = {}, seen = {}, builds = 0, problems = 0, last = "not built yet", watched = false, indexFixed = 0,
 }
 
@@ -97,12 +97,12 @@ local function Context()
     Page.kept = UI.Kept(Ctx.rules, Page.kept)
     Ctx.kept = Page.kept
     Ctx.weapon = Page.weapon
-    if Page.message and Page.messageUntil and Now() < Page.messageUntil then Ctx.message = Page.message end
     return Ctx
 end
 
+-- A change's result, for the log and srk_page: the page's own rows keep their length, so it isn't shown there.
 local function Say(Message)
-    Page.message, Page.messageUntil = Message, Now() + MESSAGE_S
+    Page.message = Message
     Out(Message)
 end
 
@@ -414,12 +414,12 @@ local function Do(Act)
 end
 
 -- Every row's values and index as srk_ui gives them now; a spinner's values are filled again only when
--- they differ.
+-- they differ. A row whose change waits (Page.queued) keeps the value picked on it.
 local function Refresh()
     local Specs = UI.Rows(Context())
     for i, R in ipairs(Page.rows) do
         local Spec = Specs[i]
-        if Spec and Spec.id == R.id then
+        if Spec and Spec.id == R.id and not Page.queued[R.id] then
             local Same = #Spec.values == #R.values
             for j = 1, #Spec.values do
                 if Same and Spec.values[j] ~= R.values[j] then Same = false end
@@ -440,10 +440,30 @@ local function Alive()
     return Valid(Page.tab) and Valid(Page.button) and Valid(Page.box)
 end
 
+-- The changes that wait, done: those whose row has rested (or all of them, Now = nil). True if any was.
+local function RunQueued(At)
+    local Due = {}
+    for Id, Q in pairs(Page.queued) do
+        if At == nil or At >= Q.at then Due[#Due + 1] = { id = Id, q = Q } end
+    end
+    table.sort(Due, function(A, B) return A.q.at < B.q.at end)
+    for _, D in ipairs(Due) do
+        Page.queued[D.id] = nil
+        Do(D.q.act)
+    end
+    return #Due > 0
+end
+
 -- The page's widgets forgotten: the menu that held them was closed, and they go when the game frees it.
 local function Forget()
     Page.tab, Page.button, Page.box, Page.rows, Page.index = nil, nil, nil, {}, nil
     Page.loop = Page.loop + 1
+end
+
+-- Before the page goes: what was picked on it is done, and written.
+local function Finish()
+    RunQueued(nil)
+    Flush()
 end
 
 -- While our page is the one shown, the tab's category index should be ours: the tab's Restore Defaults
@@ -472,7 +492,7 @@ local function Poll(Mine)
         Actions.AtTick(function()
             if Page.loop ~= Mine then return end
             if not Alive() then
-                Flush()
+                Finish()
                 Forget()
                 return
             end
@@ -485,7 +505,7 @@ local function Poll(Mine)
             else
                 Page.hidden = (Page.hidden or 0) + 1
                 if (Page.seenVisible and Page.hidden >= 3) or Page.hidden >= 600 then
-                    Flush()
+                    Finish()
                     Page.last = Page.last .. "; the menu was closed"
                     Forget()
                     return
@@ -500,18 +520,21 @@ local function Poll(Mine)
                         if I and R.index and I ~= R.index then
                             local Act = UI.Choose(Context(), R.id, I)
                             R.index = I
-                            if Act then Do(Act) end
+                            if Act and Act.kind ~= "rules" and Act.kind ~= "weapon" then
+                                -- done once the value rests: going through a list does only the last one
+                                Page.queued[R.id] = { act = Act, at = Now() + ACT_MS / 1000 }
+                            else
+                                Page.queued[R.id] = nil -- back on the value in effect: nothing waits
+                                if Act then Do(Act) end
+                            end
                             Changed = true
                             break -- one change a tick: the rows are built again from it
                         end
                     end
                 end
+                if RunQueued(Now()) then Changed = true end
                 if Page.saveAt and Now() >= Page.saveAt then
                     Flush()
-                    Changed = true
-                end
-                if Page.messageUntil and Now() >= Page.messageUntil then
-                    Page.message, Page.messageUntil = nil, nil
                     Changed = true
                 end
                 if Changed then Refresh() end
@@ -529,7 +552,7 @@ local function Attach(Tab, Tries)
     if not Valid(Tab) or ClassName(Tab) ~= HOST_TAB or IsTemplate(Tab) then return end
     if Page.tab == Tab and Alive() then return end
     if Page.tab ~= nil and Page.tab ~= Tab then
-        Flush()
+        Finish()
         Forget() -- a new menu: the old one's page is gone with it
     end
     local Left = Try(function() return Tab.LeftHandVBox end)
@@ -632,9 +655,9 @@ end
 
 -- srk_status' lines about the page.
 function Menu.StatusLines(Line)
-    Line(string.format("Settings page: %s; tab watch %s, builds %d, problems %d, category index set by SpeedrunKit %d times%s", Page.last,
+    Line(string.format("Settings page: %s; tab watch %s, builds %d, problems %d, category index set by SpeedrunKit %d times%s%s", Page.last,
         Page.watched and "registered" or "not registered", Page.builds, Page.problems, Page.indexFixed,
-        Page.pending and ", a change waits to be written" or ""))
+        Page.pending and ", a change waits to be written" or "", Page.message and ("; last change: " .. Page.message) or ""))
     if #Page.steps > 0 then Line("Settings page, last build: " .. table.concat(Page.steps, "; ")) end
     if Menu.fromPage ~= nil then
         Line("Settings page's choices (" .. UI.PAGE .. "): " .. (Menu.fromPage and "in effect over settings.lua"

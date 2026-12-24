@@ -77,7 +77,7 @@ local function Pick(Tab, Title, Value, Seconds)
     for i, V in ipairs(R.values) do
         if V == Value then
             R.spinner.SelectedIndex = i - 1
-            Fake.Run(Seconds or 0.25)
+            Fake.Run(Seconds or 1) -- a row that acts does so once its value rests 0.7 s
             return true
         end
     end
@@ -117,8 +117,19 @@ local Page = Switcher:GetChildAt(1)
 Check("the page's look", Page and Page.Visibility == 3)
 Check("the page's slot", Page and Page.Slot.Padding.Right == 60)
 local All = Rows(Tab)
--- 7 SpeedrunKit, 5 overlay, 4 switches, 11 alt-fires, 4 Disgorgers, the weapon and its 6 pools, 8 layout, 3 Tower
-Check("rows", #All == 49, #All)
+-- 8 SpeedrunKit, 5 overlay, 4 switches, 11 alt-fires, 4 Disgorgers, the weapon and its 6 pools, 8 layout, 3 Tower
+Check("rows", #All == 50, #All)
+-- A value fits one line of the game's spinner: 18 characters for the page's own texts (the game's trait names aside)
+local Long = {}
+local Pools = { ["Alt-fire"] = true, ["Tier 1"] = true, ["Tier 2"] = true, ["Tier 3"] = true, ["Tier 4"] = true, ["Never"] = true }
+for _, R in ipairs(All) do
+    if not Pools[R.title:match(": (.+)$") or R.title] then
+        for _, V in ipairs(R.values) do
+            if #V > 18 then Long[#Long + 1] = R.title .. ": " .. V end
+        end
+    end
+end
+Check("the page's own values are short", #Long == 0, table.concat(Long, "; "))
 local Lines = 0
 for i = 0, Page:GetChildrenCount() - 1 do
     if Page:GetChildAt(i).__classname == "WBP_HorizontalLinePlain_C" then Lines = Lines + 1 end
@@ -137,7 +148,8 @@ for _, R in ipairs(All) do
     if R.title:find("[<>]") then Bad[#Bad + 1] = R.title .. " markup" end
 end
 Check("every row filled, unfocusable, owned and moved through by index", #Bad == 0, table.concat(Bad, "; "))
-Check("the status row", Shown(Tab, "SpeedrunKit 0.8.0") == "default 65c862", Shown(Tab, "SpeedrunKit 0.8.0"))
+Check("the status row", Shown(Tab, "SpeedrunKit 0.8.0") == "default", Shown(Tab, "SpeedrunKit 0.8.0"))
+Check("the fingerprint row", Shown(Tab, "Fingerprint") == "65c862", Shown(Tab, "Fingerprint"))
 Check("no section name on the first section", All[1].title == "SpeedrunKit 0.8.0", All[1].title)
 Check("a section's first row names it", Row(Tab, "OVERLAY: Overlay at start-up") ~= nil)
 Check("the Disgorgers", Row(Tab, "Absolution Disgorger") ~= nil)
@@ -145,7 +157,13 @@ Check("the rules set", Shown(Tab, "Rules set") == "default")
 Check("the game's own rows untouched", Tab.ValueAimAssist.Values:GetArrayNum() == 4 and Tab.MainSettingsScrollBox:GetChildrenCount() == 2)
 
 -- A template copied into ui ------------------------------------------------------------------------
+-- Going through the template list: only the value it rests on is copied
+Check("pass glitchless", Pick(Tab, "Template of ui", "glitchless", 0.25))
+Check("the row keeps the value picked while it waits", Shown(Tab, "Template of ui") == "glitchless")
+Check("pass tower", Pick(Tab, "Template of ui", "tower", 0.25))
 Check("pick glitched", Pick(Tab, "Template of ui", "glitched"))
+Check("only glitched was copied", Logged("ui is a copy of glitchless") == nil and Logged("ui is a copy of tower") == nil
+    and Logged("ui is a copy of glitched") ~= nil)
 local Ui = Read("/tmp/srk/state/ui.lua")
 Check("ui.lua written", Ui ~= nil)
 Check("ui.lua names its template", Ui and Ui:find("\n-- from: glitched 086580f5\n", 1, true) ~= nil)
@@ -154,13 +172,12 @@ Check("settings.lua never written", Read("/tmp/srk/settings.lua") == Shipped)
 local function PageFile() return Read("/tmp/srk/state/page.lua") or "" end
 Check("state/page.lua: rules = ui", PageFile():find('rules = "ui"', 1, true) ~= nil, PageFile())
 Check("state/page.lua: settings.lua's fingerprint", PageFile():find('settings = "%x+"') ~= nil)
-Check("the message", (Shown(Tab, "SpeedrunKit 0.8.0") or ""):find("^ui is a copy of glitched") ~= nil, Shown(Tab, "SpeedrunKit 0.8.0"))
-Fake.Run(7)
-Check("the status after the message", Shown(Tab, "SpeedrunKit 0.8.0") == "ui:glitched 5eb215", Shown(Tab, "SpeedrunKit 0.8.0"))
+Check("the status", Shown(Tab, "SpeedrunKit 0.8.0") == "ui:glitched", Shown(Tab, "SpeedrunKit 0.8.0"))
+Check("the fingerprint", Shown(Tab, "Fingerprint") == "5eb215", Shown(Tab, "Fingerprint"))
 Check("the rules set row", Shown(Tab, "Rules set") == "ui")
 Check("the template row", Shown(Tab, "Template of ui") == "glitched")
 Check("glitched's lockdowns", Shown(Tab, "Lockdowns") == "forced only")
-Check("glitched's Citadel seeds", Shown(Tab, "Derelict Citadel") == "kept: 103 seeds, one drawn", Shown(Tab, "Derelict Citadel"))
+Check("glitched's Citadel seeds", Shown(Tab, "Derelict Citadel") == "103 seeds", Shown(Tab, "Derelict Citadel"))
 local Status = Output("srk_status")
 Check("srk_status names ui's copy", Status:find('"ui"', 1, true) ~= nil and Status:find("shown as ui:glitched", 1, true) ~= nil,
     Status:match("[^\n]*rules: [^\n]*"))
@@ -170,16 +187,17 @@ Check("the Spitmaw", Pick(Tab, "Weapon", "Spitmaw Blaster"))
 Check("its tier 2 shown", Shown(Tab, "Tier 2") == "Rapid Spitter", Shown(Tab, "Tier 2"))
 Check("tier 2 Explosive Spit", Pick(Tab, "Tier 2", "Explosive Spit", 0.15))
 Check("not written at once", (Read("/tmp/srk/state/ui.lua") or ""):find('tier2 = "Explosive Spit"', 1, true) == nil)
-Check("the template row says changed at once", Shown(Tab, "Template of ui") == "glitched, changed", Shown(Tab, "Template of ui"))
+Check("the template row says changed at once", Shown(Tab, "Template of ui") == "glitched*", Shown(Tab, "Template of ui"))
 Fake.Run(0.6)
 Ui = Read("/tmp/srk/state/ui.lua") or ""
 Check("written after the pause", Ui:find('["Spitmaw Blaster"] = { altfire = "Trackerswarm", tier1 = "Slug Shot", tier2 = "Explosive Spit" },', 1, true) ~= nil)
 Check("the header kept", Ui:find("\n-- from: glitched 086580f5\n", 1, true) ~= nil)
 Fake.Run(7)
-Check("ui:glitched*", (Shown(Tab, "SpeedrunKit 0.8.0") or ""):find("^ui:glitched%* %x%x%x%x%x%x$") ~= nil, Shown(Tab, "SpeedrunKit 0.8.0"))
+Check("ui:glitched*", Shown(Tab, "SpeedrunKit 0.8.0") == "ui:glitched*" and (Shown(Tab, "Fingerprint") or ""):find("^%x%x%x%x%x%x$") ~= nil
+    and Shown(Tab, "Fingerprint") ~= "5eb215", Shown(Tab, "SpeedrunKit 0.8.0"))
 Check("the same pick again", Pick(Tab, "Tier 2", "Rapid Spitter", 1))
 Fake.Run(7)
-Check("is the copy again", Shown(Tab, "SpeedrunKit 0.8.0") == "ui:glitched 5eb215", Shown(Tab, "SpeedrunKit 0.8.0"))
+Check("is the copy again", Shown(Tab, "SpeedrunKit 0.8.0") == "ui:glitched" and Shown(Tab, "Fingerprint") == "5eb215", Shown(Tab, "SpeedrunKit 0.8.0"))
 Check("a custom value can't be picked", Row(Tab, "Tier 2") and #Row(Tab, "Tier 2").values == 3)
 
 -- Alt-fires, layouts, the Tower -----------------------------------------------------------------------
@@ -187,9 +205,9 @@ Check("Proximity Mine never", Pick(Tab, "ALT-FIRES: Blast Shell", "allowed") and
 Fake.Run(1)
 Check("in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find('"Proximity Mine"', 1, true) ~= nil)
 Check("Citadel the game's", Pick(Tab, "Derelict Citadel", "the game's", 1))
-Check("the kept list still offered", Row(Tab, "Derelict Citadel") and Row(Tab, "Derelict Citadel").values[3] == "kept: 103 seeds, one drawn")
-Check("a Tower part", Pick(Tab, "Tower part", "on, offline only", 1))
-Check("its start weapon", Pick(Tab, "Start weapon", "Electropylon Driver", 1))
+Check("the kept list still offered", Row(Tab, "Derelict Citadel") and Row(Tab, "Derelict Citadel").values[3] == "103 seeds")
+Check("a Tower part", Pick(Tab, "Tower part", "on", 1))
+Check("its start weapon", Pick(Tab, "Start weapon", "Electropylon", 1))
 Fake.Run(1)
 Check("the Tower part in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find('tower = { start_weapon = "Electropylon Driver" },', 1, true) ~= nil)
 
@@ -204,7 +222,7 @@ Check("the key in effect only from the next start", Output("srk_status"):find("(
 Check("lockdowns forced now", Pick(Tab, "Lockdowns now", "forced only"))
 Check("srk_lockdowns agrees", Output("srk_lockdowns"):find("forced", 1, true) ~= nil)
 Check("practice start 12", Pick(Tab, "Practice start", "12"))
-Check("practice: refused at the title screen", (Shown(Tab, "SpeedrunKit 0.8.0") or ""):find("^practice") ~= nil, Shown(Tab, "SpeedrunKit 0.8.0"))
+Check("practice: refused at the title screen", Logged("practice: the game's proficiency settings are not loaded yet") ~= nil)
 Check("practice: the row back to off", Shown(Tab, "Practice start") == "off", Shown(Tab, "Practice start"))
 Check("rules off", Pick(Tab, "Rules", "off until restart"))
 Check("srk_status says off", Output("srk_status"):find("rules: off", 1, true) ~= nil)
@@ -229,7 +247,7 @@ local Tab2 = Fake.GameplayTab()
 Fake.Made("/Script/Returnal.SysSettingsTab", Tab2)
 Fake.Run(0.5)
 Check("built again", Tab2.LeftHandVBox:GetChildrenCount() == 2)
-Check("the same rules shown", Shown(Tab2, "Template of ui") == "glitched, changed" and Shown(Tab2, "Proximity Mine") == "never")
+Check("the same rules shown", Shown(Tab2, "Template of ui") == "glitched*" and Shown(Tab2, "Proximity Mine") == "never")
 Check("the weapon kept for the session", Shown(Tab2, "Weapon") == "Spitmaw Blaster")
 Check("the old tab untouched", Tab.LeftHandVBox:GetChildrenCount() == 2)
 
@@ -238,14 +256,14 @@ Check("glitchless over the changed ui", Pick(Tab2, "Template of ui", "glitchless
 Check("ui-backup.lua kept", (Read("/tmp/srk/state/ui-backup.lua") or ""):find('"Proximity Mine"', 1, true) ~= nil)
 Check("ui is glitchless", (Read("/tmp/srk/state/ui.lua") or ""):find("\n-- from: glitchless ", 1, true) ~= nil)
 Fake.Run(7)
-Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.8.0") == "ui:glitchless be51fe", Shown(Tab2, "SpeedrunKit 0.8.0"))
+Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.8.0") == "ui:glitchless" and Shown(Tab2, "Fingerprint") == "be51fe", Shown(Tab2, "SpeedrunKit 0.8.0"))
 
 -- 0.7.0's trait level by the weapon's level, in the tower set
 Check("the trait level offers by weapon level", Row(Tab2, "Trait level") and Row(Tab2, "Trait level").values[2] == "by weapon level")
 Check("tower into ui", Pick(Tab2, "Template of ui", "tower"))
 Check("tower's trait level shown", Shown(Tab2, "Trait level") == "by weapon level", Shown(Tab2, "Trait level"))
 Check("tower's locked traits shown", Shown(Tab2, "Locked traits") == "none locked", Shown(Tab2, "Locked traits"))
-Check("tower's part shown", Shown(Tab2, "Tower part") == "on, offline only" and Shown(Tab2, "Tower only") == "yes")
+Check("tower's part shown", Shown(Tab2, "Tower part") == "on" and Shown(Tab2, "Tower only") == "yes")
 Check("tower in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find("trait_level = 0,", 1, true) ~= nil)
 
 -- The console ----------------------------------------------------------------------------------------

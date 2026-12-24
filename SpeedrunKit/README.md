@@ -227,7 +227,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
 SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gameplay, SPEEDRUNKIT**, below the game's GAMEPLAY category (0.8.0). It is made of the game's own setting rows, so you move through it like the game's: up and down, left and right to change a value, or the arrows with the mouse. The help line of each row says what it does. It sits on the Gameplay tab rather than Controls, where the Native Gyro mod adds its own category. The way it is added follows Native Gyro's (lud-berthe/Returnal-Native-Gyro, MIT, by neolud), rebuilt in Lua.
 
-- **SpeedrunKit:** the rules in effect and the start of their fingerprint, as the overlay's first line shows them, and after a change what it did. Then the switches the console commands give, as they do:
+- **SpeedrunKit** and **Fingerprint:** the rules in effect and the start of their fingerprint, as the overlay's first line shows them. What a change did goes to the log and `srk_page`, not to the page, whose rows keep their length so the page doesn't move. Then the switches the console commands give, as they do:
   - **Rules set:** the set in use, also kept for the next start (`srk_use` changes it until a restart only);
   - **Template of ui:** copies `default`, `glitched`, `glitchless` or `tower` (or the set in use, when it is one of yours) into `ui`, and uses `ui`;
   - **Rules:** on, or off until the game is restarted (`srk_off`, `srk_apply`);
@@ -240,10 +240,12 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
   - each alt-fire: allowed, or never on any weapon (`disabled_altfires`);
   - each Disgorger: allowed, or replaced by an allowed one (`disabled_consumables`);
   - a weapon, then its alt-fire, its four tiers and one trait it never rolls: the game's own, or one of the pool by name;
-  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` stay "kept: 103 seeds, one drawn"), and the other story states;
+  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` show as "103 seeds"), and the other story states;
   - the Tower part, Tower only, and the Tower's start weapon.
 
   A rule the page can't show by itself, such as a pool with chances (`{ ["Leech Rounds"] = 1, ["Payload Rounds"] = 0.5 }`), shows as `custom: ...` and stays as it is until you pick another value.
+
+  A row that does something, such as the template, the rules set, an overlay setting or a switch, does it once its value has rested for 0.7 s: going through a list, say from glitchless past tower and default to glitched, copies only glitched. Closing the menu does it at once. A rule changed in the rules section shows at once and is written 0.4 s after the last change. Weapons go by shorter names on the page (Sidearm SD-M8, Tachyomatic, Electropylon, Thermogenic, Coilspine), so every value fits one line.
 
 **The set `ui`.** The page reads and writes one rules set, `state/ui.lua`, and uses it from the first change:
 - The first change on the page copies the set in use into `ui` and changes it there. The template row copies a set into `ui` on purpose. Every later change writes `ui` again, and the page keeps `ui` as its rules set for the next start.

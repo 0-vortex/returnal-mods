@@ -479,7 +479,19 @@ UI.PICKS = {
     ["Echoing Ruins"] = 2570108076, ["Fractured Wastes"] = 2261624291, ["Abyssal Scar"] = 2947551009,
 }
 local GAME = "the game's"
-local MAX_TEXT = 30 -- a value's text is cut to this many characters
+-- A value's text is cut to this many characters. The game's spinner wraps its text at 240 px, and a row
+-- whose value goes from one line to two moves every row below it, so the page's own texts stay short; the
+-- game's trait names are shown as the game writes them.
+local MAX_TEXT = 18
+-- The weapons by shorter names, for the page's values.
+UI.SHORT = {
+    BP_Player_Pistol_WithTraits_C = "Sidearm SD-M8", BP_Player_BionicShotgun_WithTraits_C = "Spitmaw Blaster",
+    BP_Player_GooGun_WithTraits_C = "Rotgland Lobber", BP_Player_KineticRifle_WithTraits_C = "Tachyomatic",
+    BP_Player_PinPointer_WithTraits_C = "Hollowseeker", BP_Player_ShellCaster_WithTraits_C = "Pyroshell Caster",
+    BP_Player_PylonLauncher_WithTraits_C = "Electropylon", BP_Player_RocketLauncher_WithTraits_C = "Thermogenic",
+    BP_Player_DiscLauncher_WithTraits_C = "Coilspine", BP_Player_CrystalGun_WithTraits_C = "Dreadbound",
+}
+local function ShortWeapon(Row) return UI.SHORT[Row] or Core.WeaponName(Row) end
 
 local function Short(Text)
     Text = tostring(Text)
@@ -558,13 +570,17 @@ end
 
 local function LiveRows(Ctx)
     local Rows = {}
+    -- What the overlay's first line shows, on two rows that keep one line each: the set, then the fingerprint.
     local Print = type(Ctx.fingerprint) == "string" and Ctx.fingerprint:sub(1, 6) or "-"
-    local Status = Ctx.message or (Ctx.error and "rules error: see srk_status")
-        or ((Ctx.off and "off: " or "") .. tostring(Ctx.label or Ctx.set) .. " " .. Print)
+    local Status = Ctx.error and "rules error" or (Ctx.off and "rules off") or tostring(Ctx.label or Ctx.set)
     Rows[#Rows + 1] = { id = "status", label = "SpeedrunKit " .. tostring(Ctx.version or Core.VERSION),
-        help = "The rules in effect and the start of their file's fingerprint, as the overlay's first line shows them;"
-            .. " \"*\" after a set's name: ui was changed since it was copied from it. After a change, what it did.",
+        help = "The rules in effect, as the overlay's first line names them: \"*\" after a set's name means ui was"
+            .. " changed since it was copied from it. srk_status says more, and why a change did nothing.",
         values = { Short(Status) }, index = 1 }
+    Rows[#Rows + 1] = { id = "print", label = "Fingerprint",
+        help = "The start of the rules file's fingerprint, as the overlay shows it: an unchanged copy of a shipped set"
+            .. " always has the same one (README, \"Checking a run's rules\").",
+        values = { Print }, index = 1 }
     local Sets = UI.SetNames(Ctx.set)
     Rows[#Rows + 1] = { id = "set", label = "Rules set",
         help = "The rules set in use, kept for the next start (state/page.lua). Any change below writes the set \"ui\" and uses it.",
@@ -572,7 +588,7 @@ local function LiveRows(Ctx)
     local Names, From = TemplateNames(Ctx)
     local Values, Index = Texts(Names), IndexIn(Names, From) or 1
     if Ctx.set == UI.SET and Ctx.changed then
-        Values[#Values + 1] = Short(tostring(From) .. ", changed")
+        Values[#Values + 1] = Short(tostring(From) .. "*")
         Index = #Values
     elseif Ctx.set == UI.SET and not (type(Ctx.meta) == "table" and Ctx.meta.from) then
         Values[#Values + 1] = "ui, by hand"
@@ -648,7 +664,7 @@ end
 local function SeedText(V)
     if type(V) == "table" and IsList(V) then
         if #V == 1 then return tostring(V[1]) end
-        return #V .. " seeds, one drawn"
+        return #V .. " seeds"
     end
     return Describe(V)
 end
@@ -701,11 +717,12 @@ local function RuleRows(Ctx)
     end
     local Weapons, Selected = {}, 1
     for i, W in ipairs(Core.WEAPONS) do
-        Weapons[i] = Core.WeaponName(W.row)
+        Weapons[i] = ShortWeapon(W.row)
         if W.row == Ctx.weapon then Selected = i end
     end
     local Row = Core.WEAPONS[Selected].row
-    Rows[#Rows + 1] = { id = "weapon", section = "Weapons", label = "Weapon", help = "The weapon the rows below are for.",
+    Rows[#Rows + 1] = { id = "weapon", section = "Weapons", label = "Weapon",
+        help = "The weapon the rows below are for: Modified Sidearm SD-M8, Spitmaw Blaster, Rotgland Lobber, Tachyomatic Carbine, Hollowseeker, Pyroshell Caster, Electropylon Driver, Thermogenic Launcher, Coilspine Shredder or Dreadbound.",
         values = Weapons, index = Selected, rows = Core.WEAPONS }
     local R = C.weapons and C.weapons[Row] or {}
     for _, Pool in ipairs(POOL_KEYS) do
@@ -722,7 +739,7 @@ local function RuleRows(Ctx)
         local V = S and S[B.name] or nil
         local Values, Choices = { GAME }, { false }
         local Pick = UI.PICKS[B.name]
-        if Pick then Values[#Values + 1], Choices[#Choices + 1] = tostring(Pick) .. " (0.2.0 pick)", Pick end
+        if Pick then Values[#Values + 1], Choices[#Choices + 1] = tostring(Pick), Pick end
         local Kept = type(Ctx.kept) == "table" and Ctx.kept[B.name] or nil
         local Index = 1
         if V ~= nil then
@@ -730,39 +747,41 @@ local function RuleRows(Ctx)
             else Kept = V end
         end
         if Kept ~= nil and Kept ~= Pick then
-            Values[#Values + 1], Choices[#Choices + 1] = Short("kept: " .. SeedText(Kept)), Kept
+            Values[#Values + 1], Choices[#Choices + 1] = Short(SeedText(Kept)), Kept
             if V ~= nil and Index == 1 then Index = #Values end
         end
         Rows[#Rows + 1] = { id = "seed:" .. B.name, section = "Layouts", label = B.name,
-            help = "This biome's layout: one seed, or a list of which one is drawn at each read of the rules.",
+            help = "This biome's layout: the game's own; " .. (Pick and (tostring(Pick) .. ", SpeedrunKit 0.2.0's pick (the shortest route in its story state); ") or "")
+                .. "or the seed or list of seeds the set had (\"103 seeds\": one is drawn at each read of the rules).",
             values = Values, index = Index, choices = Choices, biome = B.name }
     end
     Rows[#Rows + 1] = { id = "seeds_others", section = "Layouts", label = "Other story states",
         help = "The story states no seed above belongs to: the layout table's default for each, or random.",
-        values = { "the table's default", "random" }, index = (S and S.others == "random") and 2 or 1 }
+        values = { "default", "random" }, index = (S and S.others == "random") and 2 or 1 }
     local T = C.tower
     local Part = type(T) == "table" and T or nil
     Rows[#Rows + 1] = { id = "tower", section = "Tower of Sisyphus", label = "Tower part",
-        help = "With it, while the game is offline, the set's picks apply in the Tower and its door hands out the start weapon.",
-        values = { "none: left to the game", "on, offline only", "off (kept)" },
+        help = "None: the Tower is left to the game. On: while the game is offline, the set's picks apply in the Tower and its door hands out the start weapon. Off: the part stays in the set, unused.",
+        values = { "none", "on", "off" },
         index = Part == nil and 1 or (Part.enabled == false and 3 or 2) }
     -- Without a Tower part its two rows stay, with one value, so the page keeps the same rows.
-    local Only = Bool("tower_only", "Tower only", "Yes: the main game is left to the game.", Part and Part.only == true,
-        "no: main game too", "yes")
-    local Starts, StartIndex = { "the sidearm (game's)" }, 1
+    local Only = Bool("tower_only", "Tower only", "Yes: the main game is left to the game. No: the set applies there too.",
+        Part and Part.only == true, "no", "yes")
+    local Starts, StartIndex, StartRows = { GAME }, 1, { false }
     for i, W in ipairs(Core.WEAPONS) do
-        Starts[#Starts + 1] = Core.WeaponName(W.row)
+        Starts[#Starts + 1], StartRows[#StartRows + 1] = ShortWeapon(W.row), W.row
         if Part and type(Part.start_weapon) == "string" and Part.start_weapon ~= "" then
             local Found = Core.FindWeapon(Part.start_weapon)
             if Found and Found.row == W.row then StartIndex = i + 1 end
         end
     end
     if Part and StartIndex == 1 and Part.start_weapon ~= nil and Part.start_weapon ~= "" then
-        Starts[#Starts + 1] = Short("custom: " .. Describe(Part.start_weapon))
+        Starts[#Starts + 1] = Short("custom: " .. Describe(Part.start_weapon)) -- no entry in StartRows
         StartIndex = #Starts
     end
     local Start = { id = "tower_start", label = "Start weapon",
-        help = "The gun the Tower's door hands out, at every restart inside the Tower too.", values = Starts, index = StartIndex }
+        help = "The gun the Tower's door hands out, at every restart inside the Tower too; the game's own: the Modified Sidearm SD-M8.",
+        values = Starts, index = StartIndex, rows = StartRows }
     if not Part then
         Only.values, Only.index = { "(no Tower part)" }, 1
         Start.values, Start.index = { "(no Tower part)" }, 1
@@ -810,6 +829,7 @@ function UI.Choose(Ctx, Id, Index)
     local R = RowOf(Rows, Id)
     if not R or type(Index) ~= "number" or Index < 1 or Index > #R.values or Index == R.index then return nil end
     if Id == "set" then return { kind = "use", set = R.values[Index] } end
+    if Id == "status" or Id == "print" then return nil end
     if Id == "template" then
         local Name = R.names[Index]
         if Name == nil then return nil end -- the "changed" value: what ui is now
@@ -877,8 +897,9 @@ function UI.Choose(Ctx, Id, Index)
         C.tower.only = Index == 2 or nil
     elseif Id == "tower_start" then
         if not C.tower then return nil end
-        if R.values[Index]:find("^custom: ") then return nil end
-        C.tower.start_weapon = Index > 1 and R.values[Index] or nil
+        local Row = R.rows[Index]
+        if Row == nil then return nil end -- the custom value: what the set has now
+        C.tower.start_weapon = Row and Core.WeaponName(Row) or nil
     else
         return nil
     end
