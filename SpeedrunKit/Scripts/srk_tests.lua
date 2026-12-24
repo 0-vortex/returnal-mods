@@ -1,14 +1,14 @@
 -- Tests for srk_core.lua. They use no UE4SS call.
 --   In game:   srk_selftest (in the console)
 --   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
---     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+--     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns"), require("srk_nemesis")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 --
 -- Returns function(Core, Print, Sets, Seeds, Layouts, Overlay) -> passed, failed. Sets, when given, holds the tables the
 -- shipped rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
--- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, likewise.
+-- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, and Nemesis srk_nemesis, likewise.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -709,6 +709,61 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
     if Overlay then
         Check("overlay: the room's class with forced lockdowns", Overlay.Compose("extended",
             { roomIndex = 7, roomName = "AF_Mainpath_03", roomClass = "random" }):find("\nroom 7 AF_Mainpath_03 (random)\n", 1, true) ~= nil)
+    end
+    if Nemesis then
+        -- Floor pieces with whoever listens to their end-play: one platform holder each, in no fixed order,
+        -- and the boss, which is not SpeedrunKit's to remove.
+        local function Arena(HolderCount, PieceCount)
+            local Holders, Pieces = {}, {}
+            for i = 1, HolderCount do Holders[i] = { "holder " .. i } end
+            for i = 1, PieceCount do
+                Pieces[i] = { boss = true }
+                local Holder = Holders[PieceCount + 1 - i]
+                if Holder then Pieces[i][Holder] = true end
+            end
+            return Holders, Pieces
+        end
+        local function Unbind(Holder, Piece) Piece[Holder] = nil end
+        local function Listening(Holders, Pieces)
+            local N = 0
+            for _, Piece in ipairs(Pieces) do
+                for _, Holder in ipairs(Holders) do
+                    if Piece[Holder] then N = N + 1 end
+                end
+            end
+            return N
+        end
+        do
+            local Holders, Pieces = Arena(3, 3)
+            local Problem = Nemesis.Release(Holders, Pieces, Unbind)
+            Check("nemesis: no holder is left listening to a floor piece", Listening(Holders, Pieces) == 0,
+                Listening(Holders, Pieces) .. " still listen")
+            Check("nemesis: other listeners stay", Pieces[1].boss and Pieces[2].boss and Pieces[3].boss)
+            Check("nemesis: a whole arena is no problem", Problem == nil, Problem)
+        end
+        do
+            local Holders, Pieces = Arena(3, 3)
+            local Problem = Nemesis.Release(Holders, Pieces, function(Holder, Piece)
+                if Holder == Holders[1] then error("no such function", 0) end
+                Unbind(Holder, Piece)
+            end)
+            Check("nemesis: a failing unbind is reported", Problem == "the game's unbind failed: no such function", Problem)
+            Check("nemesis: a failing unbind doesn't stop the others", Listening(Holders, Pieces) == 1,
+                Listening(Holders, Pieces) .. " still listen")
+        end
+        do
+            local _, Lost = nil, Nemesis.Release((Arena(1, 3)), select(2, Arena(1, 3)), Unbind)
+            Check("nemesis: lost holders are reported",
+                Lost == "only 1 of 3 platform holders is left, so the platform will not split in phase 2", Lost)
+            local Bare = Nemesis.Release((Arena(3, 2)), select(2, Arena(3, 2)), Unbind)
+            Check("nemesis: missing floor pieces are reported", Bare == "only 2 of 3 floor pieces were found", Bare)
+        end
+        Check("nemesis: only the arena's own room", Nemesis.IsArena("CI_Boss_00") == true
+            and Nemesis.IsArena("CI_PreBoss_00") == false and Nemesis.IsArena(nil) == false)
+        Check("nemesis: srk_status without the arena", Nemesis.Now(0, 0) == "the arena is not loaded", Nemesis.Now(0, 0))
+        Check("nemesis: srk_status with a whole platform", Nemesis.Now(3, 3) == "3 of 3 platform holders", Nemesis.Now(3, 3))
+        Check("nemesis: srk_status with the game's bug",
+            Nemesis.Now(0, 3) == "0 of 3 platform holders, so the platform will not split in phase 2", Nemesis.Now(0, 3))
     end
     return Passed, Failed
 end

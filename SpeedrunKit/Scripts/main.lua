@@ -23,7 +23,7 @@
 --   srk_proficiency 0-30|off  practice starts: cycles begin at that proficiency
 --   srk_overlay [none|minimal|extended]  the overlay's mode; without a name it cycles, like its key (F6)
 --   srk_lockdowns forced|all|off  forced lockdowns only, or every lockdown as in the game; off: the set's own
---   srk_selftest   the tests of the rules, layout, overlay and lockdown logic
+--   srk_selftest   the tests of the rules, layout, overlay, lockdown and Nemesis logic
 --
 -- Status: the rolls (0.1.0) and the layouts (0.2.0) tested in game on 23 Dec 2026; the overlay (0.3.0)
 -- seen in game on 24 Dec, left-justified and outlined; forced lockdowns only (0.4.0): its hooks and the
@@ -149,6 +149,7 @@ local Seeds = Load("srk_seeds")
 pcall(math.randomseed, os.time())
 local Overlay = Load("srk_overlay")
 local Lockdowns = Load("srk_lockdowns")
+local Nemesis = Load("srk_nemesis")
 
 local RulesPath = nil
 local SetName = nil
@@ -1570,6 +1571,97 @@ local function LockdownLines(Ar)
     if Why then Out(Ar, "  " .. Why) end
 end
 
+-- Nemesis' platform (srk_nemesis; RESEARCH.md, R46) -------------------------------------------------
+-- The holders that split Nemesis' platform destroy themselves when the arena is hidden and shown again
+-- within 3 seconds, because they listen to their floor piece's end of play. They begin to listen at every
+-- show of the arena, so at every show SpeedrunKit stops them, with the game's own UnbindAllEvents: the
+-- hook is on the room actor's handler for a shown level, which the engine calls after the level's actors
+-- have begun play. Nothing else of the arena or the fight changes. Not with the rules off, in a daily
+-- challenge or in the Tower. The log has a line each time the arena is shown or hidden, so its times say
+-- whether the arena was back within the 3 seconds.
+local LEVEL_SHOWN = "/Script/Returnal.LevelGenRoomStreamingActor:OnLevelShown"
+local LEVEL_HIDDEN = "/Script/Returnal.LevelGenRoomStreamingActor:OnLevelHidden"
+local UNBIND_CDO = "/Script/HMQGame.Default__HMQGameBlueprintLibrary"
+local Platform = { hooks = {}, runs = 0, problems = 0, last = "not run yet", logged = nil }
+
+-- The holders and the floor pieces that exist now, without those being destroyed.
+local function PlatformParts()
+    local function Live(Class, Tag)
+        local List = {}
+        for _, Actor in ipairs(Attempt(function() return FindAllOf(Class) end) or {}) do
+            if Valid(Actor) and Attempt(function() return Actor:IsActorBeingDestroyed() end) ~= true
+                and (not Tag or Attempt(function() return Actor:ActorHasTag(FName(Tag)) end) == true) then
+                List[#List + 1] = Actor
+            end
+        end
+        return List
+    end
+    return Live(Nemesis.HOLDER), Live(Nemesis.PIECE, Nemesis.TAG)
+end
+
+-- The arena has more than one level, each with its own event: a line that says the same as the last is left out.
+local function PlatformLog(Line)
+    if Line ~= Platform.logged then Out(nil, "Nemesis' platform: " .. Line) end
+    Platform.logged = Line
+end
+
+local function PlatformProblem(Problem)
+    Platform.problems, Platform.last = Platform.problems + 1, Problem
+    PlatformLog(Problem)
+end
+
+-- Whether a room actor is the arena, and SpeedrunKit acts there. The name comes from the actor's own map,
+-- which it has before its levels load.
+local function IsArena(Room)
+    if State.off or not State.rules or ChallengeStarted then return false end
+    local Index = Attempt(function() return tonumber(Room.RoomIndex) end)
+    local Name = Attempt(function() return Room.InGameMap:GetRoomName(Index):ToString() end) or LockRoomName(Room, Index)
+    return Nemesis.IsArena(Name) and not TOWER_BIOMES[CurrentBiome() or -1]
+        and InChallenge(Room) == false and ChallengeActive() == false
+end
+
+-- A level of a room is shown; the search for the platform runs in the arena only.
+local function OnRoomLevelShown(Room)
+    if not IsArena(Room) then return end
+    local Holders, Pieces = PlatformParts()
+    if #Holders == 0 and #Pieces == 0 then return end -- a sublevel, shown before the arena's own level
+    local Library = StaticFindObject(UNBIND_CDO)
+    local Problem = Nemesis.Release(Holders, Pieces, function(Holder, Piece)
+        if not Valid(Library) then error("HMQGameBlueprintLibrary was not found", 0) end
+        Library:UnbindAllEvents(Holder, Piece)
+    end)
+    if Problem then
+        PlatformProblem(Problem)
+    else
+        Platform.runs = Platform.runs + 1
+        Platform.last = string.format("%d holders, %d floor pieces", #Holders, #Pieces)
+        PlatformLog("arena shown: " .. Platform.last)
+    end
+end
+
+-- Tried like the roll hook; each is registered once.
+local function RegisterPlatformHooks()
+    local function Hook(Path, Handler)
+        if Platform.hooks[Path] then return end
+        local Ok, Err = pcall(RegisterHook, Path, function(Context)
+            local Okay, Problem = pcall(function() Handler(Context:get()) end)
+            if not Okay then PlatformProblem(tostring(Problem)) end
+        end)
+        Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+        if Ok then Platform.hooks[Path] = true end
+    end
+    Hook(LEVEL_SHOWN, OnRoomLevelShown)
+    Hook(LEVEL_HIDDEN, function(Room)
+        if IsArena(Room) then PlatformLog("arena hidden") end
+    end)
+end
+
+local function PlatformLine()
+    local Holders, Pieces = PlatformParts()
+    return string.format("%d times, %d problems; last: %s; now: %s", Platform.runs, Platform.problems, Platform.last,
+        Nemesis.Now(#Holders, #Pieces))
+end
+
 -- Line 2, from what SpeedrunKit already knows, so it costs no search: the rules (off, or none loaded),
 -- the daily challenge, and the biome last entered for the Tower.
 local function OverlayState(PC)
@@ -1838,6 +1930,7 @@ local function Status(Ar)
             .. " was unlocked on this profile yet.", Rolls.noAltFire, tostring(Rolls.noAltFireLast)))
     end
     Out(Ar, "alt-fire unlocks run again after a respawn: " .. AltFixLine())
+    Out(Ar, "Nemesis' platform holders kept: " .. PlatformLine())
     local Table = FindTable(false)
     if not Table then
         Out(Ar, "trait table: not loaded")
@@ -1902,7 +1995,7 @@ local function SelfTest(Ar)
         Out(Ar, "self-test: the layout table could not be loaded: " .. tostring(Layouts))
         Layouts = nil
     end
-    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns)
+    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
     Out(Ar, string.format("self-test: %d passed, %d failed", Passed, Failed))
 end
 
@@ -2088,6 +2181,7 @@ local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerControll
     if not LayoutHookDone then RegisterLayoutHooks() end
     if not OverlayHookDone then RegisterOverlayHooks() end
     if not LockHooksDone() then RegisterLockdownHooks() end
+    RegisterPlatformHooks()
 end)
 if not OkRestart then Out(nil, "hook ClientRestart failed: " .. tostring(ErrRestart)) end
 
@@ -2126,6 +2220,7 @@ ExecuteInGameThread(function()
     RegisterLayoutHooks()
     RegisterOverlayHooks()
     RegisterLockdownHooks()
+    RegisterPlatformHooks()
     local Ok, Err = pcall(Prepare, "start-up", nil, nil)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
     pcall(ReapplyLockdowns)

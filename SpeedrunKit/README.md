@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.5.1 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.5.2 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.5.2, 24 Dec 2026:** 0.5.1, plus a fix for a game bug in the Nemesis fight: often the platform doesn't split in three at the start of phase 2. SpeedrunKit now keeps it able to split (below, [Nemesis' platform in phase 2](#nemesis-platform-in-phase-2)). Confirmed in game on 24 Dec: the platform split in all four of a runner's fights, three of them after the short gap the bug needs.
 
 **Status of 0.5.1, 24 Dec 2026:** 0.5.0, plus a fix for a game bug that left the Electropylon Driver with no alt-fire in `glitchless`: after the Act 1 ending, Echoing Ruins' Tendrilpod stayed locked, and SpeedrunKit now runs the game's own unlock again (below, [The alt-fire unlock after a restart](#the-alt-fire-unlock-after-a-restart)). Confirmed in game on 24 Dec: from the runner's save, the Act 1 ending, then the pylon room, the pylon came with Tendrilpod.
 
@@ -118,6 +120,16 @@ Entering a biome unlocks its alt-fires for good: the first time you enter Echoin
 - **The fix (0.5.1):** after each respawn, once your character exists, SpeedrunKit runs the game's own unlock again for the biome you are in. It writes what entering the biome writes, and nothing when that is there already, before any room or pickup of the biome exists. Tendrilpod is the only alt-fire it can change: it is the only one locked until Echoing Ruins, the only biome a restart enters first. Not with the rules off, in a daily challenge or in the Tower. `srk_status` says how often it ran; `UE4SS.log` has a line only if it fails. **Confirmed in game** (24 Dec, the user): the same path as the bug, from the runner's save after the Nemesis fight; the profile then had Tendrilpod unlocked with no resume, and the pylon rolled `alt-fire Tendrilpod 1; Silphium Extractor 1`.
 - **A weapon with no alt-fire** is still possible with a rules set of your own that allows only alt-fires your profile hasn't unlocked yet. The game draws only from unlocked ones, so it then has none to give. SpeedrunKit doesn't change that roll: `UE4SS.log` says `no alt-fire:` with the weapon, and `srk_status` counts them.
 
+## Nemesis' platform in phase 2
+
+At the start of phase 2 the platform you stand on should split in three. Often it stays whole: about three times in four, says a speedrun.com moderator for Returnal, and suspending the cycle fixes it.
+
+The cause, read in the game's code: an unseen holder carries each third of the platform, and phase 2 moves the holders apart. A holder destroys itself 3 seconds after its third ends play. That is meant for a third that is destroyed, but the game ends play for everything in a room whenever it hides the room. Nemesis' arena comes and goes with the room before it. When it is hidden and back within 3 seconds, the holders destroy themselves, and nothing moves the platform any more. Turning away from the room before the arena and back is probably what does it; that part is not checked.
+
+- **The fix (0.5.2):** each time the arena is shown, SpeedrunKit stops the holders listening to their thirds, with the game's own function for that. The split is still the game's, and nothing else in the fight changes. It can't bring back holders that are already gone: suspend and resume the cycle for that. Not with the rules off, in a daily challenge or in the Tower. **Confirmed in game** (24 Dec, a runner, four fights): the platform split in three every time. In three of the fights the arena had been hidden and back within 3 seconds, and all three holders were still there more than a minute later. Nobody has tried the same with the rules off yet, so the cause still rests on the code.
+- **To check it:** `srk_status` says how often it ran and how many holders the arena has now. `3 of 3 platform holders` means the platform can split; with fewer it won't. `UE4SS.log` has a line each time the arena is shown or hidden, `Nemesis' platform: arena shown: 3 holders, 3 floor pieces` and `arena hidden`. Less than 3 seconds from hidden to shown is the case the fix is for.
+- **Co-op:** each player's game has its own holders (read in code), so each player needs the fix.
+
 ## Practice starts
 
 `srk_proficiency 15` makes a cycle that starts in Overgrown Ruins or Echoing Ruins begin at proficiency 15, from your next cycle or death, until `srk_proficiency off` or a restart of the game. Any level from 0 to 30 works. The cap is then the normal 30 in both, so Overgrown Ruins plays like an Echoing Ruins start. **Not run yet.**
@@ -218,7 +230,7 @@ Type these in the console.
 
 | Command | Does |
 |---|---|
-| `srk_status` | Shows the rules set, whether the roll hook is in, whether you are in a daily challenge or the Tower, and what each weapon's roll will use (with how many traits it can roll). It also counts what the rolls since start-up did, and checks that between rolls the table holds the game's own chances. With a set that fixes layouts, it lists the seed each biome will get in your current story state, and what the layout loads since start-up got. |
+| `srk_status` | Shows the rules set, whether the roll hook is in, whether you are in a daily challenge or the Tower, and what each weapon's roll will use (with how many traits it can roll). It also counts what the rolls since start-up did, and checks that between rolls the table holds the game's own chances. With a set that fixes layouts, it lists the seed each biome will get in your current story state, and what the layout loads since start-up got. It also says whether Nemesis' platform can split. |
 | `srk_use NAME` | Uses `rules/NAME.lua` until the game is restarted. Without a name, it says which set is in use. |
 | `srk_apply` | Reads the set's file again. The rules apply from the next roll. |
 | `srk_off` | The game's own rolls, until `srk_apply`, `srk_use` or a restart. |
@@ -226,7 +238,7 @@ Type these in the console.
 | `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |
 | `srk_lockdowns forced\|all\|off` | Forced lockdowns only, or every lockdown as in the game, whatever the set says, until `srk_lockdowns off` or a restart; to test it. Without a word it shows the state. |
 | `srk_proficiency 0-30\|off` | Practice starts: a cycle that starts in Overgrown Ruins or Echoing Ruins begins at that proficiency, from your next cycle or death, until `srk_proficiency off` or a restart. The overlay's first line says "practice" while it is on. |
-| `srk_selftest` | Runs the tests of the rules, layout, overlay and lockdown logic, and checks the rules sets in your `rules` folder. |
+| `srk_selftest` | Runs the tests of the rules, layout, overlay, lockdown and Nemesis logic, and checks the rules sets in your `rules` folder. |
 
 ## Limits and what is not known yet
 
@@ -256,10 +268,10 @@ Type these in the console.
 
 ## For developers
 
-The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua` and the overlay's in `Scripts/srk_overlay.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
+The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_seeds.lua`, the overlay's in `Scripts/srk_overlay.lua` and the Nemesis fix's in `Scripts/srk_nemesis.lua`, all with no UE4SS calls. Their tests are in `Scripts/srk_tests.lua`. With any Lua 5.4, run them from this folder, together with the checks of the shipped sets:
 
 ```bash
-lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns"), require("srk_nemesis")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 ```
 
 `srk_selftest` runs the same checks in game, on the sets in your `rules` folder.
