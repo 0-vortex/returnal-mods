@@ -9,13 +9,18 @@
 -- and its items are not touched, and nothing the mod writes outlives a move.
 --
 -- Two ways to make room (the setting "cut"):
---   end     ends only the melee ability, as the game does when a cooldown runs out; the next slash's
---           own attack then replaces the old one's montage. The path of the game's next press
---           (RE-P018, read in code). Not yet seen in game.
---   cancel  cancels the slash, as the probe's chain did (seen in game on 24 Dec 2026). It breaks
---           when the next slash's attack comes one frame after the cut: the cut leaves the old
+--   cancel  cancels the slash, as the probe's chain did (seen in game on 24 Dec 2026). That broke
+--           when the next slash's attack came one frame after the cut: the cut leaves the old
 --           montage's end handler bound, and that handler then ends the new slash and leaves its
---           loop pose playing (RE-P018). So with cancel the next slash starts "gap" ms later.
+--           loop pose playing (RE-P018, read in code). So the next slash starts "gap" ms later,
+--           after that handler has run.
+--   end     ends only the melee ability, as the game does when a cooldown runs out, and starts the
+--           next slash over the old one: the path of the game's own next press (RE-P018). The old
+--           slash's montage plays on until the new attack replaces it, and what its exit notify
+--           does to the new slash in that time is not read. Not yet seen in game.
+--
+-- The melee ability's end is not a slash's end: the game ends the ability when the cooldown runs
+-- out and the slash goes on (RE-P016). So the mod follows the blade's own end call instead.
 --
 -- Seen in game: cancel and restart, the play rate, the turn (for a standing slash), the view turn,
 -- the write of the per-jump limit. Not yet seen in game: end, the gap, the list of enemies with
@@ -30,13 +35,13 @@ return function(Game, Core)
 
     local ORDER = { "start", "notify_begin", "notify_end", "ended" }
     local HOOKS = {
-        start = { path = "/Script/Returnal.MeleeWeaponBase:MulticastStartMelee", own = "blade" },
-        notify_begin = { path = "/Script/Returnal.MeleeWeaponBase:OnNotifyBeginReceived", own = "blade" },
-        notify_end = { path = "/Script/Returnal.MeleeWeaponBase:OnNotifyEndReceived", own = "blade" },
-        ended = { path = "/Script/Returnal.GameplayAbility_Melee:MeleeEnded", own = "ability" },
+        start = "/Script/Returnal.MeleeWeaponBase:MulticastStartMelee",
+        notify_begin = "/Script/Returnal.MeleeWeaponBase:OnNotifyBeginReceived",
+        notify_end = "/Script/Returnal.MeleeWeaponBase:OnNotifyEndReceived",
+        ended = "/Script/Returnal.MeleeWeaponBase:MulticastEndMelee",
     }
     for _, Key in ipairs(ORDER) do
-        Blade.hooks[Key] = { path = HOOKS[Key].path, ok = false, err = nil, fired = 0 }
+        Blade.hooks[Key] = { path = HOOKS[Key], ok = false, err = nil, fired = 0 }
     end
 
     local Move = nil       -- the move in progress, or nil
@@ -45,6 +50,7 @@ return function(Game, Core)
     local Cutting = false  -- true while the mod itself cuts a slash
     local Held = nil       -- the health component the mod asked for invulnerability
     local HeldSerial = 0
+    local Manager = nil    -- the game's enemy manager, kept
 
     -- Small readers. Each is in pcall and gives nil when it can't read. ---------------------------
 
@@ -132,7 +138,7 @@ return function(Game, Core)
     local function GiveBack()
         local Health = Held
         Held = nil
-        if not Health or not Valid(Health) or not Same(Health, Game.Health()) then return end
+        if not Health or not Valid(Health) then return end -- gone with its character
         local Count = nil
         pcall(function() Count = tonumber(Health.InvulnerabilityRequests) end)
         if Count ~= nil and Count < 1 then return end -- the game has cleared it already
@@ -229,13 +235,15 @@ return function(Game, Core)
                 pcall(function() List:ForEach(function(_, Element) Add(Element) end) end)
             end
         end
-        Call("GetNearbyEnemies", function()
-            local Manager = FindFirstOf("EnemyManager")
-            if Valid(Manager) then
-                Walk(Manager:GetNearbyEnemies({ X = Here.X, Y = Here.Y, Z = Here.Z }, Reach + 0.0, nil, false))
-            end
+        -- The manager is looked for once and kept: looking through every object costs a hitch.
+        if not Valid(Manager) then
+            Manager = nil
+            pcall(function() Manager = FindFirstOf("EnemyManager") end)
+        end
+        local Asked = Valid(Manager) and Call("GetNearbyEnemies", function()
+            Walk(Manager:GetNearbyEnemies({ X = Here.X, Y = Here.Y, Z = Here.Z }, Reach + 0.0, nil, false))
         end)
-        if #Found == 0 then
+        if not Asked then
             Call("FindAllOf(EnemyBase)", function() Walk(FindAllOf("EnemyBase")) end)
         end
         return Found
@@ -248,7 +256,7 @@ return function(Game, Core)
         Move = nil
         GiveBack()
         if not M then return end
-        if M.air ~= nil and Same(M.sword, Game.Blade()) then
+        if M.air ~= nil and Valid(M.sword) then
             Call("writing MaxAirAttacksPerFlight back", function() M.sword.MaxAirAttacksPerFlight = M.air end)
         end
         if M.view ~= 0 then TurnView(-M.view) end
@@ -354,17 +362,21 @@ return function(Game, Core)
             return
         end
         Aim(M, M.n + 1)
+        local Left = nil
+        pcall(function() Left = tonumber(Sword.CoolDownRemaining) end)
         Call("clearing CoolDownRemaining", function() Sword.CoolDownRemaining = 0.0 end)
         Starting, SawStart = true, false
         local Ok, Started = Call("TryActivateAbilityByClass", function()
             return Abilities:TryActivateAbilityByClass(Class, true)
         end)
         Starting = false
-        if Move ~= M then return end -- the game ended the move inside that call
         if not Ok or Started ~= true then
-            EndMove("the game refused the next slash")
+            -- No slash: the cooldown the game was counting goes back.
+            if Left ~= nil and Left > 0 then pcall(function() Sword.CoolDownRemaining = Left end) end
+            if Move == M then EndMove("the game refused the next slash") end
             return
         end
+        if Move ~= M then return end -- the game ended the move inside that call
         M.n = M.n + 1
         M.window = false
         if not SawStart then M.expect = Game.Time() end
@@ -495,19 +507,14 @@ return function(Game, Core)
 
     local function OnEnded()
         local M = Move
-        if not M or Cutting or M.pending or M.cut then return end
+        if not M or Cutting or Starting or M.pending or M.cut then return end
         if M.n < M.total then
-            EndMove("the game ended a slash early") -- a dash, a jump, a hit, or the game's refusal
-            Unstick()
+            local Restarted = M.n > 1
+            EndMove("the game ended a slash early") -- a dash, a jump, a grab, or the break
+            if Restarted then Unstick() end
         else
             EndMove("done")
         end
-    end
-
-    local function Own(Kind, Object)
-        if Kind == "blade" then return Same(Object, Game.Blade()) end
-        local Class = ClassNameOf(Object)
-        return Class ~= nil and Class:find("^GA_Melee") ~= nil
     end
 
     local function Fire(Key, Context, A1)
@@ -515,7 +522,7 @@ return function(Game, Core)
         Hook.fired = Hook.fired + 1
         if Key ~= "start" and not Move then return end -- nothing to follow: the game's own melee
         local Ok, Err = pcall(function()
-            if not Own(HOOKS[Key].own, Context:get()) then return end
+            if not Same(Context:get(), Game.Blade()) then return end -- another blade's call
             if Key == "start" then
                 OnStart()
             elseif Key == "ended" then

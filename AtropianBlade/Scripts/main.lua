@@ -148,7 +148,13 @@ local ChallengeHookDone = false
 local function InChallenge()
     local Statics, World, Result = nil, nil, nil
     pcall(function() Statics = StaticFindObject(STATICS_CDO) end)
-    pcall(function() World = UEHelpers.GetWorld() end)
+    -- The world of the kept controller: UEHelpers.GetWorld looks through every object, which costs
+    -- a visible hitch at every melee press (the review of 24 Dec measured 70 ms in check 1's log).
+    pcall(function()
+        local Controller = Game.Controller()
+        if Controller then World = Controller:GetWorld() end
+    end)
+    if not Valid(World) then pcall(function() World = UEHelpers.GetWorld() end) end
     if not Valid(Statics) or not Valid(World) then return nil end
     local Ok = pcall(function() Result = Statics:IsChallengeMode(World) end)
     if not Ok or type(Result) ~= "boolean" then return nil end
@@ -219,6 +225,10 @@ local Probe = nil -- ab_probe.lua, loaded in its place when settings.lua says pr
 
 local function Status(Ar)
     if Blade then return Blade.Status(Ar) end
+    if not Probe then
+        Out(Ar, "AtropianBlade " .. Core.VERSION .. ": nothing is loaded: " .. tostring(Game.LoadError))
+        return
+    end
     Out(Ar, "AtropianBlade " .. Core.VERSION .. ": the probe is loaded in place of the move (probe = true in settings.lua)")
     Out(Ar, Game.AllowedLine())
     Out(Ar, Game.Blade() and "blade: found" or "blade: none (are you in a cycle, with the sword?)")
@@ -325,7 +335,8 @@ local OkModule, Loaded = pcall(function() return Load(Wanted)(Game, Core) end)
 if OkModule and type(Loaded) == "table" then
     if Game.Settings.probe then Probe = Loaded else Blade = Loaded end
 else
-    Out(nil, Wanted .. " could not be loaded: " .. tostring(Loaded))
+    Game.LoadError = Wanted .. " could not be loaded: " .. tostring(Loaded)
+    Out(nil, Game.LoadError)
 end
 
 Out(nil, Core.VERSION .. " loaded: type blade in the console")

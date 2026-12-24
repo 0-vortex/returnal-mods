@@ -106,10 +106,10 @@ function Core.Settings(Raw)
         S.camera = "free"
     end
     if Raw.cut == nil or Raw.cut == "end" or Raw.cut == "cancel" then
-        S.cut = Raw.cut or "end"
+        S.cut = Raw.cut or "cancel"
     else
-        Warn("cut", Raw.cut, "\"end\" or \"cancel\"", "\"end\"")
-        S.cut = "end"
+        Warn("cut", Raw.cut, "\"cancel\" or \"end\"", "\"cancel\"")
+        S.cut = "cancel"
     end
     S.iframes = Bool("iframes", Raw.iframes, true)
     S.probe = Bool("probe", Raw.probe, false)

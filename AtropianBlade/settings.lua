@@ -8,7 +8,7 @@ return {
     angle = 15,          -- fan: the second slash turns this far left, the third this far right
     reach = 1000,        -- hop and circle: how far away an enemy may be
     radius = 250,        -- hop and circle: how far from the enemy you appear
-    cut = "end",         -- how a slash makes room for the next: "end" (the game's own way) or "cancel"
+    cut = "cancel",      -- how a slash makes room for the next: "cancel" or "end" (see README.md)
     gap = 60,            -- with "cancel": milliseconds between the cut and the next slash (0: none)
     camera = "free",     -- "locked": the view turns with each slash
     iframes = true,      -- you can't be hurt from the first slash to the end of the last

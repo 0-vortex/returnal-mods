@@ -34,7 +34,7 @@ Open UE4SS's console and type `blade` for the status. Each of these changes one 
 | `blade radius 400` | hop and circle: how far from the enemy you appear |
 | `blade cut cancel`, `blade cut end` | how a slash makes room for the next (below) |
 | `blade gap 0` | with `cut cancel`: the pause before the next slash, in milliseconds |
-| `blade camera locked`, `blade camera free` | whether the view turns with each slash |
+| `blade camera locked`, `blade camera free` | whether the view turns with each slash. After a fan it comes back; after a hop or a circle it stays on the last enemy |
 | `blade iframes off`, `blade iframes on` | whether you can be hurt during the move |
 
 `settings.lua` holds the values the game starts with. `blade reload` reads it again.
@@ -44,9 +44,9 @@ Open UE4SS's console and type `blade` for the status. Each of these changes one 
 - **Seen working in the game** (the test of 24 Dec 2026): cutting a slash and starting the next, the faster play, the turn for a standing slash.
 - **More than three slashes from one press breaks the game.** That is why three is the most.
 - **A likely cause of that break** (read in the game's code, RE-P018): a slash that the mod cancels can end the next one a frame later and leave its pose playing. This build has two ways round it, and the game has to show which holds:
-  - `cut end`, the start-up value: the mod ends the slash the way the game does when a cooldown runs out, and the next slash takes over.
-  - `cut cancel`: the way of the test of 24 Dec, with the next slash started a few frames later (`gap`). `blade gap 0` is exactly that test's way.
-  - If a move stops after its first slash, try the other one.
+  - `cut cancel`, the start-up value: the way of the test of 24 Dec, with the next slash started a few frames later (`gap`), after the cancelled slash has had its say. `blade gap 0` is exactly that test's way.
+  - `cut end`: the mod ends the slash the way the game does when a cooldown runs out, and the next slash takes over. By the code this is the path of the game's own next press. What it does while you move is not known.
+  - If a move stops short, try the other one.
 - **Not yet seen in the game:** hop finding enemies, hop and circle moving you, and being unhurtable for the whole move. If one of them does nothing, the slash still goes where you face.
 - **By the game's code you are unhurtable only while a slash's hit window is open** (RE-P019), and a faster slash shortens that. The move asks the game for the same protection from the first slash's hit window to the last one's.
 - **Hop and circle move you without looking at the ground,** so near a ledge they can drop you.
