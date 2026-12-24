@@ -29,6 +29,8 @@ It is a mod of its own, for the user's exploration now. A melee-only category fo
 All of them are `read in code`: nothing about melee is tested in game yet. Anything here that goes beyond them is marked `hypothesis`.
 
 From 24 Dec 2026 the mod's questions go to the "Priority reversing" session instead. Its findings are in `research/reverse-engineering/priority/` of the same repo, numbered RE-P###.
+- RE-P007: what the probe's first launch showed in game (24 Dec). It is the first in-game evidence for the hooks on the blade and on the damage event.
+- RE-P010 and RE-P011: the dash's data and what it blocks. Not used here. The dash cancels a running swing when it starts, as RE-149 has it.
 
 **Words used here.**
 - A **swing** is one attack of the blade.
