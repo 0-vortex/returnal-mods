@@ -2,7 +2,7 @@
 
 Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. The mod creates the menu with the engine's stock widget functions and adds it to the screen. Four of the menu's dead buttons come back as console commands (0.2.0).
 
-**Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0). F2 showed the menu, it took input, and a lot of its buttons worked; `UE4SS.log` had no error. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
+**Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0). F2 showed the menu, it took input, and a lot of its buttons worked; F2 closes it and, since 0.2.1, you can move again; `UE4SS.log` had no error. The four commands of 0.2.0 are not run yet. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
 
 ## What the menu offers
 
@@ -48,7 +48,7 @@ While the menu is up, it stops your movement every frame; the game is not paused
 
 ## Known issues
 
-- **0.2.0 left you stuck after closing** (24 Dec, in game). The menu went away, but you couldn't move: the menu's Tick stops your movement every frame, and that stayed. 0.2.1 gives input and movement back when it closes, and logs what it found. Not run yet.
+- **0.2.0 left you stuck after closing** (24 Dec, in game). The menu went away, but you couldn't move: the menu's Tick stops your movement every frame, and that stayed. **Fixed in 0.2.1** (seen in game on 24 Dec: six opens and closes, and you could move after each). At each close the move-input block was off and the movement mode was walking, so the block was the camera input or the character's input, which 0.2.1 also gives back; which of the two is not known.
 
 ## Not known yet
 
