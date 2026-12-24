@@ -2,7 +2,7 @@
 
 Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. The mod creates the menu with the engine's stock widget functions and adds it to the screen. The menu's dead buttons come back as console commands: god mode, demigod, kill all and slow motion (0.2.0), and spawning (0.3.0).
 
-**Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0). Spawning works too (0.3.0, 24 Dec): enemies, and a weapon pickup. F2 showed the menu, it took input, and a lot of its buttons worked; F2 closes it, and six opens and closes with 0.2.1 left you free to move. `UE4SS.log` had no error. The game stands still about 10 seconds while the menu builds the first time. Since 0.2.2, closing hides and keeps it, and opening it again is instant: seen in game on 24 Dec, one build and five instant reopens, with every close report clean (controller 0, no first person, no control flags, no screen on top, not paused, no input hold). The four commands of 0.2.0 and `md_unstuck` are not run yet. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
+**Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0), up to 0.4.0; 0.4.1 to 0.5.0 are not run yet (below). A separate mod from SpeedrunKit: SpeedrunKit is for runs, MegaDebug for testing and practice. Spawning works too (0.3.0, 24 Dec): enemies, and a weapon pickup. F2 showed the menu, it took input, and a lot of its buttons worked; F2 closes it, and six opens and closes with 0.2.1 left you free to move. `UE4SS.log` had no error. The game stands still about 10 seconds while the menu builds the first time. Since 0.2.2, closing hides and keeps it, and opening it again is instant: seen in game on 24 Dec, one build and five instant reopens, with every close report clean (controller 0, no first person, no control flags, no screen on top, not paused, no input hold). The four commands of 0.2.0 and `md_unstuck` are not run yet. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
 
 ## What the menu offers
 
@@ -57,6 +57,12 @@ The list is `Scripts/megadebug_spawnlist.lua`, derived from the returnal-save-ed
 **Stronger enemies:** the main game has no enemy level; an enemy's health and damage are the same everywhere, except for the Malformed versions, co-op and the Tower (RE-P004). So `xN` after `md_spawn` or `md_relay` multiplies the enemy's health and the damage it deals by N, from 0.1 to 100, through the call the game uses for co-op (RE-P008): `md_spawn titanops x3`, `md_relay malformed typhonops 15 x20`. It is applied as soon as the enemy exists, and UE4SS's log says its health before, after and 3 s later (a Titanops has 85). **Not run yet** in 0.4.2.
 
 Read in the game's code by the Priority reversing session (RE-P001 to RE-P008); the relay classes and their countdowns come from its `materializers.md`.
+
+## Biomes (0.5.0)
+
+`md_biome 1-6|NAME` takes you to a biome the way a biome door does: `md_biome 3` or `md_biome citadel` for Derelict Citadel. It was SpeedrunKit's `srk_biome` until SpeedrunKit 0.5.0 kept only what a run needs. It is a real biome switch, so the game may write story progress into your save: back it up first. Refused in the daily challenge and the Tower. Only Crimson Wastes has been switched to this way in game (through SpeedrunKit, 23 Dec). **Not run yet** as `md_biome`.
+
+`md_spawn` also stands in for SpeedrunKit's old `srk_spawn`: with SpeedrunKit installed, a weapon pickup you spawn rolls with its rules set, like a dropped one.
 
 ## What you need
 

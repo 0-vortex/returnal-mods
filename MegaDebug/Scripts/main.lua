@@ -1,5 +1,7 @@
--- MegaDebug 0.4.4 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
+-- MegaDebug 0.5.0 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
 -- buttons as console commands, spawning included.
+--   0.5.0: md_biome, SpeedrunKit's srk_biome, now that SpeedrunKit keeps only what a run needs; md_spawn
+--          stands in for srk_spawn (a weapon pickup rolls with SpeedrunKit's rules when it is installed).
 --   0.4.4: switches the game's developer keys off on the cheat manager (Space's stat displays, M's debug
 --          mouse aim; RE-163), after each pawn restart and before each cheat command.
 --   0.4.3: delays run on the game thread (ExecuteInGameThreadWithDelay), so no Lua runs on UE4SS's own
@@ -49,6 +51,7 @@
 --   md_spawnlist [enemies|weapons|pickups|artifacts] [WORDS]  what md_spawn knows, with filters
 --   md_relay NAME [SECONDS] [xN]  the game's materializer for that enemy 6 m ahead: a countdown, then the enemy
 --   xN, after md_spawn or md_relay for an enemy: its health and damage times N (0.1 to 100)
+--   md_biome 1-6|NAME  that biome, the way a biome door does (a real switch: back up your save first)
 --   md_unstuck       every copy of the menu off the screen, and every hold on your input undone
 -- The menu's own buttons for these call functions that are empty in this build (RE-105, RE-106). God
 -- mode and demigod use the player's health component, which has its own switches (seen working by a
@@ -1002,6 +1005,63 @@ local function Relay(Ar, Rest)
     if #Failed > 0 then Out(Ar, "could not set: " .. table.concat(Failed, ", ")) end
 end
 
+-- Biomes -------------------------------------------------------------------------------------
+-- md_biome takes you to a biome the way a biome door does: BiomeTransitionManager:EnterBiome_Async with
+-- the biome's config (RE-079; SpeedrunKit's srk_biome until SpeedrunKit 0.5.0 kept only what a run
+-- needs). It is a real biome switch, so the game may write story progress into your save.
+local BIOMES = {
+    { name = "Overgrown Ruins", internal = "AlienForest" },
+    { name = "Crimson Wastes", internal = "CrimsonDesert" },
+    { name = "Derelict Citadel", internal = "Citadel" },
+    { name = "Echoing Ruins", internal = "Swamp" },
+    { name = "Fractured Wastes", internal = "IceComplex" },
+    { name = "Abyssal Scar", internal = "UnderwaterRuins" },
+}
+local TRANSITION_RESULTS = { [0] = "done", [1] = "ignored by the game", [2] = "delayed by the game" }
+
+-- A biome by its number in run order (1 to 6), its name or its internal name, "BC_" or not.
+local function BiomeOf(Words)
+    local W = Plain(Words or "")
+    if W == "" then return nil end
+    local N = tonumber(W)
+    if N then return BIOMES[N] end
+    for _, B in ipairs(BIOMES) do
+        if W == Plain(B.name) or W == Plain(B.internal) or W == Plain("BC_" .. B.internal) then return B end
+    end
+    return nil
+end
+
+local function GoToBiome(Ar, Rest)
+    local B = BiomeOf(Rest)
+    if not B then
+        local List = {}
+        for i, X in ipairs(BIOMES) do List[i] = i .. " " .. X.name end
+        Out(Ar, "md_biome 1-6 or a name takes you to that biome, the way a biome door does: " .. table.concat(List, ", "))
+        return
+    end
+    if Refused(Ar) then return end
+    local Player = Controller()
+    local Path = "/Game/Gameplay/Biomes/BC_" .. B.internal .. ".BC_" .. B.internal
+    local Config = Find(Path)
+    if not Config then
+        pcall(LoadAsset, Path)
+        Config = Find(Path)
+    end
+    if not Config then
+        Out(Ar, "not switched: the biome config " .. Path .. " could not be loaded")
+        return
+    end
+    local Transition = nil
+    pcall(function() Transition = Find(HELPERS):GetBiomeManager(Player):GetBiomeTransitionManager() end)
+    if not Valid(Transition) then
+        Out(Ar, "not switched: the biome transition manager was not found")
+        return
+    end
+    local Ok, Result = pcall(function() return tonumber(Transition:EnterBiome_Async(Config, 2, NAME_None)) end)
+    Out(Ar, string.format("md_biome %s (BC_%s): %s", B.name, B.internal,
+        Ok and (TRANSITION_RESULTS[Result] or tostring(Result)) or ("failed: " .. tostring(Result))))
+end
+
 local function RestOf(FullCommand)
     return type(FullCommand) == "string" and (FullCommand:match("^%S+%s+(.-)%s*$") or "") or ""
 end
@@ -1023,6 +1083,11 @@ end)
 
 -- The way out if you are ever left stuck: every copy of the menu off the screen, every hold undone,
 -- focus back, and the state logged before and after. Allowed anywhere, since it only gives back.
+RegisterConsoleCommandHandler("md_biome", function(FullCommand, Parameters, Ar)
+    GoToBiome(Ar, RestOf(FullCommand))
+    return true
+end)
+
 RegisterConsoleCommandHandler("md_unstuck", function(FullCommand, Parameters, Ar)
     local Player = Controller()
     Report(Ar, Player, "before md_unstuck")
@@ -1065,4 +1130,4 @@ if not OkRestart then print(TAG .. " hook ClientRestart failed: " .. tostring(Er
 
 print(TAG .. " delays: " .. (type(ExecuteInGameThreadWithDelay) == "function" and "on the game thread (ExecuteInGameThreadWithDelay)"
     or "ExecuteWithDelay, then the game thread (this UE4SS has no ExecuteInGameThreadWithDelay)") .. "\n")
-print(TAG .. " 0.4.4 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")
+print(TAG .. " 0.5.0 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_biome, md_unstuck\n")
