@@ -756,26 +756,33 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         Check("overlay: the room's class with forced lockdowns", Overlay.Compose("extended",
             { roomIndex = 7, roomName = "AF_Mainpath_03", roomClass = "random" }):find("\nroom 7 AF_Mainpath_03 (random)\n", 1, true) ~= nil)
     end
-    -- The set tower (0.6.0): the Tower only, with glitchless's picks; the main game's layouts and
-    -- lockdowns the game's own.
+    -- The set tower (0.6.0): the Tower only, with the runners' picks from their phase3 file (24 Dec 2026).
     if Sets and Sets.tower then
         local Part, PW = Core.TowerPart(Sets.tower.tower)
         Check("tower set: its Tower part", Part ~= nil and Part.enabled == true and Part.only == true and Part.start ~= nil
             and #PW == 0, PW[1])
         local Plan, Warnings = Resolve(Sets.tower)
         Check("tower set: no warnings", #Warnings == 0, Warnings[1])
-        Check("tower set: the main game's layouts and lockdowns are the game's own",
-            Sets.tower.seeds == nil and Sets.tower.random_lockdowns == nil)
-        if Sets.glitchless then
-            local Theirs = Resolve(Sets.glitchless)
-            local Same = true
-            for _, W in ipairs(Core.WEAPONS) do
-                for _, Pool in ipairs(Core.POOLS) do
-                    if Fmt(Plan[W.row][Pool]) ~= Fmt(Theirs[W.row][Pool]) then Same = false end
+        -- A pick: the one entry of its pool that can roll.
+        local Pools = Core.ShippedPools()
+        local function Only(Row, Pool, Name)
+            local Hits = 0
+            for i, E in ipairs(Pools[Row][Pool]) do
+                if Plan[Row][Pool][i] ~= 0 then
+                    if Core.NameOf(Row, E.type) ~= Name then return false end
+                    Hits = Hits + 1
                 end
             end
-            Check("tower set: glitchless's picks", Same)
+            return Hits == 1
         end
+        local DREADBOUND = "BP_Player_CrystalGun_WithTraits_C"
+        Check("tower set: the sidearm's picks", Only(PISTOL, "Tier1", "Homing Missile") and Only(PISTOL, "Tier2", "Piercing")
+            and Only(PISTOL, "Tier3", "Shrapnel") and Only(PISTOL, "AltFire", "Voidbeam"))
+        Check("tower set: Dreadbound's picks", Only(DREADBOUND, "Tier1", "Fourth Shard") and Only(DREADBOUND, "Tier2", "Expanding Shards")
+            and Only(DREADBOUND, "Tier3", "Explosive Shards") and Only(DREADBOUND, "Tier4", "Damage Steal")
+            and Only(DREADBOUND, "AltFire", "Shieldbreaker"))
+        Check("tower set: the Spitmaw Blaster's picks", Only(SHOTGUN, "Tier1", "Slug Shot") and Only(SHOTGUN, "Tier2", "Explosive Spit")
+            and Only(SHOTGUN, "AltFire", "Trackerswarm"))
     end
     return Passed, Failed
 end
