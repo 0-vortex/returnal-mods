@@ -52,7 +52,7 @@ See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been
   - no locked traits;
   - one fixed level for every trait;
   - locked traits that unlock after one kill.
-- **The daily challenge and the Tower.** The table is never left edited. The daily challenge builds its loadout from the same table at moments of its own, so it never sees your rules. Rolls in a daily challenge or in the Tower are left alone. So is every roll after a daily challenge has been started in that game session, until you restart the game.
+- **The daily challenge and the Tower.** The table is never left edited. The daily challenge builds its loadout from the same table at moments of its own, so it never sees your rules. Rolls in a daily challenge are left alone, and so are rolls in the Tower, unless the set has a Tower part and the game is offline (below, "The Tower of Sisyphus"). So is every roll after a daily challenge has been started in that game session, until you restart the game.
 - **What it leaves alone.** It writes no saves or story flags. It writes one file, `state/timer.lua`: the overlay's run timer.
 
 ## The rules sets
@@ -136,10 +136,10 @@ Entering a biome unlocks its alt-fires for good: the first time you enter Echoin
 
 New in 0.6.0, for the runners' Tower practice: a set can have a Tower part, and the set `tower` (`rules = "tower"` in `settings.lua`, or `srk_use tower`) has one and changes nothing else. The Tower part works only while the game says it is offline:
 
-- **A start weapon.** The Tower's door takes your gear and hands out the default gun (RE-168). Just before it does, SpeedrunKit puts the set's `start_weapon` there, in the player and in the class defaults a restart's new player copies, so every restart inside the Tower starts with it too. Entering any biome outside the Tower puts the game's own back. The technique is yakuzadeso's, from [Custom Starting Weapons](https://www.nexusmods.com/returnal/mods/54), in SpeedrunKit's own code.
+- **A start weapon.** The Tower's door takes your gear and hands out the default gun (RE-168). Just before it does, SpeedrunKit puts the set's `start_weapon` there, in the player and in the class defaults a restart's new player copies, so every restart inside the Tower starts with it too. Entering any biome outside the Tower puts the game's own back. The "just before" comes from a hook on `RemoveGear`, a native function, whose callback runs before it. The door Blueprint's own `Interact` is hooked too, but a Blueprint hook's callback runs after the function, so on its own it covers only the restarts. The technique is yakuzadeso's, from [Custom Starting Weapons](https://www.nexusmods.com/returnal/mods/54), in SpeedrunKit's own code.
 - **The set's rolls.** That gun, and every weapon you pick up in the Tower, rolls with the set's weapon picks; in `tower`, glitchless's. Tower weapons roll from the same table as any other (RE-076).
-- **Offline only.** SpeedrunKit asks the game's own `IsConnectedToServers` at the door, when the Tower starts and at each roll. Online, or when it can't be asked, the Tower is left to the game, so no run with a set's rules reaches the Tower's leaderboard. The overlay's line 2 says which: "Tower rules on, offline, start Electropylon Driver" or "left to the game (Tower, online)".
-- **The main game:** `tower` has `only = true`, so the main game's rolls, layouts and lockdowns are the game's own, and line 2 says "rules for the Tower only".
+- **Offline only.** SpeedrunKit asks the game's own `IsConnectedToServers` at the door, when the Tower starts and at each roll. Online, or when it can't be asked, the Tower is left to the game, so a run that starts online gets none of the set's rules. A run whose connection changes partway can mix the two, and whether an offline run uploads its score later is not known yet. The overlay's line 2 says which: "Tower rules on, offline, start Electropylon Driver" or "left to the game (Tower, online)".
+- **The main game:** `only = true` leaves the main game's rolls, layouts and lockdowns to the game, whatever else the set has (`srk_lockdowns` still works, as a command you type). Line 2 then says "rules for the Tower only". `tower` has it.
 
 Any set can have a Tower part: `tower = { enabled = true, only = false, start_weapon = "..." }` (`template.lua` explains it). Without one, as in `glitched` and `glitchless`, the Tower is left to the game. Since 0.6.0 a roll between the Tower's door and the Tower counts as the Tower's too.
 
@@ -153,7 +153,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
 - **Minimal**, four lines for a recording, and a fifth in the Tower, your kills and kills per minute (0.5.2):
   - the version, the rules set and the rules file's fingerprint;
-  - the state: rules on (with "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower; or, since 0.4.4, `rules error:` with the file, line and message of a rules file that doesn't load, and whether an earlier set is still in use;
+  - the state: rules on (with "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower; since 0.6.0, "Tower rules on, offline" in the Tower with a set's Tower part, and "rules for the Tower only" in the main game with `only = true`; or, since 0.4.4, `rules error:` with the file, line and message of a rules file that doesn't load, and whether an earlier set is still in use;
   - this biome's layout seed and its source;
   - the run timer and the last biome split.
 - **Extended** adds:
