@@ -22,7 +22,7 @@ The menu's own buttons for these call functions that are empty in this build. Th
 | `md_killall` | kills every enemy there is now | the cheat manager's `KillAllEnemies`, which kept its code (RE-106) |
 | `md_slow [x]` | the game's speed: 1, 0.5, 0.25, then 1 again; or the factor you give, 0.05 to 2 | the cheat manager's `SetTimeDilation` (RE-106) |
 
-They are refused while a daily challenge runs, since it has leaderboards. Each says in the console and in `UE4SS.log` whether it took. The two god modes read the switch back, so a call that does nothing says so. Spawning enemies and items, and infinite ammo, are not here yet: spawning needs a list of the game's classes, and no working path for infinite ammo is known.
+They are refused in the daily challenge and in the Tower, which both submit scores to leaderboards, and when the biome can't be read. Each says in the console and in `UE4SS.log` whether it took. The two god modes read the switch back, so a call that does nothing says so. Spawning enemies and items, and infinite ammo, are not here yet: spawning needs a list of the game's classes, and no working path for infinite ammo is known.
 
 ## What you need
 

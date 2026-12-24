@@ -140,12 +140,32 @@ end
 
 local KISMET = "/Script/Engine.Default__KismetSystemLibrary"
 
--- The daily challenge has leaderboards, so these commands are refused while it runs (as SpeedrunKit
--- refuses srk_spawn there).
-local function InChallenge(Ar)
+-- The daily challenge and the Tower submit scores to leaderboards (RE-156 for the Tower), so these
+-- commands are refused in both, as SpeedrunKit refuses srk_spawn: the Tower is biomes 13 and 14,
+-- TimelessTower and TimelessTower_Open (RE-076). A biome that can't be read is refused too.
+local TOWER_BIOMES = { [13] = true, [14] = true }
+local HELPERS = "/Script/Returnal.Default__TouristHelperLibrary"
+
+local function CurrentBiome(Player)
+    local Biome = nil
+    pcall(function() Biome = tonumber(Find(HELPERS):GetBiomeManager(Player):GetCurrentBiome()) end)
+    if Biome == nil then pcall(function() Biome = tonumber(FindFirstOf("BiomeManager"):GetCurrentBiome()) end) end
+    return Biome
+end
+
+local function Refused(Ar)
     local Ok, Active = pcall(function() return FindFirstOf("SocialChallengeManager"):IsChallengeModeActive() end)
     if Ok and Active == true then
         Out(Ar, "refused in the daily challenge")
+        return true
+    end
+    local Biome = CurrentBiome(Controller())
+    if Biome == nil then
+        Out(Ar, "refused: the biome could not be read (are you in a cycle?)")
+        return true
+    end
+    if TOWER_BIOMES[Biome] then
+        Out(Ar, "refused in the Tower")
         return true
     end
     return false
@@ -164,7 +184,7 @@ end
 -- A switch of the player's health component: flip it, then read it back, so a call that does
 -- nothing in this build says so.
 local function HealthSwitch(Ar, Label, Flag, Change)
-    if InChallenge(Ar) then return end
+    if Refused(Ar) then return end
     local H = Health(Ar)
     if not H then return end
     local Before = nil
@@ -184,7 +204,7 @@ end
 
 -- A cheat command through the console, the way the menu's own buttons run theirs.
 local function Cheat(Ar, Line)
-    if InChallenge(Ar) then return false end
+    if Refused(Ar) then return false end
     local Player = Controller()
     local Kismet = Find(KISMET)
     if not Player or not Kismet then
