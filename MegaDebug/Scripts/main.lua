@@ -1,5 +1,7 @@
--- MegaDebug 0.4.3 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
+-- MegaDebug 0.4.4 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
 -- buttons as console commands, spawning included.
+--   0.4.4: switches the game's developer keys off on the cheat manager (Space's stat displays, M's debug
+--          mouse aim; RE-163), after each pawn restart and before each cheat command.
 --   0.4.3: delays run on the game thread (ExecuteInGameThreadWithDelay), so no Lua runs on UE4SS's own
 --          thread (a threading risk Str4ng3 found in UE4SS).
 --   0.4.2: xN is applied as soon as the spawn returns again: the enemy has its AI controller and its
@@ -380,6 +382,25 @@ local function HealthSwitch(Ar, Label, Flag, Change)
 end
 
 -- A cheat command through the console, the way the menu's own buttons run theirs.
+-- The game's developer keys (RE-163). UE4SS's CheatManagerEnablerMod, which md_spawn, md_killall and
+-- md_slow need, gives the player controller a cheat manager with its debug key switch on: Space, which
+-- also jumps, then toggles the stat fps and stat unit displays, M a debug mouse aim, and the digits a
+-- debug enemy type. MegaDebug switches it off after each pawn restart and before each cheat command; the
+-- cheat commands keep working. True when the controller has a cheat manager.
+local function DebugKeysOff(PC)
+    local Cheats = nil
+    pcall(function() Cheats = PC.CheatManager end)
+    if not Valid(Cheats) then return false end
+    local On = nil
+    pcall(function() On = Cheats.bDebugKeysEnabled end)
+    if On == true then
+        local Ok = pcall(function() Cheats.bDebugKeysEnabled = false end)
+        Out(nil, "developer keys: " .. (Ok and "switched off (Space no longer toggles stat fps and stat unit, M no longer a debug mouse aim)"
+            or "could not be switched off"))
+    end
+    return true
+end
+
 local function Cheat(Ar, Line)
     if Refused(Ar) then return false end
     local Player = Controller()
@@ -388,8 +409,7 @@ local function Cheat(Ar, Line)
         Out(Ar, "no player controller yet: start a cycle first")
         return false
     end
-    local Ok, Cheats = pcall(function() return Player.CheatManager end)
-    if not Ok or not Valid(Cheats) then
+    if not DebugKeysOff(Player) then
         Out(Ar, "no cheat manager: turn on UE4SS's CheatManagerEnablerMod")
         return false
     end
@@ -1034,6 +1054,15 @@ RegisterKeyBind(Key.F2, function()
     end)
 end)
 
+-- After each pawn restart, and 2 s later if the cheat manager wasn't made yet (UE4SS's enabler makes it
+-- in a ClientRestart hook of its own).
+local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerController:ClientRestart", function(Context)
+    local PC = nil
+    pcall(function() PC = Context:get() end)
+    if not DebugKeysOff(PC) then Later(2000, function() DebugKeysOff(PC) end) end
+end)
+if not OkRestart then print(TAG .. " hook ClientRestart failed: " .. tostring(ErrRestart) .. "\n") end
+
 print(TAG .. " delays: " .. (type(ExecuteInGameThreadWithDelay) == "function" and "on the game thread (ExecuteInGameThreadWithDelay)"
     or "ExecuteWithDelay, then the game thread (this UE4SS has no ExecuteInGameThreadWithDelay)") .. "\n")
-print(TAG .. " 0.4.3 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")
+print(TAG .. " 0.4.4 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")

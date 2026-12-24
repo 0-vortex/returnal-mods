@@ -61,7 +61,7 @@ Read in the game's code by the Priority reversing session (RE-P001 to RE-P008); 
 ## What you need
 
 - Returnal on PC (written for the Steam version).
-- UE4SS 4.0.0, set up for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal). Its bundled CheatManagerEnablerMod must be on: the money, clarity, keys, abilities and first-person buttons run console commands, which need a cheat manager.
+- UE4SS 4.0.0, set up for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal). Its bundled CheatManagerEnablerMod must be on: the money, clarity, keys, abilities and first-person buttons run console commands, which need a cheat manager, and so do `md_spawn`, `md_killall` and `md_slow`. With it on, the game's leftover developer keys come on too (RE-163): Space, which also jumps, toggles the `stat fps` and `stat unit` displays, M a debug mouse aim, the digits a debug enemy type. Since 0.4.4 MegaDebug switches those keys off after each respawn and before each cheat command; the cheat commands still work.
 
 ## Install
 
