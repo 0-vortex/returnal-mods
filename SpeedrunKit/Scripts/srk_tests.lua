@@ -1,10 +1,10 @@
 -- Tests for srk_core.lua. They use no UE4SS call.
 --   In game:   srk_selftest (in the console)
 --   Elsewhere: from the SpeedrunKit folder, with any Lua 5.4:
---     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
+--     lua -e 'package.path="Scripts/?.lua;"..package.path; local S={}; for _,n in ipairs({"default","glitched","glitchless","template","tower"}) do S[n]=dofile("rules/"..n..".lua") end; local p,f=require("srk_tests")(require("srk_core"), print, S, require("srk_seeds"), require("srk_layouts"), require("srk_overlay"), require("srk_lockdowns")); print(p.." passed, "..f.." failed"); os.exit(f==0 and 0 or 1)'
 --
 -- Returns function(Core, Print, Sets, Seeds, Layouts, Overlay) -> passed, failed. Sets, when given, holds the tables the
--- shipped rules sets return, by name (default, glitched, glitchless, template); their tests run only then.
+-- shipped rules sets return, by name (default, glitched, glitchless, template, tower); their tests run only then.
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
 -- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, likewise.
 
@@ -551,6 +551,44 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
             and Overlay.LoadTimer("return { start = 1, splits = {}, cycle = 'soon' }") == nil)
     end
 
+    -- The Tower part (0.6.0): the weapon's class, the part's keys and the decision.
+    do
+        local PYLON = "BP_Player_PylonLauncher_WithTraits_C"
+        local Path, Asset = Core.WeaponClass(PYLON)
+        Check("weapon class", Path == "/Game/Gameplay/PlayerWeapons/PylonLauncher/BP_Player_PylonLauncher_WithTraits.BP_Player_PylonLauncher_WithTraits_C"
+            and Asset == "/Game/Gameplay/PlayerWeapons/PylonLauncher/BP_Player_PylonLauncher_WithTraits.BP_Player_PylonLauncher_WithTraits",
+            tostring(Path) .. " " .. tostring(Asset))
+        Check("weapon class: the sidearm", (Core.WeaponClass(PISTOL)) == "/Game/Gameplay/PlayerWeapons/Pistol/BP_Player_Pistol_WithTraits.BP_Player_Pistol_WithTraits_C")
+        Check("weapon class: unknown row", Core.WeaponClass("BP_Nope_C") == nil)
+        local None, NoneW = Core.TowerPart(nil)
+        Check("tower: none", None == nil and #NoneW == 0)
+        local P, PW = Core.TowerPart({ start_weapon = "Electropylon Driver" })
+        Check("tower: defaults", P ~= nil and P.enabled == true and P.only == false and P.start == PYLON and #PW == 0, PW[1])
+        local Q, QW = Core.TowerPart({ Enabled = false, ONLY = true, StartWeapon = "PylonLauncher" })
+        Check("tower: keys like names", Q ~= nil and Q.enabled == false and Q.only == true and Q.start == PYLON and #QW == 0, QW[1])
+        local R, RW = Core.TowerPart({ start_weapon = "Nope Gun", only = "yes", extra = 1 })
+        Check("tower: warnings", R ~= nil and R.start == nil and R.only == false and R.enabled == true and #RW == 3
+            and AnyWarning(RW, "is not a weapon") and AnyWarning(RW, "must be true or false") and AnyWarning(RW, "unknown key"), RW[1])
+        local E, EW = Core.TowerPart({ start_weapon = "" })
+        Check("tower: no start weapon", E ~= nil and E.start == nil and #EW == 0)
+        local Bad, BadW = Core.TowerPart(true)
+        Check("tower: not a table", Bad == nil and AnyWarning(BadW, "must be a table"))
+        local Norm, NW = Core.Normalize({ tower = { only = true } })
+        Check("tower: a setting", type(Norm.tower) == "table" and Norm.tower.only == true and #NW == 0, NW[1])
+        local On, Only, Off = { enabled = true, only = false }, { enabled = true, only = true }, { enabled = false, only = true }
+        Check("tower decision: main game, no part", Core.TowerDecision(nil, false, nil) == true)
+        Check("tower decision: main game, a set for the Tower", Core.TowerDecision(Only, false, false) == false)
+        Check("tower decision: main game, a set for the Tower that is off", Core.TowerDecision(Off, false, false) == false)
+        Check("tower decision: main game, a set with a Tower part", Core.TowerDecision(On, false, true) == true)
+        Check("tower decision: Tower, no part", Core.TowerDecision(nil, true, false) == false)
+        Check("tower decision: Tower, offline", Core.TowerDecision(On, true, false) == true)
+        Check("tower decision: Tower, online", Core.TowerDecision(On, true, true) == false)
+        Check("tower decision: Tower, not checked", Core.TowerDecision(On, true, nil) == false)
+        Check("tower decision: Tower, part off", Core.TowerDecision(Off, true, false) == false)
+        local _, Why = Core.TowerDecision(On, true, true)
+        Check("tower decision: says why", type(Why) == "string" and Why:find("online", 1, true) ~= nil, Why)
+    end
+
     -- The shipped rules sets, when given (from the command line; in game your files may differ).
     if Sets then
         -- Blast Shell, Shockstream, Shieldbreaker, Proximity Mine, Killsight, Tendrilpod, Voidbeam,
@@ -717,6 +755,27 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
     if Overlay then
         Check("overlay: the room's class with forced lockdowns", Overlay.Compose("extended",
             { roomIndex = 7, roomName = "AF_Mainpath_03", roomClass = "random" }):find("\nroom 7 AF_Mainpath_03 (random)\n", 1, true) ~= nil)
+    end
+    -- The set tower (0.6.0): the Tower only, with glitchless's picks; the main game's layouts and
+    -- lockdowns the game's own.
+    if Sets and Sets.tower then
+        local Part, PW = Core.TowerPart(Sets.tower.tower)
+        Check("tower set: its Tower part", Part ~= nil and Part.enabled == true and Part.only == true and Part.start ~= nil
+            and #PW == 0, PW[1])
+        local Plan, Warnings = Resolve(Sets.tower)
+        Check("tower set: no warnings", #Warnings == 0, Warnings[1])
+        Check("tower set: the main game's layouts and lockdowns are the game's own",
+            Sets.tower.seeds == nil and Sets.tower.random_lockdowns == nil)
+        if Sets.glitchless then
+            local Theirs = Resolve(Sets.glitchless)
+            local Same = true
+            for _, W in ipairs(Core.WEAPONS) do
+                for _, Pool in ipairs(Core.POOLS) do
+                    if Fmt(Plan[W.row][Pool]) ~= Fmt(Theirs[W.row][Pool]) then Same = false end
+                end
+            end
+            Check("tower set: glitchless's picks", Same)
+        end
     end
     return Passed, Failed
 end

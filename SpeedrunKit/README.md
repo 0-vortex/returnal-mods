@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.5.2 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.6.0 does five things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon and its rolls, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.6.0, 24 Dec 2026:** 0.5.2, plus a Tower of Sisyphus part for rules sets, and the set `tower`: a start weapon at the Tower's door and the set's rolls in the Tower, offline only, with the main game left to the game (below, "The Tower of Sisyphus"). Not run in game yet.
 
 **Status of 0.5.2, 24 Dec 2026:** 0.5.1, plus your kills and kills per minute on the overlay, for the runners' Tower practice: since the cycle started or the Tower was entered, from the game's per-kill call (the one yakuzadeso's kill counters hook). In minimal mode it shows in the Tower only. Not run in game yet.
 
@@ -62,6 +64,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
 | `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Derelict Citadel's first visit is one of its 103 fast-tower layouts, drawn at random at each read of the rules; every other layout is the game's own (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
+| `tower` | The Tower of Sisyphus only, and only while the game is offline: the Tower's door hands out the Electropylon Driver, and the Tower's weapons roll with glitchless's picks. The main game is left to the game (below, "The Tower of Sisyphus"). |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
 In `glitched` and `glitchless`, everything else rolls as in the shipped game, the locks and the levels included (the runners' choice, 23 Dec 2026). A trait your profile hasn't unlocked comes only as the weapon's one locked trait, and a trait's level is drawn up to what your profile has unlocked and the weapon level allows.
@@ -128,6 +131,21 @@ Entering a biome unlocks its alt-fires for good: the first time you enter Echoin
 - **Left alone:** the Tower's entry, and the daily challenge, which reads none of them.
 - **On the overlay:** while it is on, the first line ends with "practice P15", so a practice run can't pass as a normal one. `srk_status` says it too.
 - **Credit:** the idea is djoole's, from the Nexus mod [Start Biome 1 with 15 proficiency](https://www.nexusmods.com/returnal/mods/91), a pak that makes the same change for Overgrown Ruins. SpeedrunKit uses none of its files.
+
+## The Tower of Sisyphus
+
+New in 0.6.0, for the runners' Tower practice: a set can have a Tower part, and the set `tower` (`rules = "tower"` in `settings.lua`, or `srk_use tower`) has one and changes nothing else. The Tower part works only while the game says it is offline:
+
+- **A start weapon.** The Tower's door takes your gear and hands out the default gun (RE-168). Just before it does, SpeedrunKit puts the set's `start_weapon` there, in the player and in the class defaults a restart's new player copies, so every restart inside the Tower starts with it too. Entering any biome outside the Tower puts the game's own back. The technique is yakuzadeso's, from [Custom Starting Weapons](https://www.nexusmods.com/returnal/mods/54), in SpeedrunKit's own code.
+- **The set's rolls.** That gun, and every weapon you pick up in the Tower, rolls with the set's weapon picks; in `tower`, glitchless's. Tower weapons roll from the same table as any other (RE-076).
+- **Offline only.** SpeedrunKit asks the game's own `IsConnectedToServers` at the door, when the Tower starts and at each roll. Online, or when it can't be asked, the Tower is left to the game, so no run with a set's rules reaches the Tower's leaderboard. The overlay's line 2 says which: "Tower rules on, offline, start Electropylon Driver" or "left to the game (Tower, online)".
+- **The main game:** `tower` has `only = true`, so the main game's rolls, layouts and lockdowns are the game's own, and line 2 says "rules for the Tower only".
+
+Any set can have a Tower part: `tower = { enabled = true, only = false, start_weapon = "..." }` (`template.lua` explains it). Without one, as in `glitched` and `glitchless`, the Tower is left to the game. Since 0.6.0 a roll between the Tower's door and the Tower counts as the Tower's too.
+
+`srk_status` has the Tower's lines: the part, the game's last answer on being online, the door's uses, and each object's default gun.
+
+Not in it: artifacts, consumables and parasites; which weapon types drop in the Tower; starting at a later phase; fixed Tower layouts.
 
 ## Overlay
 
@@ -254,6 +272,12 @@ Type these in the console.
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
 - **`trait_level` is not seen in game yet.** Like the other switches it is set only for the instant of a roll, and the game reads it while it gives the traits (RE-068, read in code).
 - **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Untested.
+- **The Tower of Sisyphus (0.6.0), not run in game yet.** Not known yet:
+  - whether the Tower starts at all with Steam offline;
+  - whether the game's `IsConnectedToServers` says false then. If it says true, the Tower part never runs;
+  - whether the door's hand-out reads the default gun, as Custom Starting Weapons suggests, and whether the start weapon's traits come from its roll at the door;
+  - whether an offline run can upload its score later (asked of reverse engineering);
+  - co-op: only your own game is changed.
 - **Rolls left alone when something can't be checked:** if the challenge mode or the biome can't be read, the roll is left alone and `srk_status` counts it as "unchecked".
 - **Other things that still roll:** stat blocks, and the weapon-level bonus of improved and shop weapons.
 

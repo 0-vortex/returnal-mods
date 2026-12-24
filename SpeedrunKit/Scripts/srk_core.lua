@@ -7,7 +7,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.5.2"
+Core.VERSION = "0.6.0"
 
 -- EGunTraitType: the value a trait has in the table and in saves, and its internal name.
 Core.TRAITS = {
@@ -271,6 +271,16 @@ function Core.PickupClass(Row)
     return "/Game/Gameplay/Collectibles/Weapons/" .. Name .. "." .. Name .. "_C"
 end
 
+-- A weapon's own class, the one a player holds and PlayerCharacter.DefaultGun takes (RE-165): its
+-- object path, and the asset path LoadAsset takes when it isn't loaded yet.
+function Core.WeaponClass(Row)
+    local W = WeaponByRow(Row)
+    if not W then return nil end
+    local Name = (Row:gsub("_C$", ""))
+    local Package = "/Game/Gameplay/PlayerWeapons/" .. W.short .. "/" .. Name
+    return Package .. "." .. Row, Package .. "." .. Name
+end
+
 -- The name a weapon is shown with.
 function Core.WeaponName(Row)
     local W = WeaponByRow(Row)
@@ -388,7 +398,7 @@ end
 -- The settings a rules file can have, and the keys of a weapon's table. Keys are matched like names,
 -- so "Tier1", "tier_1" and "alt_fire" work; anything else is reported.
 local SETTINGS = { "weapons", "disabled_altfires", "disable_locked_traits", "trait_level", "one_kill_level_up", "seeds",
-    "random_lockdowns" }
+    "random_lockdowns", "tower" }
 local WEAPON_KEYS = { "altfire", "tier1", "tier2", "tier3", "tier4", "never" }
 
 local function Canonical(List, Given)
@@ -455,6 +465,70 @@ function Core.Normalize(Rules)
         end
     end
     return Norm, Warnings
+end
+
+-- A set's tower part (its tower table), checked: nil when the set has none, and the Tower is then left
+-- to the game, as before 0.6.0. Returns the part and its warnings. The part:
+--   enabled: the set's rules apply in the Tower of Sisyphus while the game is offline (true unless false);
+--   only: the main game is left to the game (false unless true);
+--   start: the row of the weapon the Tower's door hands out instead of the pistol, or nil for the game's own.
+Core.TOWER_KEYS = { "enabled", "only", "start_weapon" }
+function Core.TowerPart(Raw)
+    local Warnings = {}
+    local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
+    if Raw == nil then return nil, Warnings end
+    if type(Raw) ~= "table" then
+        Warn("tower must be a table, not %s; the Tower is left to the game", type(Raw))
+        return nil, Warnings
+    end
+    local Given = {}
+    for _, K in ipairs(SortedKeys(Raw)) do
+        local Name = Canonical(Core.TOWER_KEYS, K)
+        if not Name then
+            Warn("tower: unknown key %q (keys: %s); ignored", tostring(K), table.concat(Core.TOWER_KEYS, ", "))
+        elseif Given[Name] ~= nil then
+            Warn("tower: %s is given twice; one of them is used", Name)
+        else
+            Given[Name] = Raw[K]
+        end
+    end
+    local Part = { enabled = true, only = false, start = nil }
+    for _, Key in ipairs({ "enabled", "only" }) do
+        local Value = Given[Key]
+        if Value ~= nil and type(Value) ~= "boolean" then
+            Warn("tower.%s must be true or false, not %s; %s is used", Key, tostring(Value), tostring(Part[Key]))
+        elseif Value ~= nil then
+            Part[Key] = Value
+        end
+    end
+    local Start = Given.start_weapon
+    if Start ~= nil and Start ~= "" then
+        local W = type(Start) == "string" and Core.FindWeapon(Start) or nil
+        if W then
+            Part.start = W.row
+        else
+            local Known = {}
+            for i, K in ipairs(Core.WEAPONS) do Known[i] = Core.WeaponName(K.row) end
+            Warn("tower.start_weapon: %q is not a weapon (weapons: %s); the Tower's door hands out the game's own",
+                tostring(Start), table.concat(Known, ", "))
+        end
+    end
+    return Part, Warnings
+end
+
+-- Whether a set's rules apply to a roll, and the Tower's start weapon is handed out, with the set's tower
+-- part (Core.TowerPart). InTower: in a Tower biome, or between the Tower's door and the Tower. Online: the
+-- game's own answer (IsConnectedToServers), nil when it couldn't be asked. Returns true, or false and why.
+function Core.TowerDecision(Part, InTower, Online)
+    if not InTower then
+        if Part and Part.only then return false, "this set is for the Tower only (tower.only = true)" end
+        return true
+    end
+    if not Part then return false, "this set has no Tower part" end
+    if not Part.enabled then return false, "this set's Tower part is off (tower.enabled = false)" end
+    if Online == nil then return false, "whether the game is online could not be checked" end
+    if Online then return false, "the game is online" end
+    return true
 end
 
 -- A list of names from a rules value: a name, a list of names, or names as keys set to true.

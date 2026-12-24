@@ -2,7 +2,8 @@
 -- forced lockdowns only, practice starts and an on-screen overlay, on PC. UE4SS Lua mod, 0.5.0: only
 -- what a speedrun needs; the testing and travel commands (srk_spawn, srk_biome) went to MegaDebug. The layouts are the
 -- "Layouts" section below (DESIGN-0.2.0.md), the overlay the "Overlay records" and "The overlay"
--- sections (DESIGN-0.3.0.md), the lockdowns "Forced lockdowns only" (RESEARCH.md, R25 to R33).
+-- sections (DESIGN-0.3.0.md), the lockdowns "Forced lockdowns only" (RESEARCH.md, R25 to R33), and the
+-- Tower of Sisyphus's start weapon and rolls "The Tower of Sisyphus (0.6.0)" (RESEARCH.md, R46).
 --
 -- Every weapon rolls its alt-fire and traits once, when its pickup appears. Each draw picks from a
 -- short pool in the game's table GunTraitSpawnDataTable, weighted by each entry's Chance; a Chance
@@ -58,6 +59,11 @@ local GAMEPLAY_STARTED = "/Script/Returnal.TouristHUD:GameplayStarted"
 local DEATH_RECORDED = "/Script/Returnal.TouristPlayerState:MulticastRecordLastCharacterDeath"
 -- Every enemy a player kills: the native function yakuzadeso's kill counters hook (Nexus 53 and 59).
 local ENEMY_KILLED = "/Script/Returnal.AdrenalineComponent:OnEnemyKilled"
+-- The Tower's door strips the player with RemoveGear, which hands out the default weapons; the door's own
+-- Interact is its only caller in the Blueprints (RE-168). Both are hooked, so either one marks the door.
+local REMOVE_GEAR = "/Script/Returnal.TouristGameplayStatics:RemoveGear"
+local TOWER_DOOR_INTERACT = "/Game/Gameplay/LevelDesign/BP_MistElevatorNode_Tower.BP_MistElevatorNode_Tower_C:Interact"
+local PLAYER_CHARACTER_CDO = "/Script/Returnal.Default__PlayerCharacter"
 local MATH_CDO = "/Script/Engine.Default__KismetMathLibrary"
 local WIDGET_CLASS = "/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C"
 local WIDGET_LIB = "/Script/UMG.Default__WidgetBlueprintLibrary"
@@ -454,7 +460,9 @@ local ChallengeStarted = false
 
 -- What every roll counted since start-up.
 local Rolls = { applied = 0, off = 0, challenge = 0, tower = 0, unchecked = 0, unknown = 0, failed = 0, kept = 0, last = "none yet",
-    noAltFire = 0, noAltFireLast = nil } -- weapons that rolled with the rules and came with no alt-fire
+    noAltFire = 0, noAltFireLast = nil, -- weapons that rolled with the rules and came with no alt-fire
+    towerOnly = 0, -- main-game rolls left alone by a set for the Tower only (tower.only = true)
+    inTower = 0, towerRoll = false } -- rolls with the set in the Tower; whether the roll under way is one
 -- The alt-fire unlock SpeedrunKit runs again after each respawn (RunAltFireUnlock, near the end).
 local AltFix = { runs = 0, problems = 0, last = "not run yet" }
 local function AltFixLine()
@@ -518,6 +526,7 @@ end
 local ROLL_TAGS = {
     off = "rules off", challenge = "daily challenge, left alone", unchecked = "not checked, left alone",
     tower = "Tower, left alone", failed = "table unreadable, left alone", unknown = "not in the table",
+    towerOnly = "main game, left alone (a set for the Tower)",
 }
 
 local function LeaveAlone(Counter, Text)
@@ -912,6 +921,346 @@ local function LoadTimerFile()
     return Overlay.LoadTimer(FileText(TimerPath()))
 end
 
+-- The Tower of Sisyphus (0.6.0) ---------------------------------------------------------------------
+-- A set's tower part (Core.TowerPart; README, "The Tower of Sisyphus"): while the game says it is offline,
+-- the Tower's door hands out the set's start weapon instead of the Modified Sidearm, and so does every
+-- restart inside the Tower, and every weapon in the Tower rolls with the set. The door strips the player
+-- with RemoveGear, which hands out the player's DefaultGun (RE-165, RE-168): the start weapon goes there
+-- just before, on the player and on the class defaults a restart's new player copies, the way yakuzadeso's
+-- Custom Starting Weapons does it (Nexus 54), and the game's own goes back when a biome outside the Tower
+-- is entered, before that biome's player exists (RE-P025). Online, or when it can't be asked, the Tower
+-- is left to the game as before 0.6.0, so no run with a set's rules reaches the Tower's leaderboard.
+local Tower = {
+    partFor = nil, part = nil, warnings = {}, -- the set's part, read once for each rules table
+    entering = false, -- from the door until the next biome change: rolls are the Tower's
+    swapped = {}, -- [address] = { what, object, original } for each DefaultGun holding the start weapon
+    swappedRow = nil, playerDefaults = nil, -- the start weapon in place; the player's class defaults, once seen
+    online = nil, onlineWhy = nil, -- the game's last answer, and why there was none
+    doors = 0, swaps = 0, restores = 0, problems = 0, last = "the door not used yet",
+    hooks = {}, gearTries = 0, doorHook = nil, doorTried = nil, -- RemoveGear's hook; the door's Interact, by address
+}
+local SocialManager = nil
+
+-- The set's tower part, or nil: none, or the rules off.
+local function TowerPart()
+    if State.off or not State.rules then return nil end
+    if Tower.partFor ~= State.rules then
+        Tower.partFor = State.rules
+        Tower.part, Tower.warnings = Core.TowerPart(Core.Normalize(State.rules).tower)
+    end
+    return Tower.part
+end
+
+-- The game's own answer to whether it is connected to its servers (TouristSocialManager's
+-- IsConnectedToServers, RE-076), through the game instance's GetSocialManager: true, false, or nil
+-- when it can't be asked.
+local function IsOnline()
+    local Answer, Why = nil, nil
+    if not Valid(SocialManager) then
+        SocialManager = nil
+        pcall(function()
+            local Instance = StaticFindObject(GAMEPLAY_STATICS_CDO):GetGameInstance(PlayerController(true))
+            SocialManager = Instance:GetSocialManager()
+        end)
+    end
+    if not Valid(SocialManager) then
+        SocialManager, Why = nil, "the game's social manager was not found"
+    else
+        local Ok, Result = pcall(function() return SocialManager:IsConnectedToServers() end)
+        if Ok and type(Result) == "boolean" then Answer = Result else Why = "IsConnectedToServers: " .. tostring(Result) end
+    end
+    Tower.online, Tower.onlineWhy = Answer, Why
+    return Answer
+end
+
+-- Whether the set's rules apply here (Core.TowerDecision). The game is asked whether it is online only
+-- where that matters: in the Tower, with the set's part on.
+local function TowerAllows(InTower)
+    local Part = TowerPart()
+    local Online = nil
+    if InTower and Part and Part.enabled then Online = IsOnline() end
+    local Allowed, Why = Core.TowerDecision(Part, InTower, Online)
+    if not Allowed and Online == nil and Tower.onlineWhy and InTower and Part and Part.enabled then
+        Why = Why .. " (" .. Tower.onlineWhy .. ")"
+    end
+    return Allowed, Why
+end
+
+-- A weapon's class, loaded when it isn't in memory yet (as MegaDebug's ClassOf does).
+local function WeaponClassOf(Row)
+    local Path, Asset = Core.WeaponClass(Row)
+    if not Path then return nil, "no class for " .. tostring(Row) end
+    local Class = nil
+    pcall(function() Class = StaticFindObject(Path) end)
+    if Valid(Class) then return Class end
+    for _, Name in ipairs({ Asset, Path }) do
+        pcall(LoadAsset, Name)
+        pcall(function() Class = StaticFindObject(Path) end)
+        if Valid(Class) then return Class end
+    end
+    return nil, Path .. " could not be found or loaded"
+end
+
+-- A class's defaults: GetCDO, or the Default__ object next to the class.
+local function ClassDefaults(Class)
+    local Cdo = nil
+    pcall(function() Cdo = Class:GetCDO() end)
+    if Valid(Cdo) then return Cdo end
+    pcall(function()
+        local Path = FullName(Class):match("^%S+ (.+)$")
+        Cdo = StaticFindObject((Path:gsub("%.([^%.]+)$", ".Default__%1")))
+    end)
+    return Valid(Cdo) and Cdo or nil
+end
+
+-- The objects whose DefaultGun the door and a restart read: the player's class defaults (a new player
+-- copies them), PlayerCharacter's own defaults (Nexus 54 sets those too) and the player. The class
+-- defaults are kept once seen, for a restart's biome change, when there is no player.
+local function GunHolders(Pawn)
+    local List, Seen = {}, {}
+    local function Add(What, Object)
+        if not Valid(Object) then return end
+        local Ok, Address = pcall(function() return Object:GetAddress() end)
+        if not Ok or Seen[Address] then return end
+        Seen[Address] = true
+        List[#List + 1] = { what = What, object = Object, address = Address }
+    end
+    if Valid(Pawn) then
+        local Defaults = nil
+        pcall(function() Defaults = ClassDefaults(Pawn:GetClass()) end)
+        if Valid(Defaults) then Tower.playerDefaults = Defaults end
+    end
+    Add("the player's class defaults", Tower.playerDefaults)
+    local Native = nil
+    pcall(function() Native = StaticFindObject(PLAYER_CHARACTER_CDO) end)
+    Add("PlayerCharacter's defaults", Native)
+    Add("the player", Pawn)
+    return List
+end
+
+-- Each holder's default gun, for srk_status.
+local function DefaultGunLine()
+    local Pawn = nil
+    pcall(function() Pawn = PlayerController(true).Pawn end)
+    local Parts = {}
+    for _, H in ipairs(GunHolders(Pawn)) do
+        local Gun = nil
+        pcall(function() Gun = H.object.DefaultGun end)
+        Parts[#Parts + 1] = H.what .. " " .. (Valid(Gun) and tostring(NameOf(Gun)) or "none")
+    end
+    return #Parts > 0 and table.concat(Parts, ", ") or "nothing to read"
+end
+
+-- Puts the start weapon in every DefaultGun holder, keeping each one's own to put back. The player
+-- keeps the class defaults' own, since a player made from swapped defaults starts with the swap. A
+-- holder with no gun of its own is left as it is: putting "none" back is not sure to work.
+local function SwapStartGun(Pawn, Row)
+    local Class, Err = WeaponClassOf(Row)
+    if not Class then
+        Tower.problems = Tower.problems + 1
+        Out(nil, "Tower: the start weapon " .. Core.WeaponName(Row) .. " was not found (" .. tostring(Err) .. "), so the game's own")
+        return false
+    end
+    local Target = Class:GetAddress()
+    local Put, Skipped, Failed = {}, {}, {}
+    local DefaultsOwn = nil
+    for _, H in ipairs(GunHolders(Pawn)) do
+        local Own = nil
+        pcall(function() Own = H.object.DefaultGun end)
+        local Kept = Tower.swapped[H.address]
+        if Kept and not Valid(Kept.object) then Kept, Tower.swapped[H.address] = nil, nil end
+        if not Kept then
+            local Original = Own
+            if H.what == "the player" and DefaultsOwn and Valid(Own) and Own:GetAddress() == Target then Original = DefaultsOwn end
+            if Valid(Original) then
+                Kept = { what = H.what, object = H.object, original = Original }
+                Tower.swapped[H.address] = Kept
+            end
+        end
+        if H.what == "the player's class defaults" and Kept then DefaultsOwn = Kept.original end
+        if not Kept then
+            Skipped[#Skipped + 1] = H.what
+        else
+            local Ok, Problem = pcall(function() H.object.DefaultGun = Class end)
+            local Now = nil
+            pcall(function() Now = H.object.DefaultGun end)
+            if Ok and Valid(Now) and Now:GetAddress() == Target then
+                Put[#Put + 1] = H.what
+            else
+                Failed[#Failed + 1] = H.what .. " (" .. (Ok and ("it reads back as " .. tostring(NameOf(Now))) or tostring(Problem)) .. ")"
+            end
+        end
+    end
+    if #Put > 0 then Tower.swaps, Tower.swappedRow = Tower.swaps + 1, Row end
+    if #Failed > 0 then Tower.problems = Tower.problems + 1 end
+    Out(nil, string.format("Tower: start weapon %s put in: %s%s%s", Core.WeaponName(Row),
+        #Put > 0 and table.concat(Put, ", ") or "nothing",
+        #Skipped > 0 and ("; left as they are, with no gun of their own: " .. table.concat(Skipped, ", ")) or "",
+        #Failed > 0 and ("; could not: " .. table.concat(Failed, ", ")) or ""))
+    return #Put > 0
+end
+
+-- Puts each holder's own default gun back.
+local function RestoreStartGun(Why)
+    if next(Tower.swapped) == nil then return end
+    local Back, Gone, Failed = 0, 0, {}
+    for _, E in pairs(Tower.swapped) do
+        if Valid(E.object) and Valid(E.original) then
+            local Ok, Problem = pcall(function() E.object.DefaultGun = E.original end)
+            if Ok then Back = Back + 1 else Failed[#Failed + 1] = E.what .. " (" .. tostring(Problem) .. ")" end
+        else
+            Gone = Gone + 1
+        end
+    end
+    Tower.swapped, Tower.swappedRow = {}, nil
+    Tower.restores = Tower.restores + 1
+    if #Failed > 0 then Tower.problems = Tower.problems + 1 end
+    Out(nil, string.format("Tower: the game's own default gun put back %s (%d put back, %d no longer there%s)", Why, Back, Gone,
+        #Failed > 0 and ("; could not: " .. table.concat(Failed, ", ")) or ""))
+end
+
+-- The overlay's line 2 in the Tower, from the game's last answer (the overlay asks nothing itself).
+local function TowerStateText()
+    local Part = TowerPart()
+    if not Part or not Part.enabled then return "left to the game (Tower)" end
+    if Tower.online == false then
+        return "Tower rules on, offline" .. (Tower.swappedRow and (", start " .. Core.WeaponName(Tower.swappedRow)) or "")
+    end
+    return "left to the game (Tower, " .. (Tower.online == true and "online" or "online not checked") .. ")"
+end
+
+-- srk_status's word on the Tower, when the biome is one of its two.
+local function TowerNow(Biome)
+    if not (Biome and TOWER_BIOMES[Biome]) then return "" end
+    local Ok, Why = TowerAllows(true)
+    return " (the Tower: " .. (Ok and "rolls follow the set, offline" or ("rolls are left alone: " .. Why)) .. ")"
+end
+
+-- The Tower's door, just before RemoveGear hands out the default weapons: the start weapon goes in
+-- first, and rolls are the Tower's until the next biome change. Both hooks may come for one use.
+local function AtTowerDoor(Via)
+    if Tower.entering then return end
+    Tower.entering = true
+    Tower.doors = Tower.doors + 1
+    local Pawn = nil
+    pcall(function() Pawn = PlayerController(true).Pawn end)
+    local Allowed, Why = TowerAllows(true)
+    local Part = TowerPart()
+    if not Allowed then
+        RestoreStartGun("at the Tower's door, since the Tower is left to the game")
+        Tower.last = "the door (" .. Via .. "): the Tower is left to the game: " .. Why
+    elseif Part.start then
+        local Ok = SwapStartGun(Pawn, Part.start)
+        Tower.last = "the door (" .. Via .. "): offline; " .. (Ok and ("start weapon " .. Core.WeaponName(Part.start))
+            or "the start weapon could not be put in, so the game's own") .. "; rolls follow the set \"" .. tostring(SetName) .. "\""
+    else
+        Tower.last = "the door (" .. Via .. "): offline; the game's own start weapon; rolls follow the set \"" .. tostring(SetName) .. "\""
+    end
+    Out(nil, "Tower: " .. Tower.last)
+end
+
+-- The door, both ways, each with a callback before the call: RemoveGear (native and reflected) from the
+-- start, and the door's own Interact once its Blueprint is loaded (with the first biome's Tower room),
+-- hooked again if the Blueprint is loaded anew. One try for each.
+local function RegisterTowerHooks()
+    local function Hook(Path, Via)
+        local Ok, Err = pcall(RegisterHook, Path, function()
+            local Okay, Problem = pcall(AtTowerDoor, Via)
+            if not Okay then
+                Tower.problems = Tower.problems + 1
+                Out(nil, "Tower, at the door (" .. Via .. "): " .. tostring(Problem))
+            end
+        end)
+        Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+        return Ok
+    end
+    if not Tower.hooks[REMOVE_GEAR] and Tower.gearTries < 3 then
+        Tower.gearTries = Tower.gearTries + 1
+        if Hook(REMOVE_GEAR, "RemoveGear") then Tower.hooks[REMOVE_GEAR] = true end
+    end
+    local Fn = nil
+    pcall(function() Fn = StaticFindObject(TOWER_DOOR_INTERACT) end)
+    if Valid(Fn) then
+        local Address = Fn:GetAddress()
+        if Tower.doorHook ~= Address and Tower.doorTried ~= Address then
+            Tower.doorTried = Address
+            if Hook(TOWER_DOOR_INTERACT, "its Interact") then Tower.doorHook = Address end
+        end
+    end
+end
+
+-- Every biome change, before a restart's new player exists (RE-P025): a Tower biome keeps the start
+-- weapon for its restarts while the set allows it; any other biome gets the game's own back.
+local function TowerOnBiomeChanged(Biome)
+    Tower.entering = false
+    RegisterTowerHooks()
+    if not Biome or Biome == 0 then return end
+    local Part = TowerPart()
+    if TOWER_BIOMES[Biome] then
+        local Allowed, Why = TowerAllows(true)
+        if not Allowed then
+            RestoreStartGun("in the Tower, since it is left to the game")
+            Tower.last = "in the Tower: left to the game: " .. Why
+        elseif Part.start then
+            if Tower.swappedRow ~= Part.start then
+                local Pawn = nil
+                pcall(function() Pawn = PlayerController(true).Pawn end)
+                SwapStartGun(Pawn, Part.start)
+            end
+            Tower.last = "in the Tower, offline: start weapon " .. Core.WeaponName(Part.start) .. ", for its restarts too"
+        else
+            Tower.last = "in the Tower, offline: the game's own start weapon"
+        end
+        Out(nil, "Tower: " .. Tower.last)
+    else
+        local B = Seeds.BiomeOfId(Biome)
+        RestoreStartGun("on entering " .. (B and B.name or ("biome " .. tostring(Biome))))
+        -- The start weapon's class, loaded during the biome's load, so the door needn't load it.
+        if Part and Part.enabled and Part.start then pcall(WeaponClassOf, Part.start) end
+    end
+end
+
+-- After a rules load or switch: the game's own default gun goes back unless the new set hands out the
+-- same start weapon, and the part is said.
+local function TowerRulesChanged(Ar)
+    local Part = TowerPart()
+    if not (Part and Part.enabled and Part.start and Part.start == Tower.swappedRow) then
+        RestoreStartGun("since the rules changed")
+    end
+    if State.off or not State.rules then return end
+    for _, W in ipairs(Tower.warnings or {}) do Out(Ar, "rules, tower: " .. W) end
+    if Part then
+        Out(Ar, string.format("rules, tower: %s; start weapon %s; the main game %s", Part.enabled and "on, offline only" or "off",
+            Part.start and Core.WeaponName(Part.start) or "the game's own", Part.only and "left to the game" or "with the set too"))
+    end
+end
+
+-- srk_status's Tower lines.
+local function TowerStatus(Ar)
+    local Part = TowerPart()
+    if not Part then
+        Out(Ar, "Tower: " .. ((State.off or not State.rules) and "the rules are off" or "this set has no Tower part")
+            .. ", so the Tower is left to the game")
+    else
+        Out(Ar, string.format("Tower: this set's Tower part is %s; start weapon %s; the main game %s",
+            Part.enabled and "on, offline only" or "off (tower.enabled = false)",
+            Part.start and Core.WeaponName(Part.start) or "the game's own",
+            Part.only and "is left to the game (tower.only = true)" or "follows the set too"))
+    end
+    if not State.off and State.rules then
+        for _, W in ipairs(Tower.warnings or {}) do Out(Ar, "  tower warning: " .. W) end
+    end
+    Out(Ar, string.format("Tower: online when last asked: %s%s; door uses %d, start weapon put in %d times, put back %d times, %d problems",
+        Tower.online == nil and "no answer yet" or tostring(Tower.online), Tower.onlineWhy and (" (" .. Tower.onlineWhy .. ")") or "",
+        Tower.doors, Tower.swaps, Tower.restores, Tower.problems))
+    Out(Ar, "Tower: last: " .. Tower.last)
+    Out(Ar, string.format("Tower: rolls with the set in the Tower %d, left alone in the Tower %d, main-game rolls left alone by a set for the Tower %d",
+        Rolls.inTower, Rolls.tower, Rolls.towerOnly))
+    Out(Ar, "Tower: door hooks: RemoveGear " .. (Tower.hooks[REMOVE_GEAR] and "in" or "not in")
+        .. ", the door's Interact " .. (Tower.doorHook and "in" or "not yet (its Blueprint loads with the first biome's Tower room)"))
+    Out(Ar, "Tower: the default gun now: " .. DefaultGunLine())
+end
+
 -- Every biome entry: its time, the biome line 2 checks for the Tower, and a split for one of the six
 -- (srk_overlay's Split: none when the timer is in that biome already, as after a resume).
 local function OverlayOnBiomeChanged(Id, WorldContext)
@@ -925,6 +1274,8 @@ local function OverlayOnBiomeChanged(Id, WorldContext)
     Ov.biomeName = B and B.name or nil
     if B and Ov.timer and Overlay.Split(Ov.timer, B.name, WallNow(), CycleTime(WorldContext, false)) then SaveTimerFile() end
     if TOWER_BIOMES[Biome] then Ov.kills, Ov.killsFrom = 0, WallNow() end
+    local OkTower, ErrTower = pcall(TowerOnBiomeChanged, Biome)
+    if not OkTower then Out(nil, "Tower, on a biome change: " .. tostring(ErrTower)) end
 end
 
 -- A biome reaching Running (2): the layout it loaded and its source (the layout line), from a status of
@@ -1091,6 +1442,7 @@ local function Prepare(Reason, Ar, Override)
         State.rules, State.rulesError, State.off, State.fingerprint = Rules, nil, false, Print
     end
     PrepareSeeds(Ar)
+    TowerRulesChanged(Ar)
     State.plan = nil
     local Table = FindTable(true)
     if not Table then
@@ -1104,7 +1456,7 @@ end
 -- Rolls -----------------------------------------------------------------------------------------
 
 local function BeforeRoll(Weapon)
-    Rolls.reason = nil
+    Rolls.reason, Rolls.towerRoll = nil, false
     if Pending then Restore("before the next roll") end
     local Row = NameOf(Weapon:GetClass()) or "?"
     local Name = Core.WeaponName(Row)
@@ -1132,9 +1484,16 @@ local function BeforeRoll(Weapon)
     if Biome == nil then
         return LeaveAlone("unchecked", Name .. ": the biome could not be read, left alone")
     end
-    if TOWER_BIOMES[Biome] then
-        return LeaveAlone("tower", Name .. ": in the Tower, left alone")
+    -- The Tower (0.6.0): a set's rules apply there only with its tower part on and the game offline, and
+    -- a set for the Tower only leaves the main game's rolls alone (Core.TowerDecision). A roll between
+    -- the Tower's door and the Tower is the Tower's.
+    local InTower = TOWER_BIOMES[Biome] == true or Tower.entering
+    local Allowed, Why = TowerAllows(InTower)
+    if not Allowed then
+        if InTower then return LeaveAlone("tower", Name .. ": in the Tower, left alone: " .. Why) end
+        return LeaveAlone("towerOnly", Name .. ": left to the game: " .. Why)
     end
+    Rolls.towerRoll = InTower
     local Table = FindTable(false)
     if not EnsurePlan(Table, nil) then
         return LeaveAlone("failed", Name .. ": the trait table could not be read, left alone")
@@ -1244,7 +1603,8 @@ local function AfterRoll(Weapon)
     if Applied then Restore("after the roll") end
     local Ok, Line = pcall(DescribeWeapon, Weapon)
     if Applied then
-        Out(nil, "rolled with set \"" .. tostring(SetName) .. "\""
+        if Rolls.towerRoll then Rolls.inTower = Rolls.inTower + 1 end
+        Out(nil, "rolled with set \"" .. tostring(SetName) .. "\"" .. (Rolls.towerRoll and " in the Tower" or "")
             .. ": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
         -- A weapon with traits and no alt-fire: the game draws an alt-fire only from those the profile has
         -- unlocked (RE-077), so none of those the set allows for it was unlocked yet. A rules question for
@@ -1539,6 +1899,7 @@ local function RegisterLockdownHooks()
         return Ok
     end
     Hook(LOCK_ROOM_CHANGED, function(Context, PlayerState, NewRoom)
+        pcall(RegisterTowerHooks) -- the Tower's door Blueprint loads with its room (RE-168)
         local Hud = Context:get()
         local Index = Attempt(function() return tonumber(NewRoom:get()) end)
         -- Every player's entry comes here; SpeedrunKit follows the local player's (co-op: README, Limits).
@@ -1597,7 +1958,9 @@ local function OverlayState(PC)
     end
     if State.off or not State.rules then return "rules off" end
     if ChallengeStarted or (PC and InChallenge(PC) == true) then return "left to the game (daily challenge)" end
-    if Ov.biome and TOWER_BIOMES[Ov.biome] then return "left to the game (Tower)" end
+    if Ov.biome and TOWER_BIOMES[Ov.biome] then return TowerStateText() end
+    local Part = TowerPart()
+    if Part and Part.only then return "rules for the Tower only" .. (Part.enabled and "" or " (off)") end
     return "rules on" .. (LockMode() == "forced" and ", forced lockdowns" or "")
 end
 
@@ -1665,7 +2028,8 @@ local function Snapshot(Mode, Slow)
         if LayoutHookDone then Hooks[#Hooks + 1] = "biome" end
         if NotifyDone then Hooks[#Hooks + 1] = "generator" end
         if OverlayHookDone then Hooks[#Hooks + 1] = "overlay" end
-        S.hooks, S.hooksOf = Hooks, 5
+        if Tower.hooks[REMOVE_GEAR] then Hooks[#Hooks + 1] = "tower" end
+        S.hooks, S.hooksOf = Hooks, 6
         S.problems = (Layout.counts.problems or 0) + (Rolls.failed or 0)
     end
     S.level = Pawn and Attempt(function() return tonumber(Pawn.ProficiencyComponent:GetLevel()) end) or nil
@@ -1838,7 +2202,7 @@ local function Status(Ar)
     Out(Ar, string.format("now: challenge mode %s, challenge active %s%s, biome %s%s", tostring(InChallenge(World)),
         tostring(ChallengeActive()),
         ChallengeStarted and " (one was started this session: rolls are left alone until a restart)" or "",
-        tostring(Biome), TOWER_BIOMES[Biome or -1] and " (the Tower: rolls are left alone)" or ""))
+        tostring(Biome), TowerNow(Biome)))
     local Switches = State.switches or Core.Switches(State.rules)
     for _, Key in ipairs(SWITCH_ORDER) do
         local Got, Detail = ReadSwitch(SWITCHES[Key])
@@ -1859,6 +2223,7 @@ local function Status(Ar)
     local KillMinutes = Ov.killsFrom and (WallNow() - Ov.killsFrom) / 60 or nil
     Out(Ar, string.format("kills since the cycle started or the Tower was entered: %d%s (counted whether the overlay is on or off)",
         Ov.kills, (KillMinutes and KillMinutes > 0.05) and string.format(", %.1f a minute over %.1f minutes", Ov.kills / KillMinutes, KillMinutes) or ""))
+    TowerStatus(Ar)
     local Table = FindTable(false)
     if not Table then
         Out(Ar, "trait table: not loaded")
@@ -1909,7 +2274,7 @@ end
 local function SelfTest(Ar)
     local Run = Load("srk_tests")
     local Sets = {}
-    for _, Name in ipairs({ "default", "glitched", "glitchless", "template" }) do
+    for _, Name in ipairs({ "default", "glitched", "glitchless", "template", "tower" }) do
         local Set, Err = LoadTable("rules/" .. Name .. ".lua")
         if Set then Sets[Name] = Set else Out(Ar, "self-test: the rules set " .. Name .. " is not checked: " .. tostring(Err)) end
     end
@@ -2068,6 +2433,8 @@ end)
 -- off, in a daily challenge or in the Tower.
 local function RunAltFireUnlock(PC)
     if State.off or not State.rules or ChallengeStarted then return end
+    local Part = TowerPart()
+    if Part and Part.only then return end -- a set for the Tower only leaves the main game to the game
     local Pawn = nil
     pcall(function() Pawn = PC.Pawn end)
     if not Valid(Pawn) then return end
@@ -2109,6 +2476,7 @@ local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerControll
     if not LayoutHookDone then RegisterLayoutHooks() end
     if not OverlayHookDone then RegisterOverlayHooks() end
     if not LockHooksDone() then RegisterLockdownHooks() end
+    pcall(RegisterTowerHooks)
 end)
 if not OkRestart then Out(nil, "hook ClientRestart failed: " .. tostring(ErrRestart)) end
 
@@ -2147,6 +2515,7 @@ ExecuteInGameThread(function()
     RegisterLayoutHooks()
     RegisterOverlayHooks()
     RegisterLockdownHooks()
+    pcall(RegisterTowerHooks)
     local Ok, Err = pcall(Prepare, "start-up", nil, nil)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
     pcall(ReapplyLockdowns)

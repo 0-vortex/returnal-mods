@@ -145,4 +145,14 @@ return {
     --     ["Abyssal Scar"]     = 2947551009,
     --     others = "default",                              -- the story states not named above; or "random". Left out: "default"
     -- },
+
+    -- The Tower of Sisyphus (0.6.0). Left out, the Tower is left to the game. With it, while the game says
+    -- it is offline, this set's weapon picks apply in the Tower too, and the Tower's door (and every restart
+    -- inside the Tower) hands out start_weapon instead of the Modified Sidearm SD-M8. Online, or when
+    -- SpeedrunKit can't tell, the Tower is left to the game (README, "The Tower of Sisyphus").
+    -- tower = {
+    --     enabled = true,                                  -- false keeps the part but leaves the Tower to the game
+    --     only = false,                                    -- true: the main game is left to the game (the set tower)
+    --     start_weapon = "Electropylon Driver",            -- an in-game name; "" keeps the game's own
+    -- },
 }
