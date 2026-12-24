@@ -312,4 +312,66 @@ function Core.Words(FullCommand, Parameters)
     return Words
 end
 
+-- Angles, in degrees. A yaw is counted as Unreal counts it: 0 along +X, plus towards +Y, so a minus
+-- offset turns to the left.
+
+-- Lua 5.4 has the two-argument math.atan; older ones have math.atan2.
+local Atan2 = math.atan2 or math.atan
+
+-- Into the range above -180 and up to 180.
+function Core.Wrap(Degrees)
+    local D = Degrees % 360
+    if D > 180 then D = D - 360 end
+    return D
+end
+
+-- The angle between two directions, 0 to 180.
+function Core.AngleDiff(A, B)
+    return math.abs(Core.Wrap(A - B))
+end
+
+-- The yaw from one point to another; 0 when they coincide.
+function Core.YawTo(FromX, FromY, ToX, ToY)
+    local DX, DY = ToX - FromX, ToY - FromY
+    if DX == 0 and DY == 0 then return 0 end
+    return math.deg(Atan2(DY, DX))
+end
+
+function Core.Direction(BaseYaw, Offset)
+    return Core.Wrap(BaseYaw + Offset)
+end
+
+-- A swing's slice of the arc: half the smallest angle from its direction to any other direction of
+-- the pattern, so each enemy belongs to one swing (DESIGN.md, "How a swing is aimed"). 180 for a
+-- pattern of one.
+function Core.Slice(Directions, Index)
+    local Smallest = 360
+    for i, D in ipairs(Directions) do
+        if i ~= Index then
+            local Gap = Core.AngleDiff(Directions[Index], D)
+            if Gap < Smallest then Smallest = Gap end
+        end
+    end
+    return Smallest / 2
+end
+
+-- The pattern the cleave level asks for. "none" also when the mod is off.
+function Core.Pattern(S)
+    if not S.enabled or S.cleave == 0 then return { kind = "none" } end
+    if S.cleave == 4 then
+        return { kind = "chain", swings = S.chain.swings, range = S.chain.range, slice = 10 }
+    end
+    local Directions, Slices = Copy(S.patterns[S.cleave]), {}
+    for i = 1, #Directions do Slices[i] = Core.Slice(Directions, i) end
+    return { kind = "fan", directions = Directions, slices = Slices }
+end
+
+-- How much integrity to heal so that it is back at HoldAt; 0 when it is there or above, or unknown.
+function Core.Repair(Health, HoldAt)
+    if type(Health) ~= "number" or type(HoldAt) ~= "number" or Health ~= Health then return 0 end
+    local Now = Health > 0 and Health or 0
+    if Now >= HoldAt then return 0 end
+    return HoldAt - Now
+end
+
 return Core

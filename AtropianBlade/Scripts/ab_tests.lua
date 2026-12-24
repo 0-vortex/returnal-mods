@@ -104,5 +104,39 @@ return function(Core, Print)
         and Eq(Core.Words("blade", {}), {}) and Eq(Core.Words("blade x", { "Kit" }), { "kit" })
         and Eq(Core.Words(nil, nil), {}))
 
+    -- angles
+    Check("angles: wrap", Core.Wrap(0) == 0 and Core.Wrap(180) == 180 and Core.Wrap(-180) == 180
+        and Core.Wrap(190) == -170 and Core.Wrap(-190) == 170 and Core.Wrap(540) == 180 and Core.Wrap(720) == 0)
+    Check("angles: difference", Core.AngleDiff(10, 350) == 20 and Core.AngleDiff(-170, 170) == 20
+        and Core.AngleDiff(0, 180) == 180 and Core.AngleDiff(90, 90) == 0)
+    Check("angles: yaw to a point", Near(Core.YawTo(0, 0, 100, 0), 0) and Near(Core.YawTo(0, 0, 0, 100), 90)
+        and Near(Core.YawTo(0, 0, -100, 0), 180) and Near(Core.YawTo(0, 0, 0, -100), -90)
+        and Core.YawTo(5, 5, 5, 5) == 0)
+    Check("angles: direction", Core.Direction(170, 15) == -175 and Core.Direction(-170, -15) == 175
+        and Core.Direction(0, -15) == -15)
+
+    -- patterns
+    local P = Core.Pattern((Core.Settings(nil)))
+    Check("pattern: off at level 0", P.kind == "none")
+    P = Core.Pattern((Core.Settings({ cleave = 1 })))
+    Check("pattern: the fan of 3", P.kind == "fan" and Eq(P.directions, { 0, -15, 15 }) and Eq(P.slices, { 7.5, 7.5, 7.5 }))
+    P = Core.Pattern((Core.Settings({ cleave = 2 })))
+    Check("pattern: the fan of 5", Eq(P.directions, { 0, -15, 15, -30, 30 })
+        and Eq(P.slices, { 7.5, 7.5, 7.5, 7.5, 7.5 }))
+    P = Core.Pattern((Core.Settings({ cleave = 3 })))
+    Check("pattern: the whirl", P.kind == "fan" and #P.directions == 8
+        and Eq(P.slices, { 22.5, 22.5, 22.5, 22.5, 22.5, 22.5, 22.5, 22.5 }))
+    P = Core.Pattern((Core.Settings({ cleave = 4 })))
+    Check("pattern: the chain", P.kind == "chain" and P.swings == 12 and P.range == 2000 and P.slice == 10)
+    Check("pattern: slices of an uneven list", Core.Slice({ 0, 10, 90 }, 1) == 5 and Core.Slice({ 0, 10, 90 }, 3) == 40
+        and Core.Slice({ 0 }, 1) == 180 and Core.Slice({ 0, 350 }, 1) == 5)
+    P = Core.Pattern((Core.Settings({ enabled = false, cleave = 2 })))
+    Check("pattern: off when the mod is off", P.kind == "none")
+
+    -- the repair rule
+    Check("repair: under, at, above, at 0, below 0, unknown", Near(Core.Repair(0.5, 0.99), 0.49)
+        and Core.Repair(0.99, 0.99) == 0 and Core.Repair(2, 0.99) == 0 and Near(Core.Repair(0, 0.99), 0.99)
+        and Near(Core.Repair(-1, 0.99), 0.99) and Core.Repair(nil, 0.99) == 0)
+
     return Passed, Failed
 end
