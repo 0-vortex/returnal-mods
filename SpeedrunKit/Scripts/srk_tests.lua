@@ -494,7 +494,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
             .. "weapon Spitmaw Blaster L12: Hollow Point 1\n"
             .. "roll Tachyomatic Carbine L13: Rapid Fire 1 (rules)\n"
             .. "level 12 (next tier at 15) | improved 13-14 | shop 15\nintegrity 200/250 | obolites 1234\n"
-            .. "room 7 Room_A\nrun 00:12:40.0 | Crimson Wastes 00:11:02.1\ncycle 00:12:34.2 | fps 60\n"
+            .. "room 7 Room_A\nrun 00:12:40.0 | Crimson Wastes 00:11:02.1\ncycle 00:12:34.2 | fps 60\nkills -\n"
             .. "deaths 2 (profile 41) | cycles 3 | loads 5 | rolls 9\nhooks 2/5 | problems 0"
         local Shown = Overlay.Compose("extended", All)
         Check("overlay: extended, every line", Shown == AllText, Shown)
