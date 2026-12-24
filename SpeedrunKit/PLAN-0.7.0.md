@@ -81,7 +81,8 @@ end
 
 **Interfaces:**
 - Consumes: `Core.TraitLevelFor`, `State.switches.level_by_weapon`.
-- Produces: the local table `Levels = { hook, hooked, rolls, corrected, wrong, last }` with `Levels.Set(Mine, WeaponLevel) -> boolean`, `Levels.During()`, `Levels.Check(Weapon)` and `Levels.Line() -> string`. `Pending` gains `weapon` (set only in this mode) and `level` (what the switch holds).
+- Produces: the local table `Levels = { HOOK, wanted, hooked, rolls, ran, changed, wrong }` with `Levels.Before(Player) -> level or -1`, `Levels.During()`, `Levels.Check(Mine, Weapon)`, `Levels.Register()` and `Levels.Line() -> string`. In this mode `Pending` gains `weapon` and `level` (what the switch holds).
+- `Prepare` sets `Levels.wanted` and registers the hook when the set in use has `trait_level = 0`; `ClientRestart` tries again if the game's class was missing. Other sets get no hook.
 - `BeforeRoll(Weapon, Player)`: `Player` is the hook's second parameter, still to be read with `:get()`.
 
 - [ ] **Step 1: Write the stand-in and the failing checks.** The stand-in is the game as read: the weapon level from the player's proficiency, then Improved +1 or +2, or shop +3, capped at the maximum; `GetSettings` before the draws; one alt-fire and one trait for each tier reached (5, 15, 25); a drawn level capped by gate and profile; `force_trait_level` read at each trait; `TraitsRuntime` with the names of RE-073. Checks:
@@ -92,7 +93,8 @@ end
   - a weapon with no traits: nothing reported;
   - `trait_level` -1, 1, 2, 3, and a set without it: as in 0.6.0, and the callback inside the roll writes nothing;
   - the set `tower` in the Tower offline: by level; in the Tower online, in the main game, in a daily challenge: the switch stays -1;
-  - `srk_use` from the by-level set to `glitchless`: the next roll is the game's own levels.
+  - `srk_use` from the by-level set to `glitchless`: the next roll is the game's own levels;
+  - `default`, `glitched`, `glitchless` and `trait_level = 1` register no hook inside the roll; the by-level set registers one, once.
 - [ ] **Step 2:** `roll-test.sh` fails on the levels.
 - [ ] **Step 3:** Implement. Log line for a difference: `trait levels: N of M differ from level L, the table's for weapon level W (trait_level = 0)`; it also adds one to `Rolls.failed`. `srk_status`: the switch's line says `rolls get the level for the weapon's level (trait_level = 0: 1 below weapon level 10, 2 below 20, then 3)`, and `Levels.Line()` follows the rolls' line when the mode is on or was used.
 - [ ] **Step 4:** `roll-test.sh`, `run-tests.sh` and `nemesis-test.sh`: 0 failed.

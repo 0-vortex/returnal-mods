@@ -48,7 +48,7 @@ These are the game's own gates (RE-064). In the game the level is only a cap: be
 ## How it works
 
 1. **Before the roll** (the callback there is now), the switch `force_trait_level` gets the table's level for the proficiency of the player the weapon is for. In co-op that can be the guest (RE-P031).
-2. **During the roll**, a new hook on `/Script/Returnal.ProficiencyComponent:GetSettings` reads the weapon's `WeaponProficiencyLevel` and sets the switch to that level when it differs. `FindTraits` calls this function after it has settled the weapon's level (`m 1913`) and again before each draw. Outside such a roll the callback returns at once.
+2. **During the roll**, a new hook on `/Script/Returnal.ProficiencyComponent:GetSettings` reads the weapon's `WeaponProficiencyLevel` and sets the switch to that level when it differs. `FindTraits` calls this function after it has settled the weapon's level (`m 1913`) and again before each draw. The hook goes in only once a set with `trait_level = 0` is in use, so `glitchless`, `glitched` and `default` run without it. Outside such a roll its callback returns at once.
 3. **After the roll** (the callback there is now), the switch goes back to -1, as today. Each trait's level is compared with the table; a difference is logged and counted as a problem.
 
 If the new hook doesn't fire, step 1's level stands: right for ordinary pickups, one low when an Improved or shop bonus crosses 10 or 20. Step 3 would show it.

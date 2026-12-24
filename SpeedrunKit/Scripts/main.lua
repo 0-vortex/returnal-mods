@@ -570,6 +570,69 @@ local function EnsurePlan(Table, Ar)
     return true
 end
 
+-- Trait levels by the weapon's level (trait_level = 0) -------------------------------------------
+-- With trait_level = 0 (0.7.0) every trait and alt-fire comes at the level speedrun.com's table gives for the
+-- weapon's level (Core.TraitLevelFor), through the game's own switch force_trait_level. The weapon's level
+-- is settled inside the roll: the player's proficiency, plus 1 or 2 for an Improved pickup or 3 in a shop
+-- (RE-064). So the switch gets the level for the proficiency before the roll, and a hook inside the roll
+-- corrects it: FindTraits asks the player's ProficiencyComponent for its settings once the weapon's level
+-- is settled, and again before each draw. The hook goes in once a set asks for it. Its callback must return
+-- nothing, and nothing here may call GetSettings: UE4SS would take what it finds on the callback's Lua
+-- stack for the function's result.
+local Levels = {
+    HOOK = "/Script/Returnal.ProficiencyComponent:GetSettings",
+    wanted = false, hooked = false, -- a set has asked for the hook; it is in
+    -- Rolls by the weapon's level; in how many the hook ran and changed the level; how many came out wrong.
+    rolls = 0, ran = 0, changed = 0, wrong = 0,
+}
+
+-- The level for the proficiency of the player the weapon is set up for: in co-op that can be the guest
+-- (RE-P031). -1, the game's own draw, when it can't be read. Player is the callback's parameter.
+function Levels.Before(Player)
+    local Proficiency = nil
+    pcall(function()
+        local Who = Player:get()
+        local Component = Valid(Who) and Who.ProficiencyComponent or nil
+        if Valid(Component) then Proficiency = tonumber(Component:GetLevel()) end
+    end)
+    return Core.TraitLevelFor(Proficiency) or -1
+end
+
+-- Inside the roll: the switch follows the weapon's own level.
+function Levels.During()
+    local Mine = Pending
+    if not Mine or not Mine.level then return end
+    Mine.ran = true
+    local WeaponLevel = nil
+    pcall(function() if Valid(Mine.weapon) then WeaponLevel = tonumber(Mine.weapon.WeaponProficiencyLevel) end end)
+    local Level = Core.TraitLevelFor(WeaponLevel)
+    if Level == nil or Level == Mine.level then return end
+    Mine.level = Level
+    local Ok, Detail = SetSwitch(SWITCHES.force_trait_level, Level)
+    if Ok then
+        Mine.changed = true
+    else
+        Rolls.failed = Rolls.failed + 1
+        Out(nil, "could not set switch force_trait_level inside the roll: " .. tostring(Detail))
+    end
+end
+
+function Levels.Register()
+    if Levels.hooked or not Levels.wanted then return end
+    local Ok, Err = pcall(RegisterHook, Levels.HOOK, function()
+        local Okay, Problem = pcall(Levels.During)
+        if not Okay then Out(nil, "inside a roll: " .. tostring(Problem)) end
+    end)
+    Levels.hooked = Ok
+    Out(nil, "hook " .. Levels.HOOK .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+end
+
+function Levels.Line()
+    return string.format("trait levels by the weapon's level (trait_level = 0): %d rolls, %d with other levels than the"
+        .. " table's; the hook inside the roll is %s, ran in %d of them and changed the level in %d",
+        Levels.rolls, Levels.wrong, Levels.hooked and "registered" or "not registered", Levels.ran, Levels.changed)
+end
+
 -- Layouts: the game's own forced seed for each biome load, with the flag fallback off -----------
 -- A rules set with seeds fixes the layouts of biomes 1 to 6. At a generator's construction, the
 -- latest moment a mod can catch before the layout is picked (RE-079), the story-state folder is
@@ -1508,6 +1571,10 @@ local function Prepare(Reason, Ar, Override)
     end
     PrepareSeeds(Ar)
     TowerRulesChanged(Ar)
+    if Core.Switches(State.rules).level_by_weapon then
+        Levels.wanted = true
+        Levels.Register()
+    end
     State.plan = nil
     local Table = FindTable(true)
     if not Table then
@@ -1520,7 +1587,8 @@ end
 
 -- Rolls -----------------------------------------------------------------------------------------
 
-local function BeforeRoll(Weapon)
+-- Weapon is the roll's weapon; Player the callback's parameter, read only for trait_level = 0.
+local function BeforeRoll(Weapon, Player)
     Rolls.reason, Rolls.towerRoll = nil, false
     if Pending then Restore("before the next roll") end
     local Row = NameOf(Weapon:GetClass()) or "?"
@@ -1574,11 +1642,14 @@ local function BeforeRoll(Weapon)
         for i, E in ipairs(List) do Saved[Pool][i] = E.chance end
     end
     local Mine = { table = Table, row = Row, saved = Saved }
+    -- With trait_level = 0 also the weapon and the trait level its switch holds, for the hook inside the roll.
+    if State.switches.level_by_weapon then Mine.weapon, Mine.level = Weapon, Levels.Before(Player) end
     Pending = Mine
     RestoreSoon(Mine)
     WriteRow(Table, State.fields, Row, RowPlan)
     for _, Key in ipairs(SWITCH_ORDER) do
         local Value = State.switches[Key]
+        if Key == "force_trait_level" and Mine.level then Value = Mine.level end
         local Ok, Detail = SetSwitch(SWITCHES[Key], Value)
         if not Ok then
             Rolls.failed = Rolls.failed + 1
@@ -1661,10 +1732,40 @@ local function DescribeWeapon(Weapon)
     return DescribeWeaponWith(Weapon, Fields)
 end
 
+-- After a roll with trait_level = 0: every trait's level against the table. A difference means the switch
+-- didn't reach the roll in time; it is logged and counted as a problem.
+function Levels.Check(Mine, Weapon)
+    local F = TraitFields or TRAIT_FIELDS
+    local WeaponLevel, Level, Count, Wrong = nil, nil, 0, 0
+    local Ok, Problem = pcall(function()
+        WeaponLevel = tonumber(Weapon.WeaponProficiencyLevel)
+        Level = Core.TraitLevelFor(WeaponLevel)
+        local Array = Weapon.TraitsRuntime
+        Count = Array:GetArrayNum()
+        for i = 1, Count do
+            if tonumber(Array[i][F.Level]) ~= Level then Wrong = Wrong + 1 end
+        end
+    end)
+    if Ok and Count == 0 then return end -- nothing rolled: a profile without alt-fires (RE-151)
+    Levels.rolls = Levels.rolls + 1
+    if Mine.ran then Levels.ran = Levels.ran + 1 end
+    if Mine.changed then Levels.changed = Levels.changed + 1 end
+    if Ok and Wrong == 0 then return end
+    Levels.wrong = Levels.wrong + 1
+    Rolls.failed = Rolls.failed + 1
+    local Text = "could not be checked: " .. tostring(Problem)
+    if Ok then
+        Text = string.format("%d of %d differ from level %s, the table's for weapon level %s (trait_level = 0)", Wrong, Count,
+            tostring(Level), tostring(WeaponLevel))
+    end
+    Out(nil, "trait levels: " .. Text .. (Mine.ran and "" or "; the hook inside the roll did not run"))
+end
+
 -- The rolls the rules applied are logged. Every pickup's roll is described for the overlay (line 8); a
 -- weapon without traits (the melee blade runs this too) has nothing to show and leaves the line.
 local function AfterRoll(Weapon)
-    local Applied = Pending ~= nil
+    local Mine = Pending
+    local Applied = Mine ~= nil
     if Applied then Restore("after the roll") end
     local Ok, Line = pcall(DescribeWeapon, Weapon)
     if Applied then
@@ -1682,6 +1783,7 @@ local function AfterRoll(Weapon)
             Out(nil, "no alt-fire: " .. Rolls.noAltFireLast .. ": none of the alt-fires the set allows for it is unlocked"
                 .. " on this profile yet (an alt-fire joins when its biome is first entered)")
         end
+        if Mine.level then Levels.Check(Mine, Weapon) end
     elseif Rolls.reason == "kept" then
         -- Not a roll, so the overlay's last roll stays as it was.
         Out(nil, "set up with the traits it already had (no roll): " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
@@ -1700,8 +1802,8 @@ local ChallengeHookDone = false
 local function RegisterRollHook()
     if HookDone then return true end
     local Ok, Err = pcall(RegisterHook, ROLL_FUNCTION,
-        function(Context)
-            local Okay, Problem = pcall(function() BeforeRoll(Context:get()) end)
+        function(Context, Player)
+            local Okay, Problem = pcall(function() BeforeRoll(Context:get(), Player) end)
             if not Okay then
                 Rolls.failed = Rolls.failed + 1
                 Out(nil, "before a roll: " .. tostring(Problem))
@@ -2753,6 +2855,9 @@ local function Status(Ar)
     for _, Key in ipairs(SWITCH_ORDER) do
         local Got, Detail = ReadSwitch(SWITCHES[Key])
         local Value = State.off and "the game's own" or tostring(Switches[Key])
+        if Key == "force_trait_level" and Switches.level_by_weapon and not State.off then
+            Value = "the level for the weapon's level (trait_level = 0: 1, from 10 on 2, from 20 on 3)"
+        end
         Out(Ar, string.format("  switch %s: rolls get %s; between rolls the game reports %s %s", Key,
             Value, tostring(Got), tostring(Detail)))
     end
@@ -2761,6 +2866,7 @@ local function Status(Ar)
     LockdownLines(Ar)
     Out(Ar, string.format("rolls since start-up: %d with the rules, %d with rules off, %d in the daily challenge, %d in the Tower, %d unchecked, %d weapons not in the table, %d problems; %d weapons set up with the traits they already had (no roll); last: %s",
         Rolls.applied, Rolls.off, Rolls.challenge, Rolls.tower, Rolls.unchecked, Rolls.unknown, Rolls.failed, Rolls.kept, Rolls.last))
+    if Switches.level_by_weapon or Levels.rolls > 0 then Out(Ar, Levels.Line()) end
     if Rolls.noAltFire > 0 then
         Out(Ar, string.format("weapons that came with no alt-fire: %d; last: %s. None of the alt-fires the set allows for them"
             .. " was unlocked on this profile yet.", Rolls.noAltFire, tostring(Rolls.noAltFireLast)))
@@ -3022,6 +3128,7 @@ local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerControll
         end
     end
     if not HookDone then RegisterRollHook() end
+    Levels.Register()
     if not LayoutHookDone then RegisterLayoutHooks() end
     if not OverlayHookDone then RegisterOverlayHooks() end
     if not LockHooksDone() then RegisterLockdownHooks() end
