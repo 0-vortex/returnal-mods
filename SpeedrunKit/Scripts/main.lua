@@ -1328,7 +1328,8 @@ end
 
 -- Forced lockdowns only (RESEARCH.md, R25 to R33) ------------------------------------------------
 -- With random_lockdowns = false, the game's own switch (UProgressManager.ManualLockdownDisableRequests,
--- RE-143) is 1 while the player is in a random room and 0 elsewhere. It is written from a hook on the
+-- RE-143) is 1 while the player is in a random room or any Overgrown Ruins room of the table
+-- (srk_lockdowns' OPEN_BIOMES) and 0 elsewhere. It is written from a hook on the
 -- HUD's PlayerRoomChanged, which the game runs at every room entry before it checks for locks (RE-146),
 -- so a random room's doors never close. Nothing is written while the mode is the game's own, except a
 -- 0 after SpeedrunKit's own 1.
@@ -1403,8 +1404,9 @@ local function LockOnRoom(Context, Index)
         return
     end
     Lock.room = LockRoomName(Context, Index)
-    Lock.class = Lockdowns.Class(LockBiome(), Lock.room)
-    local Value, Now = Lockdowns.Decide(Mode, Lock.class)
+    local Biome = LockBiome()
+    Lock.class = Lockdowns.Class(Biome, Lock.room)
+    local Value, Now = Lockdowns.Decide(Mode, Lock.class, Biome)
     if Now then
         WriteLockSwitch(Context, Value)
     elseif Lock.written == 1 then
@@ -1459,12 +1461,14 @@ local function RegisterLockdownHooks()
         Lock.locks = Lock.locks + 1
         local Index = Attempt(function() return tonumber(RoomIndex:get()) end)
         local Room = LockRoomName(PlayerController(false) or Context:get(), Index)
-        local Class = Lockdowns.Class(LockBiome(), Room)
-        Lock.last = string.format("room %s %s locked (%s)", tostring(Index), tostring(Room), Class or "not in the table")
-        if LockMode() == "forced" and Class == "random" then
+        local Biome = LockBiome()
+        local Class = Lockdowns.Class(Biome, Room)
+        Lock.last = string.format("room %s %s locked (%s)", tostring(Index), tostring(Room),
+            Lockdowns.Label(Biome, Class) or "not in the table")
+        if LockMode() == "forced" and Lockdowns.Opened(Biome, Class) then
             if Room == Lock.room then
                 Lock.leaks = Lock.leaks + 1
-                Out(nil, "lockdowns: a random room locked with you in it: " .. Lock.last)
+                Out(nil, "lockdowns: a room kept open locked with you in it: " .. Lock.last)
             else
                 Lock.behind = Lock.behind + 1 -- the room just left, for an instant (RE-146)
             end
@@ -1477,12 +1481,12 @@ local function LockdownLines(Ar)
     local Own, Why = OwnLockMode()
     local Mode = LockMode()
     Out(Ar, string.format("lockdowns: %s%s; the switch %s; room %s %s (%s); hooks %s",
-        Mode == "forced" and "forced only (random rooms keep their doors open)" or "the game's own",
+        Mode == "forced" and "forced only (random rooms and every Overgrown Ruins room keep their doors open)" or "the game's own",
         Lock.override and (" (srk_lockdowns; the set says " .. (Own == "forced" and "forced only" or "the game's own") .. ")") or "",
         Lock.written == nil and "not written" or ("written " .. tostring(Lock.written)),
-        tostring(Lock.index or "-"), tostring(Lock.room), Lock.class or "not in the table",
+        tostring(Lock.index or "-"), tostring(Lock.room), Lockdowns.Label(LockBiome(), Lock.class) or "not in the table",
         LockHooksDone() and "registered" or "not all registered"))
-    Out(Ar, string.format("  locks seen %d, in a random room with you in it %d, behind you %d; writes %d, problems %d; last: %s",
+    Out(Ar, string.format("  locks seen %d, in a room kept open with you in it %d, behind you %d; writes %d, problems %d; last: %s",
         Lock.locks, Lock.leaks, Lock.behind, Lock.writes, Lock.problems, Lock.last))
     if Why then Out(Ar, "  " .. Why) end
 end
@@ -1572,7 +1576,7 @@ local function Snapshot(Mode, Slow)
     if S.roomIndex and S.roomIndex >= 0 then
         S.roomName = Attempt(function() return StaticFindObject(HELPERS_CDO):GetRoomNameByIndex(PC, S.roomIndex):ToString() end)
     end
-    S.roomClass = LockMode() == "forced" and Lockdowns.Class(LockBiome(), S.roomName) or nil
+    S.roomClass = LockMode() == "forced" and Lockdowns.Label(LockBiome(), Lockdowns.Class(LockBiome(), S.roomName)) or nil
     S.cycleTime = HasStatics and Attempt(function() return tonumber(Statics:GetGameplayTime(PC)) end) or nil
     S.fps = FrameRate(PC)
     S.deathsSession, S.cycles, S.loads, S.rollsApplied = Ov.deathsSession, Ov.cycles, Ov.loads, Rolls.applied

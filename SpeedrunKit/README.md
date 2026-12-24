@@ -87,11 +87,12 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, th
 With `random_lockdowns = false` in a set, as in `glitched` and `glitchless`, only the lockdowns that come every time close the doors. In the other rooms the doors stay open: the enemies still come, and the room clears and rewards as usual, but you can walk out.
 
 - **Kept,** since they lock every time:
-  - Overgrown Ruins' four fixed rooms (`AF_Flat_00`, `AF_Well_00`, `AF_MainpathLarge_00` and `AF_MainpathLarge_01`), and the tutorial shotgun's materializer in `AF_Prologue_02`;
   - Crimson Wastes' `CD_Asc_Large_01`;
   - Derelict Citadel's three tower rooms;
-  - the five arenas.
-- **Doors open:** the 55 rooms whose lockdown depends on the room's enemy draw, 13 in Overgrown Ruins, 13 in Crimson Wastes, 15 in Echoing Ruins and 14 in Fractured Wastes. Abyssal Scar has none.
+  - the arenas, except Overgrown Ruins' `AF_Arena_00`.
+- **Doors open:**
+  - the 55 rooms whose lockdown depends on the room's enemy draw: 13 in Overgrown Ruins, 13 in Crimson Wastes, 15 in Echoing Ruins and 14 in Fractured Wastes. Abyssal Scar has none;
+  - **every lockdown in Overgrown Ruins:** its four fixed rooms (`AF_Flat_00`, `AF_Well_00`, `AF_MainpathLarge_00` and `AF_MainpathLarge_01`), the tutorial shotgun's room `AF_Prologue_02` and the arena `AF_Arena_00` too. In the runners' clips, the fixed rooms' locks weren't the same each time: one movement went through the doors while they were closing, and the same movement another time hit the closed room's invisible wall before the doors had moved (the user and the runners, 24 Dec 2026). **Not run yet.**
 - **How:** the game's own lockdown switch (`ManualLockdownDisableRequests`) is on while you are in one of those rooms, and off elsewhere. SpeedrunKit sets it from the HUD's room-change call, which the game makes before it checks for locks, so the doors never close. Out of a random room, it goes off at once into a forced room, and a moment later elsewhere.
 - **What else changes in such a room,** as read in the game's code: no lockdown notice or sound; the music follows the enemies alone; a turret needs range and sight to come up, and can go back down; the rabbit hole works during the fight; and the lockdown no longer holds back a Suspend Cycle resume point.
 - **Left to the game:** with the rules off, in a daily challenge and in the Tower, as for rolls.
@@ -129,8 +130,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `ad9d91`;
-  - `glitchless`: `fc966b`;
+  - `glitched`: `07467c` (`ad9d91` in 0.4.0);
+  - `glitchless`: `80dff4` (`fc966b` in 0.4.0);
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.

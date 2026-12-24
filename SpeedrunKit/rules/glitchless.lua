@@ -12,9 +12,11 @@ return {
     trait_level = -1,
 
     -- Only the lockdowns that come every time close the doors (the user and the runners, 24 Dec 2026):
-    -- Overgrown Ruins' four fixed rooms and the tutorial shotgun's room, Crimson Wastes' CD_Asc_Large_01,
-    -- Derelict Citadel's towers and the arenas. A room whose lockdown comes from its enemy draw keeps its
-    -- doors open; its enemies still come. true, or left out, keeps every lockdown as in the game.
+    -- Crimson Wastes' CD_Asc_Large_01, Derelict Citadel's towers and the arenas. Overgrown Ruins keeps
+    -- none, its four fixed rooms, the tutorial shotgun's room and its arena included, since its fixed
+    -- rooms' locks were not the same each time (the user and the runners, 24 Dec 2026). A room whose
+    -- lockdown comes from its enemy draw keeps its doors open; its enemies still come. true, or left
+    -- out, keeps every lockdown as in the game.
     random_lockdowns = false,
 
     -- These alt-fires never roll, on any weapon. On a profile that has never entered another biome,
