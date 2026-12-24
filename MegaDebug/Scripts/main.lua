@@ -1,5 +1,7 @@
--- MegaDebug 0.4.2 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
+-- MegaDebug 0.4.3 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
 -- buttons as console commands, spawning included.
+--   0.4.3: delays run on the game thread (ExecuteInGameThreadWithDelay), so no Lua runs on UE4SS's own
+--          thread (a threading risk Str4ng3 found in UE4SS).
 --   0.4.2: xN is applied as soon as the spawn returns again: the enemy has its AI controller and its
 --          settings by then, and nothing in the game puts its health back (RE-P022), so 0.4.1's wait for
 --          the controller, from a wrong reading of RE-129, is gone. UE4SS's log gets each scaled enemy's
@@ -502,15 +504,21 @@ end
 local XN_MAX = 100
 local ManagerCache = nil
 
--- F on the game thread after Ms milliseconds: ExecuteWithDelay's own callback runs on UE4SS's thread,
--- where the game's objects must not be touched.
+-- F on the game thread after Ms milliseconds. UE4SS runs ExecuteWithDelay's callback on its own thread,
+-- without the lock its game-thread hooks take, so even a callback that only hands work back runs some
+-- Lua beside the game thread's (Str4ng3's reading of UE4SS's threads, relayed by the community-mods
+-- session, 24 Dec 2026). ExecuteInGameThreadWithDelay, which the installed UE4SS 4.0.0 has, counts the
+-- delay on the game thread instead; ExecuteWithDelay is only the fallback.
 local function Later(Ms, F)
-    ExecuteWithDelay(Ms, function()
-        ExecuteInGameThread(function()
-            local Ok, Err = pcall(F)
-            if not Ok then Out(nil, "later: " .. tostring(Err)) end
-        end)
-    end)
+    local function Run()
+        local Ok, Err = pcall(F)
+        if not Ok then Out(nil, "later: " .. tostring(Err)) end
+    end
+    if type(ExecuteInGameThreadWithDelay) == "function" then
+        ExecuteInGameThreadWithDelay(Ms, Run)
+    else
+        ExecuteWithDelay(Ms, function() ExecuteInGameThread(Run) end)
+    end
 end
 
 local function NotDefault(Object)
@@ -1026,4 +1034,6 @@ RegisterKeyBind(Key.F2, function()
     end)
 end)
 
-print(TAG .. " 0.4.2 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")
+print(TAG .. " delays: " .. (type(ExecuteInGameThreadWithDelay) == "function" and "on the game thread (ExecuteInGameThreadWithDelay)"
+    or "ExecuteWithDelay, then the game thread (this UE4SS has no ExecuteInGameThreadWithDelay)") .. "\n")
+print(TAG .. " 0.4.3 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_relay, md_spawnlist, md_unstuck\n")

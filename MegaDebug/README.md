@@ -48,7 +48,7 @@ The list is `Scripts/megadebug_spawnlist.lua`, derived from the returnal-save-ed
 - **Stutter.** 0.4.0 searched every object in the game up to three times per `md_spawn` with `xN`, and the log shows 0.1 to 0.4 s between its lines there. 0.4.1 catches its enemies as they are made and keeps what it finds.
 - **No lockdown.** SpeedrunKit's forced lockdowns (on in the glitchless set) turn the game's lockdown switch off in random rooms, and that stops a relay's lock too. 0.4.1 says, when you place a relay, whether the switch is off, which room you are in and whether its countdown runs; the log says when a room locks. The first relay's enemy came 48 s after it was placed instead of 15 to 20; the countdown runs in game time, so a pause or slow motion stretches it (RE-P023), and 0.4.2 logs the game and real time to its enemy.
 
-**0.4.1 and 0.4.2 are not run yet.**
+**0.4.1 to 0.4.3 are not run yet.** 0.4.3 counts its delays on the game thread with UE4SS's `ExecuteInGameThreadWithDelay`: `ExecuteWithDelay`'s callback runs on UE4SS's own thread without the lock the game-thread hooks take, a risk Str4ng3 found in UE4SS (relayed by the community-mods session).
 
 - **The countdown** is the game's own for that relay unless you give one (1 to 120 s): Titanops 15 to 20 s, the red base relay 15 to 30 s, the purple ones 3 s. 24 enemies have a relay of their own; the others use the base red or purple one.
 - **The room locks** as with the game's relays: when you are in the relay's room, the portal has a clear line to you, the doors can lock and the room allows it. The enemy holds the lock until it dies. Not in Derelict Citadel or Abyssal Scar, and not for a few relays (the Crimson Wastes ones and four others). With SpeedrunKit's forced lockdowns on, a relay in a random room doesn't lock it either.
@@ -92,3 +92,5 @@ While the menu is up, it stops your movement every frame; the game is not paused
 ## Credits
 
 Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor) project (RE-105, RE-106), 23 December 2026.
+
+The threading risk behind 0.4.3's delays: Str4ng3's reading of UE4SS's source, from their Returnal mod; none of their code is used.
