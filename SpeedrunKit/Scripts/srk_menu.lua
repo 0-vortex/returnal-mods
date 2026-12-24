@@ -296,8 +296,9 @@ local function Build(Tab)
     local Line = Try(function() return Tab.LineBottom end)
     local Rows, Lines, Section = {}, 0, nil
     for _, Spec in ipairs(UI.Rows(Context())) do
-        Spec.first = Spec.section ~= Section
-        if Spec.first and Section ~= nil and Valid(Parts.line) then
+        -- a new section after the first: a line like the game's, and its name on its first row
+        Spec.first = Section ~= nil and Spec.section ~= Section
+        if Spec.first and Valid(Parts.line) then
             local L = Create(Parts.line)
             if L then
                 if Valid(Line) then Copy(L, Line, { "Opaque", "WidgetStyle" }) end
@@ -349,6 +350,7 @@ local function Build(Tab)
     pcall(function() Button:BPOnUpdatedVisuals(false, false) end)
     for _, R in ipairs(Rows) do pcall(function() R.row:UpdateColor() end) end
     Page.tab, Page.button, Page.box, Page.rows, Page.index = Tab, Button, Box, Rows, #Pages
+    Page.seenVisible, Page.hidden = false, 0
     Page.last = string.format("built on %s: category %d, %d rows", ClassName(Tab), #Pages + 1, #Rows)
     Out(Page.last .. "; " .. table.concat(Page.steps, "; "))
     return true
@@ -436,6 +438,12 @@ local function Alive()
     return Valid(Page.tab) and Valid(Page.button) and Valid(Page.box)
 end
 
+-- The page's widgets forgotten: the menu that held them was closed, and they go when the game frees it.
+local function Forget()
+    Page.tab, Page.button, Page.box, Page.rows, Page.index = nil, nil, nil, {}, nil
+    Page.loop = Page.loop + 1
+end
+
 -- While our page is the one shown, the tab's category index should be ours: the tab's Restore Defaults
 -- resets the game's Gameplay settings only when it is 0. The game is seen keeping it or not (srk_page).
 local function KeepIndex()
@@ -457,12 +465,27 @@ local function Poll(Mine)
             if Page.loop ~= Mine then return end
             if not Alive() then
                 Flush()
-                Page.tab, Page.button, Page.box, Page.rows, Page.index = nil, nil, nil, {}, nil
+                Forget()
                 return
+            end
+            -- A menu that is closed has no Slate widgets left, so its page reads as not visible: a few
+            -- ticks of that, after it was seen once (or a minute without), and the page is forgotten
+            -- before the game frees it.
+            local Visible = Try(function() return Page.box:IsVisible() end) == true
+            if Visible then
+                Page.seenVisible, Page.hidden = true, 0
+            else
+                Page.hidden = (Page.hidden or 0) + 1
+                if (Page.seenVisible and Page.hidden >= 3) or Page.hidden >= 600 then
+                    Flush()
+                    Page.last = Page.last .. "; the menu was closed"
+                    Forget()
+                    return
+                end
             end
             local Ok, Problem = pcall(function()
                 local Changed = false
-                if Try(function() return Page.box:IsVisible() end) then
+                if Visible then
                     KeepIndex()
                     for _, R in ipairs(Page.rows) do
                         local I = Selected(R.spinner)
@@ -497,6 +520,10 @@ end
 local function Attach(Tab, Tries)
     if not Valid(Tab) or ClassName(Tab) ~= HOST_TAB or IsTemplate(Tab) then return end
     if Page.tab == Tab and Alive() then return end
+    if Page.tab ~= nil and Page.tab ~= Tab then
+        Flush()
+        Forget() -- a new menu: the old one's page is gone with it
+    end
     local Left = Try(function() return Tab.LeftHandVBox end)
     if not Valid(Left) or (Try(function() return Left:GetChildrenCount() end) or 0) == 0 then
         if Tries < BUILD_TRIES then

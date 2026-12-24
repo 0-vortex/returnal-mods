@@ -25,3 +25,7 @@ read_globals = {
     "DumpAllObjects", "GenerateSDK", "GenerateLuaTypes", "GenerateUHTCompatibleHeaders", "DumpStaticMeshes",
     "DumpAllActors", "DumpUSMAP", "GetKismetSystemLibrary", "GetKismetMathLibrary", "GetWorld", "GetGameInstance",
 }
+
+-- The stand-in for UE4SS that tools/lua/srk-page-sim.lua runs SpeedrunKit on defines those globals itself,
+-- and replaces type, print and os.clock.
+files["tools/lua/fake/ue4ss.lua"] = { ignore = { "121", "122" } }

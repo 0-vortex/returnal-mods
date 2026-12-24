@@ -369,7 +369,7 @@ The rules logic is in `Scripts/srk_core.lua`, the layout logic in `Scripts/srk_s
 docker compose run --rm srk-tests
 ```
 
-`docker compose run --rm syntax` and `docker compose run --rm luacheck SpeedrunKit` parse and check every script, `main.lua` and `srk_menu.lua` included, which only run in game. The tests are plain Lua 5.4: [`tools/lua/srk-tests.lua`](../tools/lua/srk-tests.lua) runs them, from this folder, in any Lua 5.4 too.
+`docker compose run --rm syntax` and `docker compose run --rm luacheck SpeedrunKit` parse and check every script, `main.lua` and `srk_menu.lua` included, which only run in game. `docker compose run --rm srk-page-sim` runs `main.lua` and the Settings page on a stand-in for UE4SS, with a Gameplay tab built as the game's Blueprint builds it: the page is built, its rows changed, the menu closed and opened again, and the files it writes checked. The tests are plain Lua 5.4: [`tools/lua/srk-tests.lua`](../tools/lua/srk-tests.lua) runs them, from this folder, in any Lua 5.4 too.
 
 `srk_selftest` runs the same checks in game, on the sets in your `rules` folder.
 
