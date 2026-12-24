@@ -26,7 +26,7 @@ They are refused in the daily challenge and in the Tower, which both submit scor
 
 ## Spawning (0.3.0)
 
-`md_spawn NAME [COUNT]` spawns an enemy, a weapon pickup, another pickup or an artifact in front of you, up to 10 at once: `md_spawn titanops 2`, `md_spawn spitmaw`. A name or class is enough, or part of one; when it fits several, the command lists them. `md_spawnlist` shows all 243, and takes a kind (`enemies`, `weapons`, `pickups`, `artifacts`) and words to filter by: `md_spawnlist enemies citadel`. **Not run yet.**
+`md_spawn NAME [COUNT]` spawns an enemy, a weapon pickup, another pickup or an artifact in front of you, up to 10 at once: `md_spawn titanops 2`, `md_spawn spitmaw`. A name or class is enough, or part of one; when it fits several, the command lists them. `md_spawnlist` shows all 243, and takes a kind (`enemies`, `weapons`, `pickups`, `artifacts`) and words to filter by: `md_spawnlist enemies citadel`. Seen working on 24 Dec (0.3.0): enemies and a weapon pickup.
 
 - It uses the cheat manager's own `SpawnActor`, in the form that also loads a class not in memory, such as an enemy of another biome (RE-155, RE-169). A spawned enemy gets its AI by itself.
 - **Never spawned:** the six bosses, Proteron (not an enemy pawn), and the Crimson Turret, which the developer menu itself blacklists.
