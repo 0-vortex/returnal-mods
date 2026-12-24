@@ -1,8 +1,8 @@
 -- MegaDebug 0.2.1 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and four of
 -- its dead buttons as console commands.
---   0.2.1: closing gives input back. In 0.2.0 the menu went, but the player was left stuck (24 Dec, in
---          game): the menu's Tick stops the player's movement every frame (RE-105), and that stayed.
---          Closing now undoes the usual ways, logs what it found, and md_unstuck does the same alone.
+--   0.2.1: closing also gives input back, logs what it found, and md_unstuck does the same alone. In 0.2.0
+--          the player was left stuck after a close (24 Dec, in game). The cause is not known: the menu's
+--          Tick only calls StopMovementImmediately while it is up and leaves nothing behind (RE-166).
 --   0.2.0: md_god, md_demigod, md_killall and md_slow, built on functions that still work (not run yet).
 --          0.1.1 ran in game on 24 Dec: the menu opens, takes input, and a lot of its buttons work.
 --   0.1.1: the key is F2. F9 is CutRooms' "back to base" key; F5, F7, F8 and F6 belong to CutRooms, TheiaFight
@@ -89,10 +89,9 @@ local function Info(Ar)
     return Player
 end
 
--- What the menu may have left behind. Its Tick stops the player's movement every frame (RE-105); which
--- call it makes is not read yet, so the usual ways are undone: the input mode and cursor, the
--- controller's move and look ignore counters, the pawn's input, and a movement mode of None. The log
--- says what was found, so the next run tells which one it was.
+-- The usual holds on input, undone as a precaution: the input mode and cursor, the controller's move
+-- and look ignore counters, the pawn's input, and a movement mode of None. The menu itself writes none
+-- of these (RE-166); the log says what was found.
 local function GiveBack(Ar, Player)
     if not Player then
         Out(Ar, "no player controller: nothing to give back")

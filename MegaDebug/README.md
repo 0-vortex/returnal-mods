@@ -2,7 +2,7 @@
 
 Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. The mod creates the menu with the engine's stock widget functions and adds it to the screen. Four of the menu's dead buttons come back as console commands (0.2.0).
 
-**Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0). F2 showed the menu, it took input, and a lot of its buttons worked; F2 closes it and, since 0.2.1, you can move again; `UE4SS.log` had no error. The four commands of 0.2.0 are not run yet. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
+**Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0). F2 showed the menu, it took input, and a lot of its buttons worked; F2 closes it, and six opens and closes with 0.2.1 left you free to move. `UE4SS.log` had no error. The four commands of 0.2.0 are not run yet. The game stands still about 10 seconds while the menu builds, and F2 presses in that time queue up. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
 
 ## What the menu offers
 
@@ -48,7 +48,7 @@ While the menu is up, it stops your movement every frame; the game is not paused
 
 ## Known issues
 
-- **0.2.0 left you stuck after closing** (24 Dec, in game). The menu went away, but you couldn't move: the menu's Tick stops your movement every frame, and that stayed. **Fixed in 0.2.1** (seen in game on 24 Dec: six opens and closes, and you could move after each). At each close the move-input block was off and the movement mode was walking, so the block was the camera input or the character's input, which 0.2.1 also gives back; which of the two is not known.
+- **0.2.0 left you stuck after closing once** (24 Dec, in game). Why is not known. The menu's Tick only stops your movement while the menu is up and leaves nothing behind, and the menu writes no input or movement setting of its own (RE-166). What a control did can stay: **Set controller** moves your controller's id, so your keys and pad stop reaching the player; **First person** gives you a first-person body; a **teleport** sets the player's control flags. A game screen opened under the menu, or a menu still on the screen, would also hold you. With 0.2.1, six opens and closes left you free to move. 0.2.1's close also resets the usual input holds, and found none of them on.
 
 ## Not known yet
 
