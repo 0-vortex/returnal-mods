@@ -2,7 +2,7 @@
 
 Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.6.0 does five things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon and its rolls, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
 
-**Status of 0.6.0, 24 Dec 2026:** 0.5.2, plus a Tower of Sisyphus part for rules sets, and the set `tower`: a start weapon at the Tower's door and the set's rolls in the Tower, offline only, with the main game left to the game (below, "The Tower of Sisyphus"). Not run in game yet.
+**Status of 0.6.0, 24 Dec 2026:** 0.5.2, plus a Tower of Sisyphus part for rules sets, and the set `tower`: a start weapon at the Tower's door and the set's rolls in the Tower, offline only, with the main game left to the game (below, "The Tower of Sisyphus"). Seen in game on 24 Dec, in the user's test with Steam offline (UE4SS.log): the game answered that it was offline; the door handed out the Electropylon Driver, and so did two restarts in the Tower, each rolled with the set (Tendrilpod); back in Echoing Ruins the next cycle had the Modified Sidearm, and its rolls were the game's own. The start weapon comes with its alt-fire only, as the sidearm does at every cycle start (also at weapon level 15); tier traits come on weapons that drop as pickups.
 
 **Status of 0.5.2, 24 Dec 2026:** 0.5.1, plus your kills and kills per minute on the overlay, for the runners' Tower practice: since the cycle started or the Tower was entered, from the game's per-kill call (the one yakuzadeso's kill counters hook). In minimal mode it shows in the Tower only. Not run in game yet.
 
@@ -272,10 +272,7 @@ Type these in the console.
 - **A pool where every chance is 0** gives no trait in that tier, or no alt-fire. It is applied, with a warning.
 - **`trait_level` is not seen in game yet.** Like the other switches it is set only for the instant of a roll, and the game reads it while it gives the traits (RE-068, read in code).
 - **`one_kill_level_up` may do nothing.** It is set only for the instant of a roll. If the game reads it again at each kill, it has no effect. Untested.
-- **The Tower of Sisyphus (0.6.0), not run in game yet.** Not known yet:
-  - whether the Tower starts at all with Steam offline;
-  - whether the game's `IsConnectedToServers` says false then. If it says true, the Tower part never runs;
-  - whether the door's hand-out reads the default gun, as Custom Starting Weapons suggests, and whether the start weapon's traits come from its roll at the door;
+- **The Tower of Sisyphus (0.6.0).** Seen in game (24 Dec, Steam offline): the Tower starts offline, the game's `IsConnectedToServers` says false, and the door's hand-out and the Tower's restarts give the start weapon. The gun the door hands out rolls its alt-fire only, like the sidearm at a cycle start, so the set's tier picks show on dropped weapons, not on the start weapon. Not tried: the Tower with the game online. Not known yet:
   - what Sony's leaderboard layer does with a score it couldn't send. The game submits a Tower score when the run ends, with no connection check of its own, and keeps nothing it couldn't send (RE-P029). So the checks at the door, at the Tower's start and at each roll don't cover a connection that comes back before the run ends: keep Steam offline until the run is over.
 - **Your profile's local Tower bests** (best phase, room and score) are written by any scored run, online or not (RE-P029), so a run with a set's Tower part can set them.
 - **Co-op in the Tower, not tried:** the host rolls every player's weapons, the guest's too (RE-P031), so the host's set covers the guest's weapons. The start weapon goes into the class defaults that both players' restarts copy.
