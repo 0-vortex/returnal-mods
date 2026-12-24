@@ -443,7 +443,15 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
             Overlay.Compose("minimal", Practising))
         local Ext = Overlay.Compose("extended", Full)
         local Count = select(2, Ext:gsub("\n", "\n")) + 1
-        Check("overlay: extended has fifteen lines", Count == 15, Count)
+        Check("overlay: extended has sixteen lines", Count == 16, Count)
+        Check("overlay: kills and kills per minute", Overlay.Compose("extended", { kills = 30, killMinutes = 2.5 })
+            :find("\nkills 30 | 12.0 per min\n", 1, true) ~= nil
+            and Overlay.Compose("extended", { kills = 0, killMinutes = 0 }):find("\nkills 0 | - per min\n", 1, true) ~= nil
+            and Overlay.Compose("extended", {}):find("\nkills -\n", 1, true) ~= nil)
+        local InTower = Overlay.Compose("minimal", { version = "0.5.2", inTower = true, kills = 12, killMinutes = 4 })
+        Check("overlay: minimal shows the kills in the Tower only", select(2, InTower:gsub("\n", "\n")) == 4
+            and InTower:find("\nkills 12 | 3.0 per min$") ~= nil
+            and Overlay.Compose("minimal", { kills = 12, killMinutes = 4 }):find("kills", 1, true) == nil, InTower)
         Check("overlay: extended keeps the order", Ext:find("^SpeedrunKit") ~= nil and Ext:find("\nhooks ", 1, true) ~= nil)
         local T = { start = 1766500000.25, splits = { { biome = "Crimson Wastes", at = 662.1 } } }
         local Back = Overlay.LoadTimer(Overlay.SaveTimer(T))

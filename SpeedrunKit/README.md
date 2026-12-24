@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.5.1 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.5.2 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.5.2, 24 Dec 2026:** 0.5.1, plus your kills and kills per minute on the overlay, for the runners' Tower practice: since the cycle started or the Tower was entered, from the game's per-kill call (the one yakuzadeso's kill counters hook). In minimal mode it shows in the Tower only. Not run in game yet.
 
 **Status of 0.5.1, 24 Dec 2026:** 0.5.0, plus a fix for a game bug that left the Electropylon Driver with no alt-fire in `glitchless`: after the Act 1 ending, Echoing Ruins' Tendrilpod stayed locked, and SpeedrunKit now runs the game's own unlock again (below, [The alt-fire unlock after a restart](#the-alt-fire-unlock-after-a-restart)). Confirmed in game on 24 Dec: from the runner's save, the Act 1 ending, then the pylon room, the pylon came with Tendrilpod.
 
@@ -131,7 +133,7 @@ Entering a biome unlocks its alt-fires for good: the first time you enter Echoin
 
 F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, left-justified and outlined in black, on the right edge a fifth of the way down by default, where the game's own Performance HUD sits: the game's own HUD fills the four corners. It takes no input. While it is off, only a few light hooks run, each keeping a line or a number for when it is shown.
 
-- **Minimal**, four lines for a recording:
+- **Minimal**, four lines for a recording, and a fifth in the Tower, your kills and kills per minute (0.5.2):
   - the version, the rules set and the rules file's fingerprint;
   - the state: rules on (with "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower; or, since 0.4.4, `rules error:` with the file, line and message of a rules file that doesn't load, and whether an earlier set is still in use;
   - this biome's layout seed and its source;
@@ -145,6 +147,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - integrity and Obolites;
   - the room, and with forced lockdowns its class;
   - the game's own cycle time, and FPS;
+  - your kills since the cycle started or the Tower was entered, and how many a minute in real time (0.5.2; in minimal mode too, in the Tower only);
   - deaths, cycles, loads and rolls;
   - the hooks registered, of five, and the problems count.
 

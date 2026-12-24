@@ -56,6 +56,8 @@ local WATCH_MS, WATCH_TRIES = 500, 120 -- the check after a layout load: every 0
 local BIOME_STATE_CHANGED = "/Script/Returnal.TouristHUD:BiomeStateChanged"
 local GAMEPLAY_STARTED = "/Script/Returnal.TouristHUD:GameplayStarted"
 local DEATH_RECORDED = "/Script/Returnal.TouristPlayerState:MulticastRecordLastCharacterDeath"
+-- Every enemy a player kills: the native function yakuzadeso's kill counters hook (Nexus 53 and 59).
+local ENEMY_KILLED = "/Script/Returnal.AdrenalineComponent:OnEnemyKilled"
 local MATH_CDO = "/Script/Engine.Default__KismetMathLibrary"
 local WIDGET_CLASS = "/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C"
 local WIDGET_LIB = "/Script/UMG.Default__WidgetBlueprintLibrary"
@@ -839,6 +841,7 @@ local Ov = {
     timer = nil, -- the run timer of the cycle under way
     pending = nil, -- the timer read from state/timer.lua at start-up, until a cycle's start says it is this cycle's
     enteredAt = {}, biome = nil, biomeName = nil, pc = nil, ioWarned = false, cycleWarned = false,
+    kills = 0, killsFrom = nil, -- your kills since the cycle started or the Tower was entered, and since when (wall time)
 }
 
 -- The player controller, kept: UEHelpers.GetPlayerController looks through every object (FindAllOf),
@@ -921,6 +924,7 @@ local function OverlayOnBiomeChanged(Id, WorldContext)
     local B = Seeds.BiomeOfId(Biome)
     Ov.biomeName = B and B.name or nil
     if B and Ov.timer and Overlay.Split(Ov.timer, B.name, WallNow(), CycleTime(WorldContext, false)) then SaveTimerFile() end
+    if TOWER_BIOMES[Biome] then Ov.kills, Ov.killsFrom = 0, WallNow() end
 end
 
 -- A biome reaching Running (2): the layout it loaded and its source (the layout line), from a status of
@@ -1053,6 +1057,7 @@ end
 
 local function OnGameplayStarted(Hud)
     Ov.starts = (Ov.starts or 0) + 1 -- a lockdown hold ends with its cycle (srk_lockdowns' Decide)
+    Ov.kills, Ov.killsFrom = 0, WallNow()
     DebugKeysOff(PlayerController(true))
     NoticeRulesError()
     KeepPractice()
@@ -1357,7 +1362,18 @@ local function RegisterOverlayHooks()
         OnGameplayStarted(Hud)
     end)
     local C = Hook(DEATH_RECORDED, function() Ov.deathsSession = Ov.deathsSession + 1 end)
-    OverlayHookDone = A and B and C
+    local D = Hook(ENEMY_KILLED, function(Context)
+        local Mine = true
+        pcall(function()
+            local PC = PlayerController(false)
+            if Valid(PC) and Valid(PC.Pawn) then Mine = Context:get():GetOwner():GetAddress() == PC.Pawn:GetAddress() end
+        end)
+        if Mine then
+            Ov.kills = Ov.kills + 1
+            Ov.killsFrom = Ov.killsFrom or WallNow()
+        end
+    end)
+    OverlayHookDone = A and B and C and D
     return OverlayHookDone
 end
 
@@ -1616,6 +1632,8 @@ local function Snapshot(Mode, Slow)
     local S = View.cache
     local PC = PlayerController(Slow)
     S.version, S.set, S.fingerprint, S.practice = Core.VERSION, SetName, State.fingerprint, Practice.level
+    S.kills, S.killMinutes = Ov.kills, Ov.killsFrom and (WallNow() - Ov.killsFrom) / 60 or nil
+    S.inTower = Ov.biome ~= nil and TOWER_BIOMES[Ov.biome] == true
     if Slow or S.state == nil then S.state = Attempt(function() return OverlayState(PC) end) end
     S.layout, S.where = Ov.lastLoad, Ov.lastWhere
     if Ov.timer then

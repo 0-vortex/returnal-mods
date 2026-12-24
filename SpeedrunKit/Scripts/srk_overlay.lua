@@ -169,6 +169,19 @@ local LINES = {
     cycle = function(S) return "cycle " .. Overlay.FormatTime(S.cycleTime) .. SEP .. "fps " .. Whole(S.fps) end,
     counts = function(S) return "deaths " .. V(S.deathsSession) .. " (profile " .. V(S.deathsProfile) .. ")" .. SEP .. "cycles "
         .. V(S.cycles) .. SEP .. "loads " .. V(S.loads) .. SEP .. "rolls " .. V(S.rollsApplied) end,
+    -- Your kills since the cycle started or the Tower was entered, and how many a minute (real time).
+    kills = function(S)
+        if type(S.kills) ~= "number" then return "kills -" end
+        local Rate = (type(S.killMinutes) == "number" and S.killMinutes > 0.05) and string.format("%.1f", S.kills / S.killMinutes) or "-"
+        return string.format("kills %d", math.floor(S.kills)) .. SEP .. Rate .. " per min"
+    end,
+    -- The same in minimal mode, in the Tower only: the runners measure kill count and speed there (24 Dec 2026).
+    towerKills = function(S)
+        if S.inTower ~= true then return false end
+        if type(S.kills) ~= "number" then return "kills -" end
+        local Rate = (type(S.killMinutes) == "number" and S.killMinutes > 0.05) and string.format("%.1f", S.kills / S.killMinutes) or "-"
+        return string.format("kills %d", math.floor(S.kills)) .. SEP .. Rate .. " per min"
+    end,
     hooks = function(S)
         local Count = type(S.hooks) == "table" and #S.hooks or nil
         return "hooks " .. V(Count) .. "/" .. V(S.hooksOf) .. SEP .. "problems " .. V(S.problems)
@@ -176,13 +189,13 @@ local LINES = {
 }
 
 local SETS = {
-    minimal = { "title", "state", "layout", "run" },
+    minimal = { "title", "state", "layout", "run", "towerKills" },
     extended = { "title", "stateAndWarnings", "layout", "loaded", "nextAct1", "nextAct2", "weapon", "roll", "level",
-        "integrity", "room", "run", "cycle", "counts", "hooks" },
+        "integrity", "room", "run", "cycle", "kills", "counts", "hooks" },
 }
 
 -- The overlay's text for a mode: its lines joined with line breaks, each wrapped at WIDTH; "" for none.
--- A line that can't be shown is "-", and the others are still shown.
+-- A line that can't be shown is "-", and the others are still shown; a line that returns false is left out.
 function Overlay.Compose(Mode, Snap)
     local Set = SETS[Mode]
     if not Set then return "" end
@@ -190,7 +203,9 @@ function Overlay.Compose(Mode, Snap)
     local Out = {}
     for _, Name in ipairs(Set) do
         local Ok, Line = pcall(LINES[Name], S)
-        Out[#Out + 1] = Overlay.Wrap((Ok and type(Line) == "string") and Line or "-", WIDTH)
+        if not (Ok and Line == false) then
+            Out[#Out + 1] = Overlay.Wrap((Ok and type(Line) == "string") and Line or "-", WIDTH)
+        end
     end
     return table.concat(Out, "\n")
 end
