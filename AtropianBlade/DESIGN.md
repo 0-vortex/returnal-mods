@@ -1,4 +1,4 @@
-# AtropianBlade: Infinite Chaos Atropian Blade (design, 24 Dec 2026, not built)
+# AtropianBlade: Infinite Chaos Atropian Blade (design, approved by the user on 24 Dec 2026, not built)
 
 ## Intent
 
