@@ -7,7 +7,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.4.5"
+Core.VERSION = "0.5.0"
 
 -- EGunTraitType: the value a trait has in the table and in saves, and its internal name.
 Core.TRAITS = {
@@ -651,7 +651,7 @@ function Core.CompareShipped(Pools)
     return Warnings
 end
 
--- srk_level's argument: 1, 2 or 3 (the level of every trait and alt-fire that rolls next), "off" (the
+-- A trait level's word (the rules' trait_level): 1, 2 or 3 (the level of every trait and alt-fire that rolls next), "off" (the
 -- rules set's own level again), or nil for anything else.
 function Core.ParseLevel(Text)
     if type(Text) ~= "string" then return nil end

@@ -8,7 +8,7 @@ return {
 
     -- Trait levels are the game's own: drawn up to what your profile has unlocked and the weapon level
     -- allows (the runners, 23 Dec 2026). 1 to 3 would give every trait and alt-fire that level, through
-    -- the game's own switch (RE-068); srk_level 1|2|3 does that while you test.
+    -- the game's own switch (RE-068).
     trait_level = -1,
 
     -- Only the lockdowns that come every time close the doors (the user and the runners, 24 Dec 2026):

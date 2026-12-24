@@ -1,5 +1,6 @@
 -- SpeedrunKit: weapon traits and alt-fires from your own rules file, fixed layouts for biomes 1 to 6,
--- forced lockdowns only, and an on-screen overlay, on PC. UE4SS Lua mod, 0.4.0. The layouts are the
+-- forced lockdowns only, practice starts and an on-screen overlay, on PC. UE4SS Lua mod, 0.5.0: only
+-- what a speedrun needs; the testing and travel commands (srk_spawn, srk_biome) went to MegaDebug. The layouts are the
 -- "Layouts" section below (DESIGN-0.2.0.md), the overlay the "Overlay records" and "The overlay"
 -- sections (DESIGN-0.3.0.md), the lockdowns "Forced lockdowns only" (RESEARCH.md, R25 to R33).
 --
@@ -19,10 +20,7 @@
 --   srk_apply      read the rules set's file again
 --   srk_off        the game's own rolls until srk_apply, srk_use or a restart
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
---   srk_spawn WEAPON [COUNT]  spawns that weapon's pickup in front of you with the game's own SpawnActor
---                  cheat (up to 10), to test the rules; refused in the daily challenge and the Tower
---   srk_level 1|2|3|off  every trait and alt-fire that rolls next at that level, to test each; off: the set's own
---   srk_biome 1-6|NAME  that biome, the way a biome door teleports there; refused in the daily challenge and the Tower
+--   srk_proficiency 0-30|off  practice starts: cycles begin at that proficiency
 --   srk_overlay [none|minimal|extended]  the overlay's mode; without a name it cycles, like its key (F6)
 --   srk_lockdowns forced|all|off  forced lockdowns only, or every lockdown as in the game; off: the set's own
 --   srk_selftest   the tests of the rules, layout, overlay and lockdown logic
@@ -446,7 +444,6 @@ local State = {
     rules = nil, rulesError = nil, off = false, plan = nil, warnings = {}, switches = nil,
     tableAddress = nil, originals = nil, fields = nil,
     fingerprint = nil, -- of the rules file in effect, for the overlay; nil when the rules are off
-    levelOverride = nil, -- srk_level: 1 to 3 for every roll until srk_level off; nil: the set's own level
 }
 
 -- Set when a daily challenge has been started in this game session: from then on every roll is
@@ -587,7 +584,7 @@ local function LayoutStatus()
     return type(Text) == "string" and Text or nil
 end
 
--- One console variable, the way srk_spawn runs its command. false, and nothing set, without a player controller.
+-- One console variable, through the console. false, and nothing set, without a player controller.
 local function SetLayoutVar(Name, Value)
     local Ok = false
     pcall(function()
@@ -1019,7 +1016,7 @@ end
 -- cheat manager, which the retail game never makes, with its debug key switch on from its constructor:
 -- Space, which also jumps, then toggles the stat fps and stat unit displays, M a debug mouse aim, and the
 -- digits a debug enemy type. SpeedrunKit switches it off on the controller's cheat manager after each
--- pawn restart and at each cycle start; cheat commands such as srk_spawn's SpawnActor keep working. A
+-- pawn restart and at each cycle start; another mod's cheat commands keep working. A
 -- display already on stays until "stat fps" and "stat unit" are typed in the console again. True when
 -- the controller has a cheat manager.
 local function DebugKeysOff(PC)
@@ -1147,7 +1144,6 @@ local function BeforeRoll(Weapon)
     WriteRow(Table, State.fields, Row, RowPlan)
     for _, Key in ipairs(SWITCH_ORDER) do
         local Value = State.switches[Key]
-        if Key == "force_trait_level" and State.levelOverride then Value = State.levelOverride end -- srk_level
         local Ok, Detail = SetSwitch(SWITCHES[Key], Value)
         if not Ok then
             Rolls.failed = Rolls.failed + 1
@@ -1155,7 +1151,7 @@ local function BeforeRoll(Weapon)
         end
     end
     Rolls.applied = Rolls.applied + 1
-    Rolls.last = Name .. ": rolled with the rules" .. (State.levelOverride and (", srk_level " .. State.levelOverride) or "")
+    Rolls.last = Name .. ": rolled with the rules"
 end
 
 local TraitFields = nil
@@ -1237,7 +1233,7 @@ local function AfterRoll(Weapon)
     if Applied then Restore("after the roll") end
     local Ok, Line = pcall(DescribeWeapon, Weapon)
     if Applied then
-        Out(nil, "rolled with set \"" .. tostring(SetName) .. "\"" .. (State.levelOverride and (" at srk_level " .. State.levelOverride) or "")
+        Out(nil, "rolled with set \"" .. tostring(SetName) .. "\""
             .. ": " .. (Ok and Line or ("(unreadable: " .. tostring(Line) .. ")")))
     elseif Rolls.reason == "kept" then
         -- Not a roll, so the overlay's last roll stays as it was.
@@ -1569,8 +1565,7 @@ local function OverlayState(PC)
     if State.off or not State.rules then return "rules off" end
     if ChallengeStarted or (PC and InChallenge(PC) == true) then return "left to the game (daily challenge)" end
     if Ov.biome and TOWER_BIOMES[Ov.biome] then return "left to the game (Tower)" end
-    return "rules on" .. (State.levelOverride and (", srk_level " .. State.levelOverride) or "")
-        .. (LockMode() == "forced" and ", forced lockdowns" or "")
+    return "rules on" .. (LockMode() == "forced" and ", forced lockdowns" or "")
 end
 
 -- Line 7: the gun in the player's hand (RE-073), as srk_weapons describes it.
@@ -1813,9 +1808,6 @@ local function Status(Ar)
     for _, Key in ipairs(SWITCH_ORDER) do
         local Got, Detail = ReadSwitch(SWITCHES[Key])
         local Value = State.off and "the game's own" or tostring(Switches[Key])
-        if Key == "force_trait_level" and State.levelOverride and not State.off then
-            Value = State.levelOverride .. " (srk_level; the set says " .. tostring(Switches[Key]) .. ")"
-        end
         Out(Ar, string.format("  switch %s: rolls get %s; between rolls the game reports %s %s", Key,
             Value, tostring(Got), tostring(Detail)))
     end
@@ -1933,31 +1925,6 @@ RegisterConsoleCommandHandler("srk_use", function(FullCommand, Parameters, Ar)
     if not Ok then Out(Ar, "srk_use failed: " .. tostring(Err)) end
     return true
 end)
--- srk_level 1|2|3|off: every trait and alt-fire that rolls next at that level, whatever the rules set
--- says, until srk_level off or a restart; to test each level with srk_spawn. Nothing is written.
-RegisterConsoleCommandHandler("srk_level", function(FullCommand, Parameters, Ar)
-    local Ok, Err = pcall(function()
-        local Name = type(Parameters) == "table" and Parameters[1] or nil
-        if Name == nil and type(FullCommand) == "string" then Name = FullCommand:match("^%S+%s+(%S+)") end
-        local Level = Core.ParseLevel(Name ~= nil and tostring(Name) or nil)
-        local Own = State.rules and Core.Switches(State.rules).force_trait_level or -1
-        local OwnText = Own == -1 and "the game's own levels" or ("level " .. tostring(Own))
-        if Level == nil then
-            Out(Ar, "srk_level 1|2|3: every trait and alt-fire that rolls next at that level; srk_level off: the set's own ("
-                .. OwnText .. "). Now: " .. (State.levelOverride and ("level " .. State.levelOverride) or "the set's own"))
-            return
-        end
-        State.levelOverride = Level ~= "off" and Level or nil
-        if State.levelOverride then
-            Out(Ar, "every roll from now on: traits and alt-fire at level " .. State.levelOverride .. ", until srk_level off"
-                .. (State.off and " (the rules are off, so rolls stay the game's own until srk_apply or srk_use)" or ""))
-        else
-            Out(Ar, "trait levels: the set's own again (" .. OwnText .. ")")
-        end
-    end)
-    if not Ok then Out(Ar, "srk_level failed: " .. tostring(Err)) end
-    return true
-end)
 -- srk_lockdowns forced|all|off: forced lockdowns only, or every lockdown as in the game, whatever the
 -- set says, until srk_lockdowns off or a restart; to test it. Nothing is written to a file.
 RegisterConsoleCommandHandler("srk_lockdowns", function(FullCommand, Parameters, Ar)
@@ -2042,127 +2009,7 @@ RegisterConsoleCommandHandler("srk_overlay", function(FullCommand, Parameters, A
     return true
 end)
 
--- srk_spawn WEAPON [COUNT]: that weapon's pickup, in front of you, through the game's own SpawnActor cheat,
--- the way the console runs it (confirmed in game: such a pickup rolls through the same hook as a drop).
--- Refused in a daily challenge or the Tower, or when that can't be checked.
-RegisterConsoleCommandHandler("srk_spawn", function(FullCommand, Parameters, Ar)
-    local Ok, Err = pcall(function()
-        local Args = {}
-        if type(Parameters) == "table" then
-            for _, P in ipairs(Parameters) do Args[#Args + 1] = tostring(P) end
-        end
-        if #Args == 0 and type(FullCommand) == "string" then
-            for P in FullCommand:gmatch("%S+") do Args[#Args + 1] = P end
-            table.remove(Args, 1)
-        end
-        local Names = {}
-        for i, W in ipairs(Core.WEAPONS) do Names[i] = Core.WeaponName(W.row) end
-        if #Args == 0 then
-            Out(Ar, "srk_spawn WEAPON [COUNT] spawns that weapon's pickup in front of you, rolled with the rules set. Weapons: "
-                .. table.concat(Names, ", ") .. " (a word of the name is enough, like spitmaw or carbine)")
-            return
-        end
-        local Count = 1
-        if #Args > 1 and tonumber(Args[#Args]) then
-            Count = math.max(1, math.min(10, math.floor(tonumber(Args[#Args]))))
-            table.remove(Args)
-        end
-        local Weapon, Fits = Core.FindWeaponLoose(table.concat(Args, " "))
-        if not Weapon then
-            local Options = {}
-            for i, W in ipairs((Fits and #Fits > 0) and Fits or Core.WEAPONS) do Options[i] = Core.WeaponName(W.row) end
-            Out(Ar, "which weapon? " .. table.concat(Options, ", "))
-            return
-        end
-        local World = nil
-        pcall(function() World = UEHelpers.GetWorld() end)
-        local Mode, Active = InChallenge(World), ChallengeActive()
-        if ChallengeStarted or Mode ~= false or Active ~= false then
-            Out(Ar, "not spawned: a daily challenge is on, or it could not be checked")
-            return
-        end
-        local Biome = CurrentBiome()
-        if Biome == nil or TOWER_BIOMES[Biome] then
-            Out(Ar, "not spawned: " .. (Biome == nil and "the biome could not be read (are you in a cycle?)" or "you are in the Tower"))
-            return
-        end
-        local Controller = UEHelpers.GetPlayerController()
-        local Kismet = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
-        if not Valid(Controller) or not Valid(Kismet) then
-            Out(Ar, "not spawned: no player controller (are you in a cycle?)")
-            return
-        end
-        if not DebugKeysOff(Controller) then
-            Out(Ar, "not spawned: srk_spawn uses the game's cheat command SpawnActor, which needs UE4SS's"
-                .. " CheatManagerEnablerMod (mods.txt); runs don't need it")
-            return
-        end
-        local Line = "SpawnActor " .. Core.PickupClass(Weapon.row)
-        for _ = 1, Count do Kismet:ExecuteConsoleCommand(Controller, Line, Controller) end
-        Out(Ar, string.format("spawned %d %s pickup%s; each rolls with the rules set \"%s\" (UE4SS.log has a rolled line for each)",
-            Count, Core.WeaponName(Weapon.row), Count > 1 and "s" or "", tostring(SetName)))
-    end)
-    if not Ok then Out(Ar, "srk_spawn failed: " .. tostring(Err)) end
-    return true
-end)
 
--- srk_biome 1-6|NAME: that biome, the way a biome door teleports there (BiomeTransitionManager:EnterBiome_Async with
--- the teleport, as LayoutCheck's biome_enter and the developers' menu do). The rules set's layout applies there as at
--- any biome entry. Refused in the daily challenge and the Tower. It is a real biome switch: the game may write story
--- progress into the save, so back it up first.
-local TRANSITION_RESULTS = { [0] = "done", [1] = "ignored by the game", [2] = "delayed by the game" }
-RegisterConsoleCommandHandler("srk_biome", function(FullCommand, Parameters, Ar)
-    local Ok, Err = pcall(function()
-        local Args = {}
-        if type(Parameters) == "table" then
-            for _, P in ipairs(Parameters) do Args[#Args + 1] = tostring(P) end
-        end
-        if #Args == 0 and type(FullCommand) == "string" then
-            for P in FullCommand:gmatch("%S+") do Args[#Args + 1] = P end
-            table.remove(Args, 1)
-        end
-        local B = #Args > 0 and Seeds.BiomeArg(table.concat(Args, " ")) or nil
-        if not B then
-            local List = {}
-            for i, X in ipairs(Seeds.BIOMES) do List[i] = i .. " " .. X.name end
-            Out(Ar, "srk_biome 1-6 or a name takes you to that biome, the way a biome door does: " .. table.concat(List, ", "))
-            return
-        end
-        local World = nil
-        pcall(function() World = UEHelpers.GetWorld() end)
-        local Mode, Active = InChallenge(World), ChallengeActive()
-        if ChallengeStarted or Mode ~= false or Active ~= false then
-            Out(Ar, "not switched: a daily challenge is on, or it could not be checked")
-            return
-        end
-        local Biome = CurrentBiome()
-        if Biome == nil or TOWER_BIOMES[Biome] then
-            Out(Ar, "not switched: " .. (Biome == nil and "the biome could not be read (are you in a cycle?)" or "you are in the Tower"))
-            return
-        end
-        local Path = "/Game/Gameplay/Biomes/BC_" .. B.internal .. ".BC_" .. B.internal
-        local Config = StaticFindObject(Path)
-        if not Valid(Config) then
-            pcall(function() LoadAsset(Path) end)
-            Config = StaticFindObject(Path)
-        end
-        if not Valid(Config) then
-            Out(Ar, "not switched: the biome config " .. Path .. " could not be loaded")
-            return
-        end
-        local Manager = BiomeManager()
-        local Transition = nil
-        if Manager then pcall(function() Transition = Manager:GetBiomeTransitionManager() end) end
-        if not Valid(Transition) then
-            Out(Ar, "not switched: the biome transition manager was not found")
-            return
-        end
-        local Result = tonumber(Transition:EnterBiome_Async(Config, 2, NAME_None))
-        Out(Ar, string.format("srk_biome %s (BC_%s): %s", B.name, B.internal, TRANSITION_RESULTS[Result] or tostring(Result)))
-    end)
-    if not Ok then Out(Ar, "srk_biome failed: " .. tostring(Err)) end
-    return true
-end)
 
 -- The game's classes may not exist yet when UE4SS starts mods, and a failed RegisterHook stops the
 -- script, so the roll hook is tried now and again on every pawn restart until it is in, in pcall

@@ -42,7 +42,7 @@ local function Folders(Layouts, Generator)
 end
 
 -- A biome by its in-game name, internal name or generator; nil if none.
--- srk_biome's argument: one of the six biomes by its number in a run (1 to 6), or by a name Seeds.FindBiome reads,
+-- A biome given by number or name (MegaDebug's md_biome reads the same words): one of the six biomes by its number in a run (1 to 6), or by a name Seeds.FindBiome reads,
 -- its biome config's BC_ name included; nil for anything else.
 function Seeds.BiomeArg(Text)
     if type(Text) ~= "string" then return nil end

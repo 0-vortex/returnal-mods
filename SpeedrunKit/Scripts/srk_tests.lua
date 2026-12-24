@@ -179,7 +179,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         S, W = Core.Switches({ trait_level = 7, disable_locked_traits = "yes" })
         Check("bad level falls back to -1", S.force_trait_level == -1)
         Check("bad switches warn", AnyWarning(W, "trait_level") and AnyWarning(W, "disable_locked_traits"), table.concat(W, " | "))
-        Check("srk_level's argument", Core.ParseLevel("1") == 1 and Core.ParseLevel("3") == 3 and Core.ParseLevel("OFF") == "off"
+        Check("a trait level's word", Core.ParseLevel("1") == 1 and Core.ParseLevel("3") == 3 and Core.ParseLevel("OFF") == "off"
             and Core.ParseLevel("0") == nil and Core.ParseLevel("4") == nil and Core.ParseLevel("2.5") == nil
             and Core.ParseLevel("") == nil and Core.ParseLevel(nil) == nil)
     end
@@ -259,7 +259,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         Check("this weapon's name matches", Fmt(Plan[SHOTGUN].Tier4) == "1,0", Fmt(Plan[SHOTGUN].Tier4))
     end
 
-    -- srk_spawn's weapon names and pickup classes.
+    -- Weapon names and pickup classes.
     do
         local function Row(Name)
             local W = Core.FindWeaponLoose(Name)
@@ -306,12 +306,12 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         Check("seeds.enabled", Seeds.Enabled(nil) == false and Seeds.Enabled({}) == true and Seeds.Enabled({ enabled = true }) == true
             and Seeds.Enabled({ enabled = false }) == false and Seeds.Enabled({ Enabled = false }) == false
             and OnBad == false and type(WhyBad) == "string")
-        Check("srk_biome's argument", Seeds.BiomeArg("3") == Seeds.BIOMES[3] and Seeds.BiomeArg(" Derelict Citadel ") == Seeds.BIOMES[3]
+        Check("a biome by number or name", Seeds.BiomeArg("3") == Seeds.BIOMES[3] and Seeds.BiomeArg(" Derelict Citadel ") == Seeds.BIOMES[3]
             and Seeds.BiomeArg("BC_Citadel") == Seeds.BIOMES[3] and Seeds.BiomeArg("crimsondesert") == Seeds.BIOMES[2]
             and Seeds.BiomeArg("7") == nil and Seeds.BiomeArg("0") == nil and Seeds.BiomeArg("tower") == nil and Seeds.BiomeArg(nil) == nil)
         local Configs = {}
         for i, B in ipairs(Seeds.BIOMES) do Configs[i] = "BC_" .. B.internal end
-        Check("srk_biome's biome configs, in run order", table.concat(Configs, ",")
+        Check("the biome configs, in run order", table.concat(Configs, ",")
             == "BC_AlienForest,BC_CrimsonDesert,BC_Citadel,BC_Swamp,BC_IceComplex,BC_UnderwaterRuins", table.concat(Configs, ","))
         Found = Seeds.BiomeOfClass("BP_AngenLevelGen_CrimsonDesert_TE_C")
         Check("seeds: biome of class", Found ~= nil and Found.name == "Crimson Wastes")

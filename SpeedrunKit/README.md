@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.5 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.5.0 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+
+**Status of 0.5.0, 24 Dec 2026:** only what a speedrun needs. The testing and travel commands went to MegaDebug, a separate mod: `srk_spawn` is MegaDebug's `md_spawn`, `srk_biome` its `md_biome`, and `srk_level` is gone. SpeedrunKit doesn't need UE4SS's CheatManagerEnablerMod. Not run in game yet.
 
 **Status of 0.4.5, 24 Dec 2026:** 0.4.4, plus: the game's developer keys that UE4SS's cheat manager arms (Space's FPS display, M's debug mouse aim) are switched off. Not run in game yet.
 
@@ -30,7 +32,7 @@ Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.5 does four thi
   - the other weapons' picks;
   - the daily-challenge and Tower checks.
 
-**To test a weapon quickly,** spawn its pickup in front of you: `srk_spawn spitmaw 3`. This uses the game's own `SpawnActor` cheat, and the pickup rolls through the same hook as a dropped weapon. To get tier 2, raise your weapon level first with `ModifyProficiency 1000`.
+**To test a rules set with spawned weapons,** use MegaDebug's `md_spawn`, a separate mod: a pickup it spawns rolls through the same hook as a dropped weapon. SpeedrunKit itself has only what a run needs since 0.5.0.
 
 See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been seen in game.
 
@@ -58,7 +60,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
 
-In `glitched` and `glitchless`, everything else rolls as in the shipped game, the locks and the levels included (the runners' choice, 23 Dec 2026). A trait your profile hasn't unlocked comes only as the weapon's one locked trait, and a trait's level is drawn up to what your profile has unlocked and the weapon level allows. `srk_level 1|2|3` gives every trait one level while you test.
+In `glitched` and `glitchless`, everything else rolls as in the shipped game, the locks and the levels included (the runners' choice, 23 Dec 2026). A trait your profile hasn't unlocked comes only as the weapon's one locked trait, and a trait's level is drawn up to what your profile has unlocked and the weapon level allows.
 
 ## Fixed layouts
 
@@ -122,7 +124,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
 - **Minimal**, four lines for a recording:
   - the version, the rules set and the rules file's fingerprint;
-  - the state: rules on (with `srk_level` when it is set, and "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower; or, since 0.4.4, `rules error:` with the file, line and message of a rules file that doesn't load, and whether an earlier set is still in use;
+  - the state: rules on (with "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower; or, since 0.4.4, `rules error:` with the file, line and message of a rules file that doesn't load, and whether an earlier set is still in use;
   - this biome's layout seed and its source;
   - the run timer and the last biome split.
 - **Extended** adds:
@@ -139,8 +141,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `d74165` (`97a012` in 0.4.2, `ad9d91` in 0.4.0);
-  - `glitchless`: `5ae6ec` (`1cdfd1` in 0.4.2, `fc966b` in 0.4.0);
+  - `glitched`: `086580` (`d74165` in 0.4.3 to 0.4.5, `ad9d91` in 0.4.0);
+  - `glitchless`: `869cab` (`5ae6ec` in 0.4.3 to 0.4.5, `fc966b` in 0.4.0);
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
@@ -153,7 +155,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
 - Returnal on PC (written for the Steam version).
 - UE4SS 4.0.0, set up for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal). Its bundled ConsoleEnablerMod gives you the console for the commands below.
-- **UE4SS's CheatManagerEnablerMod is not needed for runs.** It gives the player controller a cheat manager, which the retail game never makes, so the developers' cheat commands work. SpeedrunKit uses one of them only in `srk_spawn`, the testing command. To turn it off, set `CheatManagerEnablerMod : 0` in `ue4ss/Mods/mods.txt`.
+- **UE4SS's CheatManagerEnablerMod is not needed for runs.** It gives the player controller a cheat manager, which the retail game never makes, so the developers' cheat commands work. SpeedrunKit uses none of them since 0.5.0. To turn it off, set `CheatManagerEnablerMod : 0` in `ue4ss/Mods/mods.txt`; MegaDebug needs it on.
   - With it on, the game's leftover developer keys come on too (RE-163): Space, which also jumps, toggles the engine's `stat fps` and `stat unit` displays at the top right, M toggles a debug mouse aim, and the digits pick a debug enemy type. Since 0.4.5 SpeedrunKit switches those keys off on the cheat manager after each respawn and at each cycle start; the cheat commands still work. A display that is already on stays until you type `stat fps` and `stat unit` in the console.
 
 ## Install
@@ -212,27 +214,10 @@ Type these in the console.
 | `srk_apply` | Reads the set's file again. The rules apply from the next roll. |
 | `srk_off` | The game's own rolls, until `srk_apply`, `srk_use` or a restart. |
 | `srk_weapons` | Lists every weapon that exists right now, in your hand and on pickups, with its alt-fire, traits, levels and locks. |
-| `srk_spawn WEAPON [COUNT]` | Spawns that weapon's pickup in front of you, up to 10 at once, with the game's own `SpawnActor` cheat, to test a rules set: `srk_spawn spitmaw 3`. It needs UE4SS's CheatManagerEnablerMod. A word of the in-game name is enough. Each pickup rolls with the rules set. Refused in a daily challenge or the Tower, or when that can't be checked. |
-| `srk_level 1\|2\|3\|off` | Every trait and alt-fire that rolls from now on comes at that level, whatever the set says, until `srk_level off` or a restart. It is for testing each level with `srk_spawn`; the overlay's line 2 shows it while it is set. Rolls left alone (rules off, the daily challenge, the Tower) stay the game's own. |
-| `srk_biome 1-6\|NAME` | Takes you to that biome, the way a biome door teleports there: `srk_biome 3` or `srk_biome citadel` for Derelict Citadel. The set's layout applies there as at any biome entry. It is refused in the daily challenge and the Tower. It is a real biome switch, so the game may write story progress into your save: back it up first. Only Crimson Wastes has been switched to this way in game (through LayoutCheck's `biome_enter`, the same call). |
 | `srk_overlay [none\|minimal\|extended]` | Sets the overlay's mode; without a name it cycles, like F6. |
 | `srk_lockdowns forced\|all\|off` | Forced lockdowns only, or every lockdown as in the game, whatever the set says, until `srk_lockdowns off` or a restart; to test it. Without a word it shows the state. |
 | `srk_proficiency 0-30\|off` | Practice starts: a cycle that starts in Overgrown Ruins or Echoing Ruins begins at that proficiency, from your next cycle or death, until `srk_proficiency off` or a restart. The overlay's first line says "practice" while it is on. |
 | `srk_selftest` | Runs the tests of the rules, layout, overlay and lockdown logic, and checks the rules sets in your `rules` folder. |
-
-## Testing 0.1.0
-
-One change at a time, from a backed-up save, with Steam offline. Before you start, make sure no other test is set up in the save folder, the game folder or the Steam launch options.
-
-| Test | Do | Expected |
-|---|---|---|
-| T0 | `srk_selftest` | `self-test: N passed, 0 failed` |
-| T1 | In a cycle, with the `default` set: `srk_status` and `srk_weapons` | `srk_status` shows these lines:<br>- "roll hook: registered"<br>- "challenge mode false, challenge active false"<br>- "field names from RE-073, confirmed by the game"<br>- the switches reported as false, -1 and false<br>- "between rolls the table holds the game's own chances"<br><br>`srk_weapons` shows your weapon as the game's weapon screen does. |
-| T2 | `srk_use glitched`, then go on until new weapon pickups appear; then `srk_status` and `srk_weapons` | `UE4SS.log` has a `rolled with set "glitched": …` line for each new pickup. Each pickup:<br>- has its weapon's tier-1 pick from `rules/glitched.lua`, at any weapon level;<br>- has its traits locked and levelled as the game would;<br>- has no alt-fire from the five turned off, except a Spitmaw Blaster's Trackerswarm, and Trackerswarm before the alt-fire tutorial (see Limits); an Electropylon Driver has Tendrilpod.<br><br>A Spitmaw Blaster of weapon level 5 or more has Rapid Spitter in tier 2. `srk_status` counts those rolls "with the rules", and still says the table holds the game's own chances between rolls. |
-| T3 | `srk_use glitchless`, then wait for a new Spitmaw Blaster of weapon level 5 or more | Slug Shot in tier 1 and Explosive Spit in tier 2. |
-| T4 | With `glitched` or `glitchless`: `srk_level 1`, then `srk_spawn spitmaw 2`; the same with `srk_level 2`, `srk_level 3` and `srk_level off` | Each pair of pickups has its traits and alt-fire at level 1, then 2, then 3, then the game's own levels again. `UE4SS.log` has `rolled with set "…" at srk_level N` for the first three pairs. |
-
-Report what the commands print, including any warning.
 
 ## Limits and what is not known yet
 
