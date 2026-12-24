@@ -33,7 +33,7 @@ Open UE4SS's console and type `blade` for the status. Each of these changes one 
 | `blade reach 1500` | hop and circle: how far away an enemy may be |
 | `blade radius 400` | hop and circle: how far from the enemy you appear |
 | `blade cut cancel`, `blade cut end` | how a slash makes room for the next (below) |
-| `blade gap 0` | with `cut cancel`: the pause before the next slash, in milliseconds |
+| `blade gap 0` | with `cut cancel`: the pause before the next slash, in frames |
 | `blade camera locked`, `blade camera free` | whether the view turns with each slash. After a fan it comes back; after a hop or a circle it stays on the last enemy |
 | `blade iframes off`, `blade iframes on` | whether you can be hurt during the move |
 

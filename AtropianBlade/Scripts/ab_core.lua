@@ -27,7 +27,7 @@ local NUMBERS = {
     angle = { 0, 90, 15, false },        -- fan: how far the second and third slash turn
     reach = { 100, 3000, 1000, false },  -- hop and circle: how far away an enemy may be
     radius = { 100, 1000, 250, false },  -- hop and circle: how far from the enemy you appear
-    gap = { 0, 200, 60, false },         -- milliseconds between cutting a slash and starting the next
+    gap = { 0, 12, 2, true },            -- frames between cancelling a slash and starting the next
 }
 local NUMBER_ORDER = { "swings", "speed", "angle", "reach", "radius", "gap" }
 local TOP_KEYS = {
@@ -181,7 +181,7 @@ function Core.StatusLines(S, Warnings, On)
     local L = {}
     L[#L + 1] = "AtropianBlade " .. Core.VERSION .. ": " .. (On and "on" or "off") .. ", mode " .. S.mode
     L[#L + 1] = string.format("one melee press: %d slash(es) at speed x%s", S.swings, G(S.speed))
-    L[#L + 1] = string.format("fan angle %s, reach %s, radius %s, gap %s ms", G(S.angle), G(S.reach), G(S.radius), G(S.gap))
+    L[#L + 1] = string.format("fan angle %s, reach %s, radius %s, gap %s frame(s)", G(S.angle), G(S.reach), G(S.radius), G(S.gap))
     L[#L + 1] = "cut " .. S.cut .. ", camera " .. S.camera .. ", iframes " .. (S.iframes and "on" or "off")
     L[#L + 1] = "keys: " .. S.keys.toggle .. " on/off, " .. S.keys.mode .. " next mode"
     L[#L + 1] = "warnings: " .. #Warnings

@@ -12,8 +12,8 @@
 --   cancel  cancels the slash, as the probe's chain did (seen in game on 24 Dec 2026). That broke
 --           when the next slash's attack came one frame after the cut: the cut leaves the old
 --           montage's end handler bound, and that handler then ends the new slash and leaves its
---           loop pose playing (RE-P018, read in code). So the next slash starts "gap" ms later,
---           after that handler has run.
+--           loop pose playing (RE-P018, read in code). So the next slash starts "gap" frames
+--           later, after that handler has run.
 --   end     ends only the melee ability, as the game does when a cooldown runs out, and starts the
 --           next slash over the old one: the path of the game's own next press (RE-P018). The old
 --           slash's montage plays on until the new attack replaces it, and what its exit notify
@@ -78,6 +78,24 @@ return function(Game, Core)
             Said[Line] = true
             Out(nil, "move: " .. Line .. " (said once)")
         end
+    end
+
+    -- F on the game thread, some frames or milliseconds from now. UE4SS 4.0.0 has timers that stay
+    -- on the game thread; they are used when this build has them. The older ExecuteWithDelay runs
+    -- its function on UE4SS's own thread, which only hands F over here.
+    local function Later(Frames, Milliseconds, F)
+        local function Run()
+            local Ok, Err = pcall(F)
+            if not Ok then Problem("a delayed step", Err) end
+        end
+        if Frames ~= nil and type(ExecuteInGameThreadAfterFrames) == "function" and EngineTickAvailable == true
+            and pcall(ExecuteInGameThreadAfterFrames, Frames, Run) then
+            return
+        end
+        if type(ExecuteInGameThreadWithDelay) == "function" and pcall(ExecuteInGameThreadWithDelay, Milliseconds, Run) then
+            return
+        end
+        ExecuteWithDelay(Milliseconds, function() ExecuteInGameThread(Run) end)
     end
 
     -- A game call in pcall. Gives ok and the call's first result.
@@ -156,13 +174,11 @@ return function(Game, Core)
         Held = Health
         HeldSerial = HeldSerial + 1
         local Serial = HeldSerial
-        ExecuteWithDelay(2000, function()
-            ExecuteInGameThread(function()
-                if Held and HeldSerial == Serial then
-                    pcall(EndMove, "two seconds passed")
-                    pcall(GiveBack)
-                end
-            end)
+        Later(nil, 2000, function()
+            if Held and HeldSerial == Serial then
+                pcall(EndMove, "two seconds passed")
+                pcall(GiveBack)
+            end
         end)
     end
 
@@ -416,20 +432,19 @@ return function(Game, Core)
         end
         if Move ~= M then return end
         M.cut = true
-        local Gap = Way == "cancel" and Game.Settings.gap or 0
+        local Gap = Way == "cancel" and math.floor(Game.Settings.gap) or 0
         if Gap <= 0 then
             Start()
             return
         end
-        ExecuteWithDelay(math.floor(Gap), function()
-            ExecuteInGameThread(function()
-                if Move ~= M then return end
-                local Ok, Err = pcall(Start)
-                if not Ok then
-                    Problem("the next slash", Err)
-                    pcall(EndMove, "an error")
-                end
-            end)
+        -- Frames where UE4SS counts them; else about the time they take.
+        Later(Gap, Gap * 17 + 16, function()
+            if Move ~= M then return end
+            local Ok, Err = pcall(Start)
+            if not Ok then
+                Problem("the next slash", Err)
+                pcall(EndMove, "an error")
+            end
         end)
     end
 
@@ -606,7 +621,7 @@ return function(Game, Core)
         if Value == nil then
             Out(Ar, "blade: the status. blade on|off, blade fan|hop|circle, blade swings <1-3>, blade speed <1-4>, "
                 .. "blade angle <0-90>, blade reach <100-3000>, blade radius <100-1000>, blade cut end|cancel, "
-                .. "blade gap <0-200>, blade camera free|locked, blade iframes on|off, blade reload, blade test")
+                .. "blade gap <0-12>, blade camera free|locked, blade iframes on|off, blade reload, blade test")
             return
         end
         if Move then EndMove("a setting changed") end

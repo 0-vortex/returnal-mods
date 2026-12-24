@@ -9,7 +9,7 @@ return {
     reach = 1000,        -- hop and circle: how far away an enemy may be
     radius = 250,        -- hop and circle: how far from the enemy you appear
     cut = "cancel",      -- how a slash makes room for the next: "cancel" or "end" (see README.md)
-    gap = 60,            -- with "cancel": milliseconds between the cut and the next slash (0: none)
+    gap = 2,             -- with "cancel": frames between the cut and the next slash (0: none)
     camera = "free",     -- "locked": the view turns with each slash
     iframes = true,      -- you can't be hurt from the first slash to the end of the last
 
