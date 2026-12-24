@@ -2,9 +2,9 @@
 
 Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.4 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
 
-**Status of 0.4.4, 24 Dec 2026:** 0.4.3, plus: a rules file that doesn't load says so on the overlay's line 2 and in a game notice, with its line and Lua's message (two runners' files had failed silently). Not run in game yet.
+**Status of 0.4.4, 24 Dec 2026:** 0.4.3, plus: a rules file that doesn't load says so on the overlay's line 2 and in a game notice, with its line and Lua's message (two runners' files had failed silently). The speedrunners tested the 0.4.4 build, with Derelict Citadel's fast-tower draw and a rules set of their own, and it works for them (the user, 24 Dec).
 
-**Status of 0.4.3, 24 Dec 2026:** 0.4.2, plus seed lists: when a set gives one story state several seeds, each read of the rules draws one of them at random. `glitched` and `glitchless` now draw Derelict Citadel's first visit from its 103 fast-tower layouts, and leave every other layout to the game. Not run in game yet.
+**Status of 0.4.3, 24 Dec 2026:** 0.4.2, plus seed lists: when a set gives one story state several seeds, each read of the rules draws one of them at random. `glitched` and `glitchless` now draw Derelict Citadel's first visit from its 103 fast-tower layouts, and leave every other layout to the game. Tested by the speedrunners with 0.4.4.
 
 **Status of 0.4.2, 24 Dec 2026:** 0.4.0, plus three changes. Forced lockdowns also open Overgrown Ruins' big rooms before the teleporter (the runners' clips); the shotgun and healer obelisk rooms still lock. That worked as intended in game (the user, 24 Dec). Practice starts come with `srk_proficiency`, not run in game yet. The log tells a weapon that already had its traits from a roll. (0.4.1, given out on 24 Dec only as a zip, opened every Overgrown Ruins lockdown; 0.4.2 replaces it.)
 
