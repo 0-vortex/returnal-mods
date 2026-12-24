@@ -794,12 +794,23 @@ function Core.Resolve(Rules, Pools)
     return Plan, Warnings
 end
 
+-- The level of a weapon's traits and alt-fire with trait_level = 0: speedrun.com's "Proficiency
+-- Requirements", which are the game's own caps for the weapon's level (RE-064). nil without a level.
+function Core.TraitLevelFor(WeaponLevel)
+    if type(WeaponLevel) ~= "number" then return nil end
+    if WeaponLevel >= 20 then return 3 end
+    if WeaponLevel >= 10 then return 2 end
+    return 1
+end
+
 -- The game's own trait switches (RE-068), from a rules table. Every switch is set each time, so
 -- the rules file alone decides them; a missing key means the game's default. Unknown keys are
--- reported by Resolve, not here.
+-- reported by Resolve, not here. level_by_weapon is not a switch of the game's: with it main.lua
+-- sets force_trait_level at each roll, so trait_level's 0 never reaches the game (it would make
+-- traits of level 0).
 function Core.Switches(Rules)
     local Norm = Core.Normalize(Rules)
-    local S = { disable_locked_traits = false, force_trait_level = -1, one_kill_level_up = false }
+    local S = { disable_locked_traits = false, force_trait_level = -1, one_kill_level_up = false, level_by_weapon = false }
     local Warnings = {}
     local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
     for _, Name in ipairs({ "disable_locked_traits", "one_kill_level_up" }) do
@@ -811,8 +822,12 @@ function Core.Switches(Rules)
     end
     local L = Norm.trait_level
     if L ~= nil then
-        if L == -1 or L == 1 or L == 2 or L == 3 then S.force_trait_level = math.floor(L)
-        else Warn("trait_level must be -1 (the game's rules) or 1 to 3, not %s; -1 is used", tostring(L)) end
+        if L == 0 then S.level_by_weapon = true
+        elseif L == -1 or L == 1 or L == 2 or L == 3 then S.force_trait_level = math.floor(L)
+        else
+            Warn("trait_level must be -1 (the game's rules), 0 (by the weapon's level) or 1 to 3, not %s; -1 is used",
+                tostring(L))
+        end
     end
     return S, Warnings
 end

@@ -172,16 +172,32 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
     -- The game's switches.
     do
         local S, W = Core.Switches({})
-        Check("switch defaults", S.disable_locked_traits == false and S.force_trait_level == -1 and S.one_kill_level_up == false)
+        Check("switch defaults", S.disable_locked_traits == false and S.force_trait_level == -1 and S.one_kill_level_up == false
+            and S.level_by_weapon == false)
         Check("switch defaults: no warnings", #W == 0, W[1])
         S, W = Core.Switches({ disable_locked_traits = true, trait_level = 2, one_kill_level_up = true })
-        Check("switch values", S.disable_locked_traits == true and S.force_trait_level == 2 and S.one_kill_level_up == true)
+        Check("switch values", S.disable_locked_traits == true and S.force_trait_level == 2 and S.one_kill_level_up == true
+            and S.level_by_weapon == false)
         S, W = Core.Switches({ trait_level = 7, disable_locked_traits = "yes" })
         Check("bad level falls back to -1", S.force_trait_level == -1)
         Check("bad switches warn", AnyWarning(W, "trait_level") and AnyWarning(W, "disable_locked_traits"), table.concat(W, " | "))
         Check("a trait level's word", Core.ParseLevel("1") == 1 and Core.ParseLevel("3") == 3 and Core.ParseLevel("OFF") == "off"
             and Core.ParseLevel("0") == nil and Core.ParseLevel("4") == nil and Core.ParseLevel("2.5") == nil
             and Core.ParseLevel("") == nil and Core.ParseLevel(nil) == nil)
+        -- trait_level = 0 (0.7.0): the level by the weapon's level, as in speedrun.com's table.
+        local function LevelAt(L) return Core.TraitLevelFor(L) end
+        Check("trait level: 1 below weapon level 10", LevelAt(0) == 1 and LevelAt(5) == 1 and LevelAt(9) == 1)
+        Check("trait level: 2 from 10", LevelAt(10) == 2 and LevelAt(15) == 2 and LevelAt(19) == 2)
+        Check("trait level: 3 from 20", LevelAt(20) == 3 and LevelAt(25) == 3 and LevelAt(45) == 3)
+        Check("trait level: no weapon level", LevelAt(nil) == nil and LevelAt("10") == nil)
+        S, W = Core.Switches({ trait_level = 0 })
+        Check("trait_level 0: by weapon level, and 0 is not the switch's value", S.level_by_weapon == true
+            and S.force_trait_level == -1 and #W == 0, W[1])
+        for _, Bad in ipairs({ "0", false, 0.5, 4 }) do
+            S, W = Core.Switches({ trait_level = Bad })
+            Check("trait_level " .. tostring(Bad) .. ": refused", S.level_by_weapon == false
+                and S.force_trait_level == -1 and #W == 1, W[1])
+        end
     end
 
     -- The live table compared with the copy in srk_core.
