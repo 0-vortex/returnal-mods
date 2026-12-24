@@ -618,7 +618,7 @@ function Levels.During()
     end
 end
 
-function Levels.Register()
+function Levels.Register(Ar)
     if Levels.hooked or not Levels.wanted then return end
     local Ok, Err = pcall(RegisterHook, Levels.HOOK, function()
         local Okay, Problem = pcall(Levels.During)
@@ -626,6 +626,10 @@ function Levels.Register()
     end)
     Levels.hooked = Ok
     Out(nil, "hook " .. Levels.HOOK .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+    if not Ok then
+        Out(Ar, "trait_level = 0: the hook inside the roll is not in yet, so an improved or shop weapon can come one level low;"
+            .. " it is tried again at your next spawn (srk_status shows it)")
+    end
 end
 
 function Levels.Line()
@@ -1574,7 +1578,7 @@ local function Prepare(Reason, Ar, Override)
     TowerRulesChanged(Ar)
     if Core.Switches(State.rules).level_by_weapon then
         Levels.wanted = true
-        Levels.Register()
+        Levels.Register(Ar)
     end
     State.plan = nil
     local Table = FindTable(true)
@@ -2857,7 +2861,7 @@ local function Status(Ar)
         local Got, Detail = ReadSwitch(SWITCHES[Key])
         local Value = State.off and "the game's own" or tostring(Switches[Key])
         if Key == "force_trait_level" and Switches.level_by_weapon and not State.off then
-            Value = "the level for the weapon's level (trait_level = 0: 1, from 10 on 2, from 20 on 3)"
+            Value = "the level for the weapon's level (trait_level = 0: 1 below weapon level 10, 2 below 20, then 3)"
         end
         Out(Ar, string.format("  switch %s: rolls get %s; between rolls the game reports %s %s", Key,
             Value, tostring(Got), tostring(Detail)))

@@ -88,10 +88,12 @@ New in 0.7.0, for less luck in a weapon. In the game, a weapon's level only caps
 
 - **The weapon's level** is your proficiency, plus 1 or 2 on an improved pickup and 3 on a shop's weapon, as for the game's own cap (RE-064).
 - **Your profile's unlocks** don't limit the level: a trait you have at level 1 comes at level 3 from weapon level 20.
-- **The number of traits** is the game's own, and the game takes your unlocks into account: on a profile that lacks some traits, a tier can come empty or locked. With `disable_locked_traits = true` as well, the table holds on every profile. `tower` has both.
-- **How:** just before a roll, SpeedrunKit gives the game's own switch `force_trait_level` the level for your proficiency. Inside the roll, once the game has settled the weapon's level, a hook on `ProficiencyComponent:GetSettings` corrects it for improved and shop weapons. After the roll the switch is back at -1. The game never gets the 0, and the hook goes in only for a set that has it.
+- **The number of traits** is the game's own, and the game takes your unlocks into account: on a profile that lacks some traits, a tier can come empty or locked. With `disable_locked_traits = true` as well, the table holds on every profile. `tower` has both. While nothing comes locked, kills unlock no traits on your profile: the game counts them only for a locked trait (read in code).
+- **The gun you start with** has its alt-fire only, as in the game, at the table's level.
+- **How:** just before a roll, SpeedrunKit gives the game's own switch `force_trait_level` the level for your proficiency. Inside the roll, once the game has settled the weapon's level, a hook on `ProficiencyComponent:GetSettings` corrects it for improved and shop weapons. After the roll the switch is back at -1. The game never gets the 0. The hook goes in only once a set that has it is in use; after a change to another set it stays, doing nothing, until the game is restarted.
 - **To check it:** a roll's line in `UE4SS.log` has the weapon's level and the level of every trait. SpeedrunKit compares them with the table itself: a difference is logged (`trait levels: 2 of 3 differ from level 2`), counted in `srk_status`, and counts as a problem on the overlay.
 - **Other values:** 1, 2 or 3 is that level on every weapon; -1, or no `trait_level` at all, is the game's draw, as in the other shipped sets.
+- **A set of your own from before 0.7.0** may have a 0, which was refused with a warning and left the levels to the game. It now means the table, in the main game too. For the game's own levels write -1.
 
 ## Fixed layouts
 
@@ -209,6 +211,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
   - `glitched`: `086580` (`d74165` in 0.4.3 to 0.4.5, `ad9d91` in 0.4.0);
   - `glitchless`: `869cab` (`5ae6ec` in 0.4.3 to 0.4.5, `fc966b` in 0.4.0);
+  - `tower`: `248c9a` (`d1e4dd` in 0.6.0);
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.

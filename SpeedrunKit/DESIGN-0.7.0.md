@@ -48,7 +48,7 @@ These are the game's own gates (RE-064). In the game the level is only a cap: be
 ## How it works
 
 1. **Before the roll** (the callback there is now), the switch `force_trait_level` gets the table's level for the proficiency of the player the weapon is for. In co-op that can be the guest (RE-P031).
-2. **During the roll**, a new hook on `/Script/Returnal.ProficiencyComponent:GetSettings` reads the weapon's `WeaponProficiencyLevel` and sets the switch to that level when it differs. `FindTraits` calls this function after it has settled the weapon's level (`m 1913`) and again before each draw. The hook goes in only once a set with `trait_level = 0` is in use, so `glitchless`, `glitched` and `default` run without it. Outside such a roll its callback returns at once.
+2. **During the roll**, a new hook on `/Script/Returnal.ProficiencyComponent:GetSettings` reads the weapon's `WeaponProficiencyLevel` and sets the switch to that level when it differs. `FindTraits` calls this function after it has settled the weapon's level (`m 1913`) and again before each draw. The hook goes in only once a set with `trait_level = 0` is in use, so `glitchless`, `glitched` and `default` run without it. After a change to another set it stays until the game is restarted. Outside such a roll its callback returns at once.
 3. **After the roll** (the callback there is now), the switch goes back to -1, as today. Each trait's level is compared with the table; a difference is logged and counted as a problem.
 
 If the new hook doesn't fire, step 1's level stands: right for ordinary pickups, one low when an Improved or shop bonus crosses 10 or 20. Step 3 would show it.
@@ -62,6 +62,7 @@ If the new hook doesn't fire, step 1's level stands: right for ordinary pickups,
 
 - **Outside the game:** `srk_tests`, and the real `main.lua` against a stand-in that rolls as the game's code was read.
 - **In game**, offline, one launch, with a test copy of the set `tower` whose rules also apply in the main game (`only = false`), and MegaDebug's `md_spawn` for the pickups:
-  1. `srk_proficiency 9`, a new cycle, then Improved weapons: they come at weapon level 10 or 11, so every trait should be level 2. Only the hook during the roll can give that.
-  2. `srk_proficiency 20`, a new cycle, then weapons: three traits and an alt-fire, all at level 3.
+  1. `srk_proficiency 17`, a new cycle, then ordinary weapons (`md_spawn spitmaw`): weapon level 17, three traits and an alt-fire, all at level 2.
+  2. In the same cycle, shop weapons (`md_spawn BionicShotgun_WithTraits_Shop`): weapon level 20, all at level 3. Only the hook during the roll can give that.
   3. `srk_use tower`, then the Tower: the first drops should have one trait at level 1, and `srk_status` should count 0 rolls that differ.
+- **With the extended overlay on** during all of it, since it asks the player's proficiency component four times a second while the hook is in.

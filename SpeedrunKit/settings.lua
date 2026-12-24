@@ -3,8 +3,9 @@ return {
     -- The rules set used from start-up: the name of a file in the rules folder, without ".lua".
     -- Shipped: "default" (the game's own rolls and layouts), "glitched" and "glitchless" (their
     -- weapon rules and fixed layouts for biomes 1 to 6), and "tower" (the Tower of Sisyphus only,
-    -- offline only, with the runners' weapon picks and only Absolution and Dire-Beam Disgorgers). In game, srk_use NAME switches to another
-    -- set until the game is restarted.
+    -- offline only, with the runners' weapon picks, no locked traits, speedrun.com's trait levels and
+    -- only Absolution and Dire-Beam Disgorgers). In game, srk_use NAME switches to another set until the
+    -- game is restarted.
     rules = "default",
 
     -- The on-screen overlay: its key cycles none, minimal and extended. Uncomment to change a default.
