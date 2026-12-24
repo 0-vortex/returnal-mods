@@ -650,21 +650,28 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns)
         local Bad, Why = Lockdowns.Mode("no")
         Check("lockdowns: the setting", Lockdowns.Mode(nil) == "all" and Lockdowns.Mode(true) == "all"
             and Lockdowns.Mode(false) == "forced" and Bad == "all" and type(Why) == "string")
-        local A1, B1 = Lockdowns.Decide("forced", "forced", "AlienForest")
-        local A2, B2 = Lockdowns.Decide("forced", "forced", "Citadel")
-        local A3, B3 = Lockdowns.Decide("forced", nil, "AlienForest")
-        Check("lockdowns: Overgrown Ruins keeps none in forced mode, its fixed rooms, the tutorial and the arena included",
-            A1 == 1 and B1 == true and Lockdowns.Opened("AlienForest", Lockdowns.Class("AlienForest", "AF_Flat_00"))
-            and Lockdowns.Opened("AlienForest", Lockdowns.Class("AlienForest", "AF_Prologue_02"))
-            and Lockdowns.Opened("AlienForest", Lockdowns.Class("AlienForest", "AF_Arena_00")))
-        Check("lockdowns: the other biomes' forced rooms still lock", A2 == 0 and B2 == true
-            and Lockdowns.Decide("forced", "forced", "CrimsonDesert") == 0 and not Lockdowns.Opened("Swamp", "forced")
-            and Lockdowns.Decide("forced", "forced", "Swamp") == 0)
-        Check("lockdowns: a room outside the table in Overgrown Ruins is left as before", A3 == 0 and B3 == false
-            and Lockdowns.Decide("all", "forced", "AlienForest") == nil)
-        Check("lockdowns: labels", Lockdowns.Label("AlienForest", "forced") == "forced, open"
-            and Lockdowns.Label("Citadel", "forced") == "forced" and Lockdowns.Label("AlienForest", "random") == "random"
-            and Lockdowns.Label("AlienForest", nil) == nil)
+        Check("lockdowns: only the big rooms before Overgrown Ruins' teleporter are opened",
+            Lockdowns.Open("AlienForest", "AF_MainpathLarge_00") and Lockdowns.Open("AlienForest", "AF_MainpathLarge_01")
+            and not Lockdowns.Open("AlienForest", "AF_Flat_00") and not Lockdowns.Open("AlienForest", "AF_Well_00")
+            and not Lockdowns.Open("AlienForest", "AF_Prologue_02") and not Lockdowns.Open("AlienForest", "AF_Arena_00")
+            and not Lockdowns.Open("Swamp", "AF_MainpathLarge_00") and not Lockdowns.Open(nil, "AF_MainpathLarge_00"))
+        local O1, P1, H1 = Lockdowns.Decide("forced", "forced", true, false)
+        local O2, P2, H2 = Lockdowns.Decide("forced", nil, false, true)
+        local O3, P3, H3 = Lockdowns.Decide("forced", "forced", false, true)
+        local O4, P4, H4 = Lockdowns.Decide("forced", "random", false, true)
+        local O5, P5, H5 = Lockdowns.Decide("forced", nil, false, false)
+        Check("lockdowns: an opened room gets 1 at once and starts a hold", O1 == 1 and P1 == true and H1 == true)
+        Check("lockdowns: the hold keeps a room of no class at 1, so the relay's enemy can't lock it",
+            O2 == 1 and P2 == true and H2 == true)
+        Check("lockdowns: a forced room ends the hold and locks", O3 == 0 and P3 == true and H3 == false)
+        Check("lockdowns: a random room keeps the hold", O4 == 1 and P4 == true and H4 == true)
+        Check("lockdowns: without a hold, a room of no class is as before", O5 == 0 and P5 == false and H5 == false
+            and Lockdowns.Decide("all", "forced", true, true) == nil)
+        Check("lockdowns: labels", Lockdowns.Label("AlienForest", "AF_MainpathLarge_01", "forced") == "forced, open"
+            and Lockdowns.Label("AlienForest", "AF_Flat_00", "forced") == "forced"
+            and Lockdowns.Label("Citadel", "CI_Climb_End_01", "forced") == "forced"
+            and Lockdowns.Label("AlienForest", "AF_Mainpath_03", "random") == "random"
+            and Lockdowns.Label("AlienForest", "AF_Reward_opened", nil) == nil)
         local V1, N1 = Lockdowns.Decide("forced", "random")
         local V2, N2 = Lockdowns.Decide("forced", "forced")
         local V3, N3 = Lockdowns.Decide("forced", nil)

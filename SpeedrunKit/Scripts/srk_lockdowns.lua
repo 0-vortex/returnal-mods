@@ -50,12 +50,14 @@ Lockdowns.FORCED = {
 -- The arenas, forced in whichever biome they are in: the wave tracker locks at every arena start.
 Lockdowns.ARENAS = { "AF_Arena_00", "CD_Cave_Arena_01", "CI_Arena_04", "IC_Cave_Arena_01", "UR_Arena_00" }
 
--- The biomes where forced mode keeps no lockdown at all: every room of the table there gets the switch
--- at 1, its fixed rooms, the tutorial shotgun's room and its arena too. Overgrown Ruins, since its fixed
--- rooms' locks were not the same each time: in the runners' clips one movement went through the doors
--- while they were closing, and the same movement another time met the closed room's invisible wall
--- before the doors had moved (the user and the runners, 24 Dec 2026).
-Lockdowns.OPEN_BIOMES = { AlienForest = true }
+-- The forced rooms that forced mode keeps open: Overgrown Ruins' big rooms before the teleporter to the
+-- boss, whose relay brings a Titanops. Their lock was not the same each time: in the runners' clips one
+-- movement went through the closing doors, and the same movement another time met the closed room's
+-- invisible wall before the doors had moved. The shotgun room, the healer obelisk rooms and the arena
+-- keep their locks (the user and the runners, 24 Dec 2026).
+Lockdowns.OPENED = {
+    AlienForest = { "AF_MainpathLarge_00", "AF_MainpathLarge_01" },
+}
 
 -- How long the switch waits before it goes back to 0 outside a forced room, so a random room just left
 -- doesn't lock for an instant (RE-146).
@@ -102,29 +104,30 @@ function Lockdowns.Word(Text)
     return nil
 end
 
--- Whether forced mode keeps a room of this class open in this biome: a random room anywhere, and every
--- room of the table in OPEN_BIOMES.
-function Lockdowns.Opened(Biome, Class)
-    if Class == "random" then return true end
-    return Class ~= nil and type(Biome) == "string" and Lockdowns.OPEN_BIOMES[Biome] == true
+-- Whether a room is one of OPENED, for a biome's internal name.
+function Lockdowns.Open(Biome, Room)
+    return type(Biome) == "string" and Has(Lockdowns.OPENED[Biome], Room)
 end
 
--- The class as the overlay and srk_status show it in forced mode: "forced, open" for a forced room
--- that OPEN_BIOMES keeps open.
-function Lockdowns.Label(Biome, Class)
-    if Class == "forced" and Lockdowns.Opened(Biome, Class) then return "forced, open" end
+-- The class as the overlay and srk_status show it in forced mode: "forced, open" for an OPENED room.
+function Lockdowns.Label(Biome, Room, Class)
+    if Lockdowns.Open(Biome, Room) then return "forced, open" end
     return Class
 end
 
--- The game's lockdown switch on entering a room of this class in this biome, and whether it is
--- written at once: 1 at once in a room kept open (Opened); 0 at once in a forced room, so its lock is
--- never late; 0 a moment later elsewhere (RE-146). nil when the mode is not "forced": the switch is
--- left to the game.
-function Lockdowns.Decide(Mode, Class, Biome)
-    if Mode ~= "forced" then return nil, nil end
-    if Lockdowns.Opened(Biome, Class) then return 1, true end
-    if Class == "forced" then return 0, true end
-    return 0, false
+-- The game's lockdown switch on entering a room, whether it is written at once, and whether the hold
+-- goes on. 1 at once in a random room and in an opened one. An opened room starts a hold, which keeps
+-- the switch at 1 in the rooms of no class after it: the Titanops its relay brought carries the room's
+-- lock with it, and could lock the next room it follows you into (RE-134, RE-P003, RE-P024). A forced
+-- room ends the hold and gets 0 at once, so its lock is never late; elsewhere 0 a moment later
+-- (RE-146). nil when the mode is not "forced": the switch is left to the game.
+function Lockdowns.Decide(Mode, Class, Opened, Held)
+    if Mode ~= "forced" then return nil, nil, false end
+    if Opened then return 1, true, true end
+    if Class == "random" then return 1, true, Held == true end
+    if Class == "forced" then return 0, true, false end
+    if Held then return 1, true, true end
+    return 0, false, false
 end
 
 return Lockdowns

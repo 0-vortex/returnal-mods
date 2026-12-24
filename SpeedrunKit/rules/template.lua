@@ -129,8 +129,8 @@ return {
     -- a seed belongs to one story state (one Overgrown Ruins seed to two), and SpeedrunKit finds which. The editor's Layout
     -- section lists every layout with its seed. A seed that is no layout of its biome is ignored with
     -- a warning. Room dressing, enemies and loot stay random whatever the seed.
-    -- Lockdowns: false keeps only the ones that come every time, and none in Overgrown Ruins (README,
-    -- "Forced lockdowns only").
+    -- Lockdowns: false keeps only the ones that come every time, except Overgrown Ruins' big rooms
+    -- before the teleporter (README, "Forced lockdowns only").
     -- random_lockdowns = false,
 
     -- seeds = {

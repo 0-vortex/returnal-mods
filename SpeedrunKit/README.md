@@ -1,8 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.1 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time (none in Overgrown Ruins); and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.4.2 does four things: a rules set decides which weapon traits and alt-fires can roll, can fix the layouts of biomes 1 to 6, and can keep only the lockdowns that come every time; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own.
 
-**Status of 0.4.1, 24 Dec 2026:** 0.4.0, plus three changes. Forced lockdowns keep no lockdown in Overgrown Ruins, its fixed rooms included (the runners' clips). Practice starts come with `srk_proficiency`. The log tells a weapon that already had its traits from a roll. The first two aren't run in game yet.
+**Status of 0.4.2, 24 Dec 2026:** 0.4.0, plus three changes. Forced lockdowns also open Overgrown Ruins' big rooms before the teleporter (the runners' clips); the shotgun and healer obelisk rooms still lock. Practice starts come with `srk_proficiency`. The log tells a weapon that already had its traits from a roll. The first two aren't run in game yet. (0.4.1, given out on 24 Dec only as a zip, opened every Overgrown Ruins lockdown; 0.4.2 replaces it.)
 
 **Status of 0.4.0, 24 Dec 2026:** the runners' `glitched` and `glitchless`, with their fixed layouts switched off. The overlay is seen in game, on the right, left-justified and outlined. Forced lockdowns only: its hooks register and the room switch reads each room and its class in game, but a random room with its doors open isn't seen yet.
 
@@ -89,12 +89,13 @@ In `glitched` and `glitchless`, everything else rolls as in the shipped game, th
 With `random_lockdowns = false` in a set, as in `glitched` and `glitchless`, only the lockdowns that come every time close the doors. In the other rooms the doors stay open: the enemies still come, and the room clears and rewards as usual, but you can walk out.
 
 - **Kept,** since they lock every time:
+  - Overgrown Ruins' healer obelisk rooms (`AF_Flat_00` and `AF_Well_00`), and the tutorial shotgun's materializer in `AF_Prologue_02`;
   - Crimson Wastes' `CD_Asc_Large_01`;
   - Derelict Citadel's three tower rooms;
-  - the arenas, except Overgrown Ruins' `AF_Arena_00`.
+  - the five arenas.
 - **Doors open:**
   - the 55 rooms whose lockdown depends on the room's enemy draw: 13 in Overgrown Ruins, 13 in Crimson Wastes, 15 in Echoing Ruins and 14 in Fractured Wastes. Abyssal Scar has none;
-  - **every lockdown in Overgrown Ruins:** its four fixed rooms (`AF_Flat_00`, `AF_Well_00`, `AF_MainpathLarge_00` and `AF_MainpathLarge_01`), the tutorial shotgun's room `AF_Prologue_02` and the arena `AF_Arena_00` too. In the runners' clips, the fixed rooms' locks weren't the same each time: one movement went through the doors while they were closing, and the same movement another time hit the closed room's invisible wall before the doors had moved (the user and the runners, 24 Dec 2026). **Not run yet.**
+  - **Overgrown Ruins' big rooms before the teleporter to the boss** (`AF_MainpathLarge_00` and `AF_MainpathLarge_01`, whose relay brings a Titanops), since 0.4.2. In the runners' clips their lock wasn't the same each time: one movement went through the doors while they were closing, and the same movement another time hit the closed room's invisible wall before the doors had moved (the user and the runners, 24 Dec 2026). The Titanops carries the room's lock with it (RE-P003), so after such a room the switch stays on in the rooms that have no class, until a room that locks every time, another biome or another cycle; otherwise it could lock the next room it follows you into (RE-P024). **Not run yet.**
 - **How:** the game's own lockdown switch (`ManualLockdownDisableRequests`) is on while you are in one of those rooms, and off elsewhere. SpeedrunKit sets it from the HUD's room-change call, which the game makes before it checks for locks, so the doors never close. Out of a random room, it goes off at once into a forced room, and a moment later elsewhere.
 - **What else changes in such a room,** as read in the game's code: no lockdown notice or sound; the music follows the enemies alone; a turret needs range and sight to come up, and can go back down; the rabbit hole works during the fight; and the lockdown no longer holds back a Suspend Cycle resume point.
 - **Left to the game:** with the rules off, in a daily challenge and in the Tower, as for rolls.
@@ -132,8 +133,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `07467c` (`ad9d91` in 0.4.0);
-  - `glitchless`: `80dff4` (`fc966b` in 0.4.0);
+  - `glitched`: `97a012` (`ad9d91` in 0.4.0);
+  - `glitchless`: `1cdfd1` (`fc966b` in 0.4.0);
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
