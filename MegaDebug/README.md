@@ -1,6 +1,6 @@
 # MegaDebug
 
-Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. The mod creates the menu with the engine's stock widget functions and adds it to the screen. Four of the menu's dead buttons come back as console commands (0.2.0).
+Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. The mod creates the menu with the engine's stock widget functions and adds it to the screen. The menu's dead buttons come back as console commands: god mode, demigod, kill all and slow motion (0.2.0), and spawning (0.3.0).
 
 **Status: works in game** (24 Dec 2026, Steam build, UE4SS 4.0.0). F2 showed the menu, it took input, and a lot of its buttons worked; F2 closes it, and six opens and closes with 0.2.1 left you free to move. `UE4SS.log` had no error. The game stands still about 10 seconds while the menu builds the first time. Since 0.2.2, closing hides and keeps it, and opening it again is instant: seen in game on 24 Dec, one build and five instant reopens, with every close report clean (controller 0, no first person, no control flags, no screen on top, not paused, no input hold). The four commands of 0.2.0 and `md_unstuck` are not run yet. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
 
@@ -22,7 +22,19 @@ The menu's own buttons for these call functions that are empty in this build. Th
 | `md_killall` | kills every enemy there is now | the cheat manager's `KillAllEnemies`, which kept its code (RE-106) |
 | `md_slow [x]` | the game's speed: 1, 0.5, 0.25, then 1 again; or the factor you give, 0.05 to 2 | the cheat manager's `SetTimeDilation` (RE-106) |
 
-They are refused in the daily challenge and in the Tower, which both submit scores to leaderboards, and when the biome can't be read. Each says in the console and in `UE4SS.log` whether it took. The two god modes read the switch back, so a call that does nothing says so. Spawning enemies and items, and infinite ammo, are not here yet: spawning needs a list of the game's classes, and no working path for infinite ammo is known.
+They are refused in the daily challenge and in the Tower, which both submit scores to leaderboards, and when the biome can't be read. Each says in the console and in `UE4SS.log` whether it took. The two god modes read the switch back, so a call that does nothing says so. Infinite ammo is not here: no working path for it is known.
+
+## Spawning (0.3.0)
+
+`md_spawn NAME [COUNT]` spawns an enemy, a weapon pickup, another pickup or an artifact in front of you, up to 10 at once: `md_spawn titanops 2`, `md_spawn spitmaw`. A name or class is enough, or part of one; when it fits several, the command lists them. `md_spawnlist` shows all 243, and takes a kind (`enemies`, `weapons`, `pickups`, `artifacts`) and words to filter by: `md_spawnlist enemies citadel`. **Not run yet.**
+
+- It uses the cheat manager's own `SpawnActor`, in the form that also loads a class not in memory, such as an enemy of another biome (RE-155, RE-169). A spawned enemy gets its AI by itself.
+- **Never spawned:** the six bosses, Proteron (not an enemy pawn), and the Crimson Turret, which the developer menu itself blacklists.
+- **Pickups that write to your profile** when you collect them need the word `anyway`: the keys, the house and car keys, the abilities (Thrustpack, Icarian Grapnel and the others), the prisms, the transmitter, the sunface fragments, the datacube, ether, the white poppy, the tutorial modules and the story logs. `md_spawn house key anyway`.
+- Refused in the daily challenge and the Tower: a spawned enemy's kills count like any kill.
+- Not known yet: whether an enemy spawned in a cleared room changes the room's state.
+
+The list is `Scripts/megadebug_spawnlist.lua`, derived from the returnal-save-editor research (RE-169).
 
 ## What you need
 

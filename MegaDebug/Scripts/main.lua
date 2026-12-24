@@ -1,5 +1,7 @@
--- MegaDebug 0.2.2 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and four of
--- its dead buttons as console commands.
+-- MegaDebug 0.3.0 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", and its dead
+-- buttons as console commands, spawning included.
+--   0.3.0: md_spawn and md_spawnlist: enemies, weapons, pickups and artifacts by in-game name, through the
+--          cheat manager's SpawnActor (RE-155, RE-169), from megadebug_spawnlist.lua. Not run yet.
 --   0.2.2: closing collapses the menu and keeps it, so the next open has no 10 s build. It gives focus back
 --          the game's way and logs what can hold the player (RE-166), but undoes nothing: md_unstuck does
 --          that (the controller id, first person, the control flags, the input holds). F2 presses queued
@@ -26,6 +28,9 @@
 --   md_demigod       demigod on or off: you take damage but don't die
 --   md_killall       kill every enemy there is now
 --   md_slow [x]      the game's speed: 1, 0.5, 0.25, then 1 again; or the factor given (0.05 to 2)
+--   md_spawn NAME [COUNT] [anyway]  spawn an enemy, weapon, pickup or artifact in front of you (up to 10);
+--                    "anyway" for a pickup that writes to your profile when collected
+--   md_spawnlist [enemies|weapons|pickups|artifacts] [WORDS]  what md_spawn knows, with filters
 --   md_unstuck       every copy of the menu off the screen, and every hold on your input undone
 -- The menu's own buttons for these call functions that are empty in this build (RE-105, RE-106). God
 -- mode and demigod use the player's health component, which has its own switches (seen working by a
@@ -417,6 +422,141 @@ RegisterConsoleCommandHandler("md_slow", function(FullCommand, Parameters, Ar)
     return true
 end)
 
+-- Spawning ----------------------------------------------------------------------------------
+-- What md_spawn knows (megadebug_spawnlist.lua, derived from RE-169): an enemy, weapon pickup, other
+-- pickup or artifact by its in-game name or its class. The cheat manager's SpawnActor puts it in front
+-- of you after a line trace; the list's Blueprint'...' form loads a class that isn't in memory yet
+-- (RE-169). A spawned enemy gets its AI by itself, and its kills count like any kill, so spawning is
+-- refused in the daily challenge and the Tower, like the other commands.
+
+local SpawnList = nil
+
+-- The list, from the Scripts folder: require first, then the file next to this one.
+local function List()
+    if SpawnList then return SpawnList end
+    local Ok, Loaded = pcall(require, "megadebug_spawnlist")
+    if not (Ok and type(Loaded) == "table") then
+        Loaded = nil
+        pcall(function()
+            local Source = debug.getinfo(1, "S").source:gsub("^@", "")
+            local Folder = Source:match("^(.*[/\\])[^/\\]+$")
+            local Chunk = Folder and loadfile(Folder .. "megadebug_spawnlist.lua")
+            if Chunk then Loaded = Chunk() end
+        end)
+    end
+    if type(Loaded) ~= "table" then
+        Out(nil, "the spawn list (megadebug_spawnlist.lua) could not be loaded")
+        Loaded = {}
+    end
+    SpawnList = Loaded
+    return SpawnList
+end
+
+local KINDS = { enemy = "enemy", enemies = "enemy", weapon = "weapon", weapons = "weapon", pickup = "pickup",
+    pickups = "pickup", item = "pickup", items = "pickup", artifact = "artifact", artifacts = "artifact",
+    artefact = "artifact", artefacts = "artifact" }
+
+local function Plain(Text) return (tostring(Text):lower():gsub("[^%w]", "")) end
+
+-- The entries a name or class means: the exact ones if there are any, else those containing it.
+local function Matches(Query)
+    local Q = Plain(Query)
+    local Exact, Partial = {}, {}
+    if Q == "" then return Exact end
+    for _, E in ipairs(List()) do
+        local N, C = Plain(E.name), Plain(E.class)
+        if N == Q or C == Q then Exact[#Exact + 1] = E
+        elseif N:find(Q, 1, true) or C:find(Q, 1, true) then Partial[#Partial + 1] = E end
+    end
+    return #Exact > 0 and Exact or Partial
+end
+
+local function Describe(E)
+    return string.format("%s: %s (%s)%s", E.kind, E.name, E.class,
+        E.refuse and (" - never spawned: " .. E.refuse) or (E.profile and (" - writes your profile: " .. E.profile) or ""))
+end
+
+local function Spawn(Ar, Rest)
+    local Words = {}
+    for W in tostring(Rest or ""):gmatch("%S+") do Words[#Words + 1] = W end
+    local Count, Anyway = 1, false
+    while #Words > 1 do
+        local Last = Words[#Words]
+        if Last:lower() == "anyway" then
+            Anyway = true
+        elseif tonumber(Last) and math.floor(tonumber(Last)) == tonumber(Last) then
+            Count = math.floor(tonumber(Last))
+        else
+            break
+        end
+        table.remove(Words)
+    end
+    local Name = table.concat(Words, " ")
+    if Name == "" then
+        Out(Ar, "md_spawn NAME [COUNT] [anyway]; md_spawnlist shows the names")
+        return
+    end
+    if Count < 1 or Count > 10 then
+        Out(Ar, "md_spawn spawns 1 to 10 at once")
+        return
+    end
+    local Found = Matches(Name)
+    if #Found == 0 then
+        Out(Ar, "nothing called \"" .. Name .. "\"; md_spawnlist shows the names")
+        return
+    end
+    if #Found > 1 then
+        Out(Ar, string.format("\"%s\" means %d entries; give one's name or class:", Name, #Found))
+        for i = 1, math.min(#Found, 12) do Out(Ar, "  " .. Describe(Found[i])) end
+        if #Found > 12 then Out(Ar, string.format("  and %d more", #Found - 12)) end
+        return
+    end
+    local E = Found[1]
+    if E.refuse then
+        Out(Ar, E.name .. " is never spawned: " .. E.refuse)
+        return
+    end
+    if E.profile and not Anyway then
+        Out(Ar, E.name .. " writes to your profile when you collect it (" .. E.profile .. "); add \"anyway\" to spawn it")
+        return
+    end
+    for i = 1, Count do
+        if not Cheat(Ar, "SpawnActor " .. E.blueprint) then return end
+    end
+    Out(Ar, string.format("spawned %d %s (%s) in front of you", Count, E.name, E.class))
+end
+
+local function ShowList(Ar, Rest)
+    local Words = {}
+    for W in tostring(Rest or ""):gmatch("%S+") do Words[#Words + 1] = W end
+    local Kind = Words[1] and KINDS[Words[1]:lower()] or nil
+    if Kind then table.remove(Words, 1) end
+    local Filter = Plain(table.concat(Words, " "))
+    local Shown = 0
+    for _, E in ipairs(List()) do
+        if (not Kind or E.kind == Kind)
+            and (Filter == "" or Plain(E.name):find(Filter, 1, true) or Plain(E.class):find(Filter, 1, true)) then
+            Out(Ar, Describe(E))
+            Shown = Shown + 1
+        end
+    end
+    Out(Ar, string.format("%d of %d entries", Shown, #List()))
+end
+
+local function RestOf(FullCommand)
+    return type(FullCommand) == "string" and (FullCommand:match("^%S+%s+(.-)%s*$") or "") or ""
+end
+
+RegisterConsoleCommandHandler("md_spawn", function(FullCommand, Parameters, Ar)
+    Spawn(Ar, RestOf(FullCommand))
+    return true
+end)
+
+RegisterConsoleCommandHandler("md_spawnlist", function(FullCommand, Parameters, Ar)
+    ShowList(Ar, RestOf(FullCommand))
+    return true
+end)
+
 -- The way out if you are ever left stuck: every copy of the menu off the screen, every hold undone,
 -- focus back, and the state logged before and after. Allowed anywhere, since it only gives back.
 RegisterConsoleCommandHandler("md_unstuck", function(FullCommand, Parameters, Ar)
@@ -450,4 +590,4 @@ RegisterKeyBind(Key.F2, function()
     end)
 end)
 
-print(TAG .. " 0.2.2 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_unstuck\n")
+print(TAG .. " 0.3.0 loaded: megadebug (F2), megadebug_info, md_god, md_demigod, md_killall, md_slow, md_spawn, md_spawnlist, md_unstuck\n")
