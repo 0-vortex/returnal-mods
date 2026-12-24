@@ -476,6 +476,7 @@ The reverse-engineering session has answered most of it. The ids are those of `a
 | Round 6 | What the melee ability's level 2 changes (a lead, below) | whether the game has an upgraded blade of its own | **answered:** RE-162. Nothing on this blade |
 | — | Whether the enemy list still holds enemies that are dying | a chain swing wasted on a dying enemy | not read; check 2 shows it |
 | Round 7 | Whether items a player holds in a cycle carry into the Tower or a daily challenge, and how a mod takes a given item away again | whether the kit's items must be removed before either | **answered:** RE-168. The game strips the player itself |
+| Round 8 | The reflected call that gives the keys bound to the game's `Melee` action, remaps, mouse buttons and gamepad included | whether `melee_key = "auto"` can work, or the key has to be named in the settings | asked of Priority reversing, not read |
 
 All of the answers are `read in code`, untested. Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
 
@@ -495,6 +496,10 @@ More leads, from the community-mods session's catalogue (`community-mods-leads.m
   - a line-of-sight test for the chain, which the game's own target choice doesn't have.
 - **Enemies from Lua** (Str4ng3us, Nexus 111; read in its code): `FindAllOf("EnemyBase")` lists the enemies. It is the fallback for the chain's list if the enemy manager's query can't be called. The same mod deals damage with `HealthComponent:Drain`; that is way 3, and stays out.
 - **Mods that act every so many kills** (Nexus 53 and 59, not read yet): for the packaging session's heal rule, not for this mod.
+- **Held buttons and live bindings** (Native Gyro, Nexus 101; read in its code). It is a native mod: it hooks the controller's key input and asks the player's input object for the keys bound to an action, remaps included. Neither is open to UE4SS Lua as it is.
+  - For this mod the hold is read with the engine's `IsInputKeyDown`, which check 1 tries with the key named in `settings.lua`.
+  - Reading the melee key by itself (`melee_key = "auto"`) needs a reflected call that gives the keys of the game's `Melee` action. Which one is asked (round 8).
+- **Dash, melee, jump by script** (dilirity/returnal-dmj, AutoHotkey): its author spaces the three presses 10 ms apart, because sent at once they failed. That fits the probe trying its cut-and-restart both at the next tick and at once.
 
 ## In-game checks
 
