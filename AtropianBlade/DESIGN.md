@@ -17,7 +17,8 @@ It is a mod of its own, for the user's exploration now. A melee-only category fo
 - RE-152: the target, the lunge and the direction.
 - RE-153: ending and starting a swing from a mod, and which values are shared.
 - RE-154: integrity and the low band.
-- RE-155: giving items.
+- RE-155 and RE-157: giving items, and what that writes.
+- RE-156: what melee kills count toward.
 - RE-121 to RE-125, RE-061, RE-076 and RE-106: damage, stagger, tweakables, the Tower and the daily challenge, the cheat commands.
 
 All of them are `read in code`: nothing about melee is tested in game yet. Anything here that goes beyond them is marked `hypothesis`.
@@ -97,9 +98,9 @@ Read in code and data. Not tested in game.
 
 ## Anti-goals
 
-- **Anything changed in the Tower or the daily challenge.**
+- **Anything changed in the Tower or the daily challenge.** Both score melee kills: a submission carries the run's count, and bonuses pay 1,500 points a melee kill (RE-156).
 - **A shared game object written.** The mod writes only what belongs to the player in this cycle: the blade, the modifiers, integrity, the character's and the view's direction, and the speed of an animation while it plays. It never writes an attack asset or an animation asset, because those stay changed into the Tower and the daily challenge (RE-153).
-- **Saves, story flags, `Stats` or achievements written by the mod.** What the game itself writes when you pick an item up or kill an enemy, it writes here too.
+- **Saves, story flags, `Stats` or achievements written by the mod.** It writes none, and it gives items in the one way that makes the game write none (RE-157). Kills are the exception no mod can avoid: the game counts them as in any play (see "How it works").
 - **A swing that isn't the game's own.** The mod never applies damage itself.
 - **A stuck player:** a swing or pattern that never ends, a view that doesn't come back, input left blocked. On any error the mod lets go of everything.
 - **Randomness of its own.** The same inputs give the same swings for everyone.
@@ -238,7 +239,7 @@ Every swing keeps the game's own lunge, so every swing of a pattern goes for the
 
 ### 4. The melee kit
 
-At the start of each fresh cycle, once you have control and have the blade, the mod drops the melee fabricator's seven items in front of you. You pick up what you want.
+At the start of each fresh cycle, once you have control and have the blade, the mod gives you the melee fabricator's seven items. They are simply on you, as if collected.
 
 | Item | What it does (RE-150) |
 |---|---|
@@ -250,12 +251,12 @@ At the start of each fresh cycle, once you have control and have the blade, the 
 | Execution Rush | a melee kill gives speed ×1.25 and 25% less damage taken for 8 s |
 | Execution Coolant | a melee kill takes 5 s off the alt-fire cooldown |
 
-- **`blade kit`** drops them again at any time in a cycle.
-- **The list is a setting.** Adrenaline Fury (cooldown ×0.5 and melee damage ×2 at adrenaline level 5) is not in the fabricator's list and can be added.
-- **How they are given:** as pickups, through the game's own `SpawnActor` command with each item's class name (RE-155). SpeedrunKit spawns weapon pickups this way (confirmed in game).
+- **`blade kit`** gives the ones you don't hold, at any time in a cycle.
+- **The list is a setting.** It decides which items you get. Adrenaline Fury (cooldown ×0.5 and melee damage ×2 at adrenaline level 5) is not in the fabricator's list and can be added.
+- **How they are given:** directly, with the game's own call that puts an item's modifier on the player (RE-155, RE-157). It writes no flag and no statistic.
+- **Why not as pickups.** The user asked for items "spawned in base". But collecting a pickup makes the game add 1 to that item's count in the profile's `Stats` and set its "collected" and "discovered" flags for good (RE-157). `Stats` is off limits, so pickups are out unless the user says otherwise. The same console route SpeedrunKit uses for weapon pickups would spawn them.
 - **One of each.** The game refuses a second copy of an item you hold (RE-155). To make an item stronger, scale it (below).
-- **A pickup is the game's own.** Collecting an item writes the game's two "discovered" and "collected" flags for it into your profile, as finding it in a run does (RE-155). Whether it also counts in `Stats` is not read yet. The README will say both.
-- **Without the blade** (a new save, before the sword room) the mod drops nothing and changes nothing.
+- **Without the blade** (a new save, before the sword room) the mod gives nothing and changes nothing.
 
 ### 5. Scaled items
 
@@ -269,8 +270,8 @@ Each of the game's melee items is a modifier on the player with a few numbers (R
 | `items.adrenaline_fury_damage` | 2 | Adrenaline Fury's damage factor |
 
 - **A setting left out keeps the game's number.**
-- **You need the item.** The mod changes the modifier you hold and gives none itself.
-- **The game makes some of these modifiers anew** each time their condition starts, such as Emergency Melee's on entering the low band (RE-154). So the mod writes the number again before each swing.
+- **You need the item.** Scaling changes the modifier you hold. The kit is what gives it.
+- **The game makes some of these modifiers anew** each time their condition starts. Emergency Melee's appears one tick after you enter the low band, also when you get the item while already in it, and goes one tick after you leave (RE-154). So the mod writes the number again before each swing.
 - **With the rate level at 0 and Emergency Melee at 0.1,** the cooldown is 0.1 s in the low band and 1.0 s outside it, and a hold follows it. The rate then comes from the artifact, not from the mod's level.
 
 ### 6. Auto-repair
@@ -302,7 +303,8 @@ The console command `blade`:
 | `blade speed 0-4`, `blade rate 0-4`, `blade cleave 0-4` | sets a level |
 | `blade hold on\|off`, `blade camera locked\|free` | the two switches |
 | `blade max`, `blade zero` | every level to the top, or back to 0 |
-| `blade kit` | drops the kit |
+| `blade kit` | gives the kit's items you don't hold |
+| `blade reload` | reads `settings.lua` again and applies it |
 | `blade repair on\|off`, `blade low` | the auto-repair, and the drop into the low band |
 | `blade on`, `blade off` | the same as F4 |
 | `blade test` | the self-test of the pure logic |
@@ -311,7 +313,7 @@ Every change shows a short notice through the game's own notice call, as Speedru
 
 ## Settings
 
-`settings.lua`, read at start-up. A missing or wrong value gets its default, with a warning in `blade`.
+`settings.lua`, read at start-up and again by `blade reload`. A missing or wrong value gets its default, with a warning in `blade`.
 
 ```lua
 return {
@@ -354,7 +356,7 @@ return {
 
 - **Out of the box** every level is 0, nothing is scaled and the auto-repair is off, until you change them by key, console or this file. Two things are on from the start:
   - holding melee repeats swings, at the game's own cooldown;
-  - the kit drops at each cycle start.
+  - the kit is given at each cycle start.
 - **F4 turns the whole mod off.** That, or the mod's folder removed, is the unmodified game.
 - **This table is the mod's whole state.** The packaging session can ship another file, or set the same values from a rules set.
 - **Nothing is saved between launches.**
@@ -384,14 +386,18 @@ return {
   - `MulticastEndMelee` is not used: it leaves the ability active.
 - **Aiming a swing:** the engine's `K2_SetActorRotation` on the character, a write to the player's `MovementInputWorldSpace`, and writes to the blade's attack sets (RE-152), as "How a swing is aimed" says.
 - **Reading the hold:** the engine's `IsInputKeyDown` on the key bound to the game's `Melee` action, or on `melee_key` (`hypothesis`).
-- **The kit:** a fresh cycle is the game's `GameplayStarted` with a cycle time under one second, as SpeedrunKit's timer detects it. The pickups come from `SpawnActor <class>` through the console, as `srk_spawn` does.
+- **The kit:** a fresh cycle is the game's `GameplayStarted` with a cycle time under one second, as SpeedrunKit's timer detects it. Each item is given with `SpawnMetaModifier(Name)` on the player's `MetaModifierOwnerComponent`, after `Inventory:HasArtefact(Name)` says it isn't held (RE-157). An item's name is its class name (RE-155).
   - SpeedrunKit's timer is not seen in game yet, so this detection is a `hypothesis` for check 1. The fallback is the player's restart (`ClientRestart`, which TheiaFight uses in game) with the same cycle-time test.
 - **The notices:** `TouristHUD:HUDShowOverlayNotification`, as SpeedrunKit's overlay key calls it. That is not seen in game yet either, so it is a `hypothesis` for check 1. `UE4SS.log` gets the same line in any case.
 - **Scaled items:** a write to the melee fields of the modifier component the player holds (RE-155). Emergency Melee's number is on its child modifier `LowHealthMeleeCD` (RE-154), and Melee Response's on `MeleeDMGUp` (RE-150). Which modifier carries Adrenaline Fury's two numbers is to be asked.
 - **The auto-repair:** a hook on `HealthComponent:MulticastDamageTaken`, for the player's own component. In it the mod calls `Heal` with the missing amount (RE-154). `Heal` multiplies the amount by the game's heal factor, so the mod reads integrity back and heals again until it is at 0.99. `blade low` uses the component's `ModifyHealth`.
 - **Left to the game.** In the Tower (biomes 13 and 14) and in a daily challenge, the mod puts the game's values back and does nothing: no writes, no kit, no repair. So it does for the rest of the session once a daily challenge has been started. These are SpeedrunKit's checks (RE-076). `blade` says so.
-- **What it changes,** all in memory: the blade's own values, the remaining cooldown, the speed of a playing animation, the character's direction, the view's direction, the player's own modifiers, integrity, and the kit's pickups through the game's console. It writes no file.
-- **Kills with it are the game's own kills.** They count in the profile's melee counters as any kill does (RE-152). Where those are raised, and whether an achievement reads them, is asked. The README will say it.
+- **What it changes,** all in memory: the blade's own values, the remaining cooldown, the speed of a playing animation, the character's direction, the view's direction, the player's own modifiers (the kit's included), and integrity. It writes no file.
+- **Kills with it are the game's own kills** (RE-156). The README will say so:
+  - Each kill by a blade hit adds 1 to the blade's kills-per-weapon number and to that enemy's own number in the profile's `Stats`, as in any play. A faster blade raises them faster, and nothing else.
+  - No achievement reads a melee count. One activity without a trophy, `MeleeMaster`, reads the first ten blade kills.
+  - A melee kill also triggers what it triggers in the game: the Execution items, and the malfunctions that repair on melee kills.
+  - To keep a profile's numbers as they are, play on a separate profile, as the checks do.
 
 ## Module split
 
@@ -432,13 +438,13 @@ The reverse-engineering session has answered most of it. The ids are those of `a
 | A1 to A3, A8 | One swing, its rate, the game's levers | upgrades 1 and 2 | **answered:** RE-149, RE-150 |
 | A4, A5 | A swing's direction and target, and what moves the player | how a pattern's swings are aimed | **answered:** RE-152 |
 | B1 to B3 | Ending and starting a swing from a mod; what is shared | holds, patterns, and what may be written | **answered:** RE-153 |
-| C1 | Giving the fabricator's items | the kit, the scaled items | **answered:** RE-155 |
+| C1 | Giving the fabricator's items, and what that writes | the kit, the scaled items | **answered:** RE-155, RE-157 |
 | C2 | Surviving a killing hit; the repair call; the low band | the auto-repair | **answered:** RE-154 |
+| A6 | What melee kills count toward | the README; why the Tower and the daily challenge are off limits | **answered:** RE-156 |
 | B6 | The living enemies near the player, and which ones a swing refuses | the chain | asked, not read |
-| B5 | What the hit-stop slows; where the melee counters are raised and whether an achievement reads them | the top rate; the README | asked, not read |
+| B5 | What the hit-stop slows | the top rate | asked, not read |
 | B4 | What a hit does to shields and barriers | fast hits on things that aren't enemies | asked, not read |
-| C1 | Whether collecting a pickup touches `Stats` | the README | not read |
-| C2 | Whether Emergency Melee starts when it is picked up inside the low band; whether the player's low-integrity mode has a time limit | whether the auto-repair alone keeps the ×0.4 on | not read |
+| Round 5 | Whether `GetAbilityByClass` returns the live ability; whether the height limits are the blade's own; which modifier carries Adrenaline Fury's numbers; whether the player's low-integrity mode has a time limit; whether a fall out of the world passes the damage event | the cut; the chain; scaled items; the auto-repair | asked, not read |
 
 All of the answers are `read in code`, untested. Open on the reverse-engineering side, with no bearing on this design: the runners' eight melees a second. The items read so far explain five.
 
@@ -462,7 +468,7 @@ The user:
    - cooldown 0.25;
    - a swing with the character turned 90° and the targeting narrowed;
    - the view turned 90°;
-   - one item dropped, and picked up;
+   - one item given;
 4. sends `UE4SS.log`, and says five things seen on screen:
    - whether they survived the killing hit;
    - whether the mod's swings looked and hit like pressed ones;
@@ -476,7 +482,7 @@ The log settles the rest: which hooks fire, the real times of the hit window and
 - each upgrade at level 2 and at level 4;
 - a fan, the whirl and the chain against three or more enemies, in both camera modes;
 - the kit at a fresh cycle, and Emergency Melee scaled;
-- the auto-repair under fire, with Emergency Melee picked up before and after entering the low band;
+- the auto-repair under fire, with Emergency Melee given before and after entering the low band;
 - F4 off in the middle of a fight;
 - a death, a new cycle and a biome change with the mod on.
 
