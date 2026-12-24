@@ -1,0 +1,45 @@
+# Lua 5.4 in a container (tools/lua/Dockerfile): the one way the mods' Lua is run and checked outside the
+# game, so every machine and session runs the same Lua. From the repo's root:
+#   docker compose run --rm syntax       parse every .lua of every mod, as UE4SS would (luac -p)
+#   docker compose run --rm luacheck     luacheck with .luacheckrc: undefined globals, unused values, shadowing
+#   docker compose run --rm locals       the most locals each file's functions have at once (Lua's limit: 200)
+#   docker compose run --rm srk-tests    SpeedrunKit's tests (srk_tests and srk_ui_tests)
+#   docker compose run --rm srk-page-sim SpeedrunKit's main.lua and Settings page on a stand-in for UE4SS
+#   docker compose run --rm lua -e 'print(_VERSION)'    any Lua 5.4 command, run in the repo
+# The repo is mounted read-only and the containers have no network: they read the scripts and print.
+name: returnal-mods-lua
+
+x-lua: &lua
+  build: tools/lua
+  image: returnal-mods-lua:5.4
+  working_dir: /repo
+  volumes:
+    - .:/repo:ro
+  network_mode: none
+
+services:
+  lua:
+    <<: *lua
+    entrypoint: ["lua5.4"]
+
+  syntax:
+    <<: *lua
+    entrypoint: ["sh", "tools/lua/syntax.sh"]
+
+  locals:
+    <<: *lua
+    entrypoint: ["lua5.4", "tools/lua/locals.lua"]
+
+  luacheck:
+    <<: *lua
+    entrypoint: ["luacheck"]
+    command: ["."]
+
+  srk-tests:
+    <<: *lua
+    working_dir: /repo/SpeedrunKit
+    entrypoint: ["lua5.4", "/repo/tools/lua/srk-tests.lua"]
+
+  srk-page-sim:
+    <<: *lua
+    entrypoint: ["lua5.4", "/repo/tools/lua/srk-page-sim.lua"]

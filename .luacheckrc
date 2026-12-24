@@ -1,0 +1,31 @@
+-- luacheck's settings for the mods (compose.yaml: docker compose run --rm luacheck): Lua 5.4, as UE4SS
+-- 4.0.0 runs it, with the globals UE4SS gives every mod.
+std = "lua54"
+max_line_length = false
+color = false -- the output is read in logs and by tools as often as in a terminal
+-- An unused argument of a callback is the callback's signature, and an empty branch is left on purpose.
+ignore = { "212", "542" }
+exclude_files = { ".claude/**", ".git/**", "SpeedrunKit/Scripts/srk_layouts.lua" } -- the layout table is generated data
+
+-- UE4SS 4.0.0's Lua API (its docs, "Lua API": global functions and classes).
+read_globals = {
+    "RegisterHook", "UnregisterHook", "RegisterConsoleCommandHandler", "RegisterConsoleCommandGlobalHandler",
+    "RegisterKeyBind", "RegisterKeyBindAsync", "IsKeyBindPressed", "IsKeyBindRegistered", "Key", "ModifierKey",
+    "NotifyOnNewObject", "RegisterCustomEvent", "UnregisterCustomEvent",
+    "RegisterLoadMapPreHook", "RegisterLoadMapPostHook", "RegisterInitGameStatePreHook", "RegisterInitGameStatePostHook",
+    "RegisterBeginPlayPreHook", "RegisterBeginPlayPostHook", "RegisterProcessConsoleExecPreHook",
+    "RegisterProcessConsoleExecPostHook", "RegisterCallFunctionByNameWithArgumentsPreHook",
+    "RegisterCallFunctionByNameWithArgumentsPostHook", "RegisterULocalPlayerExecPreHook", "RegisterULocalPlayerExecPostHook",
+    "ExecuteInGameThread", "ExecuteInGameThreadWithDelay", "ExecuteWithDelay", "ExecuteAsync", "LoopAsync",
+    "LoopInGameThread", "LoopInGameThreadWithDelay", "RetriggerableExecuteInGameThreadWithDelay", "CancelDelayedAction",
+    "StaticFindObject", "FindFirstOf", "FindAllOf", "FindObject", "FindObjects", "ForEachUObject", "LoadAsset",
+    "StaticConstructObject", "CreateInvalidObject", "IterateGameDirectories", "LoadExport",
+    "FText", "FName", "FString", "NAME_None", "FPackageName", "UnrealVersion", "Mod", "ModRef", "RegisterModRef",
+    "EGameThreadMethod", "EFindName", "EObjectFlags", "EInternalObjectFlags", "PropertyTypes",
+    "DumpAllObjects", "GenerateSDK", "GenerateLuaTypes", "GenerateUHTCompatibleHeaders", "DumpStaticMeshes",
+    "DumpAllActors", "DumpUSMAP", "GetKismetSystemLibrary", "GetKismetMathLibrary", "GetWorld", "GetGameInstance",
+}
+
+-- The stand-in for UE4SS that tools/lua/srk-page-sim.lua runs SpeedrunKit on defines those globals itself,
+-- and replaces type, print and os.clock.
+files["tools/lua/fake/ue4ss.lua"] = { ignore = { "121", "122" } }

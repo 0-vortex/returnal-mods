@@ -17,4 +17,9 @@ return {
     --     size = 10,           -- font size, 8 to 48
     --     refresh_ms = 250,    -- how often the values are read, 100 to 2000
     -- },
+
+    -- SpeedrunKit's page in the game's Settings menu (Settings, Gameplay, SPEEDRUNKIT) never writes this file:
+    -- its rules set and overlay settings go to state/page.lua and apply over these until you edit this file
+    -- again. false leaves the game's menu as the game makes it.
+    -- page = false,
 }

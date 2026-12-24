@@ -1,2 +1,5 @@
 .DS_Store
 .idea/
+# SpeedrunKit writes these in the game folder (state/README.txt); a copy of the folder must not carry them
+SpeedrunKit/state/*.lua
+SpeedrunKit/**/*.tmp

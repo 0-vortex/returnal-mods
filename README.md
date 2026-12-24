@@ -46,3 +46,37 @@ UE4SS's bundled ConsoleEnablerMod adds Unreal's console; it is on by default in 
 - Mac (CrossOver): `~/Library/Application Support/Steam/steamapps/compatdata/1649240/pfx/drive_c/users/steamuser/AppData/Local/Returnal/Steam/Saved/SaveGames`
 
 To share a save without your account details: [Anonymize and share](https://0-vortex.github.io/returnal-save-editor/#share).
+
+## Checking the Lua scripts
+
+The mods' Lua runs outside the game in one Docker container, Lua 5.4.7 (the version UE4SS 4.0.0 runs) with luacheck 1.2.0, so every machine checks the scripts the same way before a game launch. You need Docker with Compose (Docker Desktop on a Mac or Windows). From the repo's root:
+
+```bash
+docker compose run --rm syntax
+```
+
+```bash
+docker compose run --rm luacheck
+```
+
+```bash
+docker compose run --rm locals
+```
+
+```bash
+docker compose run --rm srk-tests
+```
+
+```bash
+docker compose run --rm srk-page-sim
+```
+
+- `syntax` parses every `.lua` of every mod as UE4SS would load it: a file that doesn't parse stops its whole mod in game.
+- `luacheck` checks them with [`.luacheckrc`](.luacheckrc): undefined globals (it knows UE4SS's), unused values, shadowed names. Give it paths to check fewer: `docker compose run --rm luacheck SpeedrunKit`.
+- `locals` prints, for every file, the most local variables one of its functions has in scope at once. Lua 5.4 refuses to load a function with more than 200, and SpeedrunKit's `main.lua` is close: check it after adding a top-level `local` there.
+- `srk-tests` runs SpeedrunKit's tests (`srk_selftest` runs the same ones in game).
+- `srk-page-sim` runs SpeedrunKit's own `main.lua` and its Settings page on a stand-in for UE4SS ([`tools/lua/fake/`](tools/lua/fake/)): it opens a simulated Settings menu, changes the page's rows, closes and reopens the menu and runs the console commands, then checks the files the page wrote. It shows SpeedrunKit's own mistakes before a launch, not how the game takes the page.
+- `docker compose run --rm lua -e 'print(_VERSION)'` runs any Lua 5.4 command in the repo.
+
+The first run builds the image from [`tools/lua/Dockerfile`](tools/lua/Dockerfile): Alpine's Lua 5.4 and luacheck from LuaRocks. The containers mount the repo read-only and have no network.
+
