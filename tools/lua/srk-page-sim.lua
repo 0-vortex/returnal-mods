@@ -239,7 +239,7 @@ Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.8.0") == "ui:glitchless be51fe
 
 -- The console ----------------------------------------------------------------------------------------
 local Prints = Output("srk_page prints")
-for Name, Print in pairs({ default = "6e4109", glitched = "5eb215", glitchless = "be51fe", tower = "e49e56" }) do
+for Name, Print in pairs({ default = "6e4109", glitched = "5eb215", glitchless = "be51fe", tower = "e454ac" }) do
     Check("srk_page prints " .. Name, Prints:find("ui copied from " .. Name .. ": " .. Print, 1, true) ~= nil, Prints)
 end
 local PageLines = Output("srk_page")
