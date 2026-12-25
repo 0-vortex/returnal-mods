@@ -1,4 +1,4 @@
--- TowerCoop 0.9.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.9.2 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -802,6 +802,23 @@ local function WatchAll()
     if Gates.watched.enter and HookGateWaits then HookGateWaits() end -- a hook that failed is tried again
 end
 
+-- The watches miss the objects a streamed room brings in on some loads: in the second two-player run the
+-- host's PC never saw the Tower's door, which stayed shut for co-op, while the guest's PC did. So in a session
+-- one kind is also looked for by name at each gates tick (every 2 s), in turn: the door's two on both PCs,
+-- the gates' triggers on the host's (0.9.2).
+function Gates.Rescan()
+    Gates.rescanAt = (Gates.rescanAt or 0) % 4 + 1
+    local Kind = ({ "condition", "door", "enter", "load" })[Gates.rescanAt]
+    if (Kind == "enter" or Kind == "load") and G.role ~= "host" then return end
+    if not Gates.watched[Kind] then
+        Watch(Kind)
+        return
+    end
+    for _, O in ipairs(Attempt(function() return FindAllOf(CLASS[Kind]:match("([^/]+)$") .. "_C") end) or {}) do
+        Note(Kind, O)
+    end
+end
+
 -- Sets Object's Field to Value, keeping the original the first time, and says once whether it took.
 local function SetKept(Object, Field, Value, What, Gate, Kind)
     local Address = Attempt(function() return Object:GetAddress() end)
@@ -1063,6 +1080,7 @@ local function GatesTick(Now, PC)
     if Gates.watched.enter and not (GateHooks.finalize and GateHooks.tethered) and Now - GateHooks.tried >= 10 then HookGateWaits() end
     local InSession = G.role == "host" or G.role == "guest"
     for _, List in pairs(Gates.seen) do Prune(List) end
+    if InSession then Gates.Rescan() end
     local Door = Set.door and InSession
     if Door then
         for _, C in pairs(Gates.seen.condition) do SetKept(C, "RequiresMultiplayer", true, "the Tower's door") end

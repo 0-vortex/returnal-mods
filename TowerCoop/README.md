@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.9.1, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113) (mod 113). **Partly tested: the first two-player run (25 Dec 2026) had the co-op key, the door and its gate tether, the tether off, the follow, the shared logs and the leaderboard stop working; the rest has not run in game yet. It ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.9.2, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113) (mod 113). **Partly tested: the first two-player run (25 Dec 2026) had the co-op key, the door and its gate tether, the tether off, the follow, the shared logs and the leaderboard stop working; the rest has not run in game yet. It ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -34,7 +34,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.9.1 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.9.2 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `redux_coop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, that's a fault in TowerCoop: send your log ("Reading the logs", below). To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -250,7 +250,7 @@ Whoever tests reads their own log, and the partner's may never come back. So eac
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session. Each step says what to look for; `redux_coop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press F8 at each moment worth a note, and keep notes against the mark numbers.
 
-1. **Start.** Both logs: `[TowerCoop] 0.9.1 loaded` and `started`. `redux_coop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.9.1 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
+1. **Start.** Both logs: `[TowerCoop] 0.9.2 loaded` and `started`. `redux_coop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.9.2 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `redux_coop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -294,6 +294,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.9.2** (25 Dec 2026): from the second two-player run: the host's PC never saw the Tower's door, so it stayed shut for co-op, while the guest's PC saw and opened its own. The watches miss the objects a streamed room brings in on some loads, so in a session the door's objects, and on the host the gates' triggers, are also looked for by name every 2 s, one kind at a time.
 - **0.9.1** (25 Dec 2026): from the first two-player run. A guest's own press on a Tower elevator ran its ride on the host's PC and left that elevator stuck at "LOADING" for the host (RE-P066). Now the guest's PC switches the Tower elevators' prompts off on that PC, and the host's PC restarts an elevator once a guest's ride on it is over; `redux_coop lift` does it by hand. The run also had the co-op key, the door and its gate tether, the tether off, the follow, the shared logs and the leaderboard stop working.
 - **0.9.0** (25 Dec 2026): the gun comes back too, through the developers' own weapon spawner with plain values, by RE-P060 1d: its traits, level and stat blocks, with nothing left behind for another gun. New setting `keep_weapon`. Untested.
 - **0.8.0** (25 Dec 2026): a partner who comes back also gets their consumables and obolites back, by the paths RE-P060 found writing no statistic, flag, unlock or trophy on either PC: the consumables one item at a time in rising pocket order, the obolites once the partner's save data is in. Not the gun: UE4SS 4.0.0 can't hand its traits back to the game ("Not given back", above). Untested.

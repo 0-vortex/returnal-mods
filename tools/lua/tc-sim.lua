@@ -505,6 +505,13 @@ if Scenario == "solo" then
 else
     Check("in a session the door's condition is lifted", Condition.RequiresMultiplayer == true, tostring(Condition.RequiresMultiplayer))
     Check("and both can ride it", DoorNode.AllowMultiplePlayers == true)
+    -- A door a streamed room brings in without the watch seeing it (the second two-player run, 0.9.2): it is
+    -- found by name within a round of the gates ticks, and opened.
+    local SilentCondition, SilentDoor = ConditionClass.Make(nil), DoorClass.Make(nil)
+    SilentCondition.RequiresMultiplayer, SilentDoor.AllowMultiplePlayers = false, false
+    Fake.Run(9)
+    Check("a door the watch missed is found by name and opened (0.9.2)", SilentCondition.RequiresMultiplayer == true
+        and SilentDoor.AllowMultiplePlayers == true, tostring(SilentCondition.RequiresMultiplayer))
 end
 Check("outside the Tower the tether is the game's", Game())
 Check("outside the Tower no panel", Panel() == nil)
