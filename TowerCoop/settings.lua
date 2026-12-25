@@ -55,8 +55,10 @@ return {
     -- uses it, so the lobby screen opens wherever you are: host, join or invite from there. The partner
     -- appears at that Chronosis. It is also the way back in after a partner dropped (README, "The co-op key").
     -- UE4SS's key binds fire even while the console is open, so a key you type with there (HOME, END, a
-    -- letter) would go off mid-command: function keys are safe.
-    coop_key = "F7",       -- any name of UE4SS's Key table
+    -- letter) would go off mid-command: function keys are safe. F1 and F4 are bound by nothing else: in this
+    -- repo F2 is MegaDebug's, F5, F8 and F9 CutRooms', F6 SpeedrunKit's and F7 TheiaFight's; F10 is UE4SS's
+    -- console key and F12 Steam's screenshot key.
+    coop_key = "F1",       -- any name of UE4SS's Key table
     coop_modifier = "none", -- "none", "shift", "control" or "alt", held with coop_key
 
     -- 0.3.1, host's PC: a partner who comes back gets their maximum health, proficiency and modifiers
@@ -95,6 +97,6 @@ return {
     share_log = true,       -- send this PC's events, marks and snapshots to the partner's log, and take theirs
     log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder
     snapshot_s = 15,        -- a snapshot of both players every this many seconds, in co-op or in the Tower
-    mark_key = "F8",        -- press to put "MARK n" in both PCs' logs; `towercoop mark <note>` adds a note
+    mark_key = "F4",        -- press to put "MARK n" in both PCs' logs; `towercoop mark <note>` adds a note
     mark_modifier = "none", -- "none", "shift", "control" or "alt", held with mark_key
 }
