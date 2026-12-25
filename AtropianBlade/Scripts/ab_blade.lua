@@ -182,9 +182,20 @@ return function(Game, Core)
 
     -- Turning the character and the view -----------------------------------------------------------
 
+    -- The direction the player holds, as X and Y, or nil.
+    local function Stick()
+        local X, Y = nil, nil
+        pcall(function()
+            local Input = Game.Player().MovementInputWorldSpace
+            X, Y = tonumber(Input.X), tonumber(Input.Y)
+        end)
+        return X, Y
+    end
+
     -- Faces the character along a yaw. A movement direction that is held is pointed the same way,
-    -- since a slash follows it before the facing. A slash reads it inside the start call, and the
-    -- stick's own value is back on the next frame (RE-P057).
+    -- since a slash follows it before the facing. A slash reads it inside the start call only, so
+    -- Start puts the player's own back right after: a dash pressed in this frame reads it too
+    -- (RE-P057).
     local function Face(YawDegrees)
         local Player = Game.Player()
         if not Player then return end
@@ -486,6 +497,7 @@ return function(Game, Core)
             Refused()
             return
         end
+        local StickX, StickY = Stick()
         Aim(M, M.n + 1)
         local function Activate()
             return Call("TryActivateAbilityByClass", function() return Abilities:TryActivateAbilityByClass(Class, true) end)
@@ -500,6 +512,13 @@ return function(Game, Core)
             Ok, Started = Activate()
         end
         Starting = false
+        if StickX ~= nil and StickY ~= nil then
+            Call("putting MovementInputWorldSpace back", function()
+                local Input = Game.Player().MovementInputWorldSpace
+                Input.X = StickX
+                Input.Y = StickY
+            end)
+        end
         if not Ok or Started ~= true then
             Refused()
             return
