@@ -2907,6 +2907,25 @@ local function EnsureWidget(MayLook)
 end
 
 -- The loop, at engine ticks, only while the mode is not none. A new mode ends the old loop.
+-- A game menu up, pausing the game or not (RE-P061, read in code): the screen manager's own pause, which counts the
+-- pause menu in online co-op too, where the engine's isn't set, or the Settings menu, which the title screen opens
+-- too. The manager lives as long as the game: found once and kept.
+function View.MenuUp(PC)
+    if not Valid(View.screens) then
+        View.screens = Attempt(function()
+            return StaticFindObject("/Script/HMQScreen.Default__HMQScreenBlueprintLibrary"):GetScreenManager(PC)
+        end)
+        if not Valid(View.screens) then
+            View.screens = nil
+            return false
+        end
+        View.settingsName = View.settingsName or FName("SystemSettings")
+    end
+    local M = View.screens
+    return Attempt(function() return M:IsGamePaused() end) == true
+        or Attempt(function() return M:HasScreenByName(View.settingsName) end) == true
+end
+
 -- The mode the overlay shows.
 function View.Shown()
     if View.mode ~= "none" then return View.mode end
@@ -2928,11 +2947,12 @@ local function Refresh(Mine)
                 -- Between modes, the widgets are made again in their own place and size.
                 if (View.widget ~= nil or View.widget2 ~= nil) and View.placed ~= View.Family(Mode) then View.Drop() end
                 local W = EnsureWidget(Slow)
-                -- Above the game and its HUD (ZOrder 1000), but hidden while the game is paused, as by its pause
-                -- menu, so a menu is never covered (the user, 25 Dec 2026: "higher than the normal game, but lower
-                -- than the pause menu"). A widget made while paused is hidden at the next tick.
+                -- Above the game and its HUD (ZOrder 1000), but hidden while the game is paused or a game menu is
+                -- up (View.MenuUp), so a menu is never covered (the user, 25 Dec 2026: "higher than the normal game,
+                -- but lower than the pause menu"). A widget made while paused is hidden at the next tick.
                 local PC = PlayerController(false)
-                local Paused = PC ~= nil and Attempt(function() return StaticFindObject(GAMEPLAY_STATICS_CDO):IsGamePaused(PC) end) == true
+                local Paused = PC ~= nil and (Attempt(function() return StaticFindObject(GAMEPLAY_STATICS_CDO):IsGamePaused(PC) end) == true
+                    or View.MenuUp(PC))
                 if Paused or View.hidden then
                     for _, Name in ipairs({ "widget", "widget2" }) do
                         if Valid(View[Name]) then pcall(function() View[Name]:SetVisibility(Paused and 2 or 3) end) end
