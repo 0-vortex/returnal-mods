@@ -11,23 +11,36 @@ Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/r
 | One score | One play mode, on the host's PC, bound to the host's character; the guest has none (RE-P050) | The play mode's handlers are reflected: `HandlePlayerKilledActor`, `HandlePlayerDamagedEnemy`, `HandlePlayerItemCollected` (RE-P049) |
 | Section changes | The switch reaches the guest's PC, but moves no player (RE-P048) | A ride on the guest's own PC ends in the next section's boot layer, which the guest's PC has loaded |
 
-## The plan: each PC rides its own copy (Lua, no DLL)
+## The plan: each PC rides its own copy (Lua, no DLL), as RE-P055 reads it
 
-1. **The guest rides with the host.**
-   - **When:** on the guest's PC, the host's pawn starts riding (movement mode none or flying) in the room the guest stands in. Before that, TowerCoop's follow has already brought the guest there.
-   - **Which elevator:** the guest's PC picks its own copy of the room's elevator that is nearest to where the host stood. Each copy selects its destination by itself while its machine's own player is in its room (RE-P049).
-   - **The ride:** the guest's PC calls `ExecuteRoute(GuestController, GuestPawn)` on that copy. The ride moves the guest's own pawn on the guest's PC, and the server takes the client's position (RE-P050).
-   - **Result:** both arrive together, each by a ride of the game's own. The host's ride is untouched.
-   - **Fallback:** if the call is refused or the guest doesn't move, TowerCoop's follow moves the guest at the arrival, as 0.1.0 does.
-2. **What that also fixes.**
-   - The guest's own ride holds both its ends on the guest's PC (its source and destination focus), so the rooms stay loaded under the guest.
-   - A section elevator raises the guest's own `TTPhaseCount`, so the guest's HUD phase and `GetTimelessTowerPhase()` follow the host's (RE-P048).
-   - The guest arrives in the next section's boot layer before the switch, so nothing unloads under it. The gate tethers of 0.2.0 then become a fallback.
-3. **Rooms held for the late one.**
-   - On the host: when the guest's ride starts (seen from the guest's pawn), hold the destination with `ModifyRoomActiveCountAtLocation(…, true)` until the guest has arrived, then release it with `false`.
-   - On each PC: `AddToStreamer()` on the ride's destination focus again, if the elevator released it before that PC's player arrived.
-4. **The score: the user's call** (below).
-5. **A C++ plugin is not needed for this plan.** Every call above is reflected, so Lua reaches it. A UE4SS C++ mod is for hooking native code that isn't reflected: the exported functions of RE-P049 #14, such as the tether's block test, should the Lua route fail. The Tower elevator's own functions are Blueprint bytecode, with no native code to hook.
+None of the elevator Blueprint's 108 functions tests authority, local control or co-op: every step runs on the PC that calls it, for that PC's copy and managers (RE-P055).
+
+1. **The guest rides along.**
+   - **When:** on the guest's PC, the host's pawn starts riding (movement mode none or flying) from the room the guest is in. TowerCoop's follow has already brought the guest there.
+   - **Which elevator:** the guest's own copy of that room's elevator, matched by its `ElevatorRoomIndex`. Room indices are what the game itself passes between PCs. Only `TT_Reward_10` has two elevators; there, the one nearest the host is taken. The object name is no help, since 54 of the 63 Tower maps name it `BP_TimelessTowerElevator_2`.
+   - **First check** that the destination is loaded there (`IsDestinationLoaded()`): `ExecuteRoute` tests only that its destination actor exists, and that exists only once the destination room is loaded on that PC.
+   - **The ride:** `ExecuteRoute(GuestController, GuestPawn)` on that copy. On the guest's PC it:
+     - adds its source to the streamer;
+     - marks an optional destination as used;
+     - spawns the ride player, which moves the guest's own pawn, as the server takes the client's position (RE-P050);
+     - fires its start event;
+     - for a section elevator, raises the guest's own `TTPhaseCount` (game-instance memory, not save data);
+     - marks the room cleared there (minimap, counts, the run's own statistics);
+     - shows that copy's reward. It pays nothing: the payout runs only from `Interact`.
+   - **A section elevator** also gets `MarkPhaseAsComplete()` on the guest's copy, so the guest's phase flags keep up; only `Interact` sets them otherwise.
+   - **The start elevator** makes the guest's PC begin a Tower of its own: `TT_Bottom_00`'s script calls `BeginTimelessTower()` there at the ride's end. That would be a second score, written to the guest's profile and submitted from the guest's account (RE-P055). The 0.4.x guard runs on both PCs and empties that play mode at once, so the guest has no score either.
+   - **Fallback:** if the destination isn't loaded, the call fails, or the guest ends up elsewhere, the follow moves the guest to the host at the arrival, as 0.1.0 does. A copy's choice of destination reads that PC's own data and used marks, so it is not proven to match the host's; the follow covers that too.
+2. **The host holds the rooms for the guest.** The guest's PC can only load a room the host's has loaded (RE-095). When the host's own ride starts, the host's PC holds both ends with `TouristGameplayStatics:ModifyRoomActiveCountAtLocation(…, true)`:
+   - the source, where the host stood;
+   - the destination, its copy's `GetDestinationActor()`.
+
+   It lets them go with `false` once the guest's room index says the guest has arrived, or after 30 s.
+3. **What that fixes:**
+   - both arrive together, each by a ride of the game's own;
+   - neither end unloads under the guest;
+   - the guest's HUD phase follows the host's;
+   - at a section change the guest arrives in the next section's boot layer with the host. The gate tethers of 0.2.x and the follow become the fallback.
+4. **No C++ plugin.** Every call above is reflected. A native plugin would only be needed to hook native code that isn't reflected, should the Lua route fail.
 
 ## The score: the user's decision, and what it needs first
 
@@ -58,12 +71,14 @@ Before the decision, the project's rule "never write or change a score" left thr
 
 My recommendation is B if two submissions are acceptable to the user, and otherwise C. B needs the start elevator's ride on the guest's PC, which step 1 gives anyway; to keep C with that ride, the guest's play mode would have to be prevented, which the mod can't do without changing what the game submits.
 
-## Open (questions for priority RE, sent 25 Dec)
+## Open
 
-1. `ExecuteRouteInternal` run on a client's own copy, step by step, without authority: what "the reward" is and where it spawns, `SetRoomCleared`, the deterioration pause, the ride player, the listeners of `OnElevatorTransitionStart` and `OnElevatorTransitionComplete`, and what `TTPhaseCount` plus 1 and the `TTPhase…Complete` flags write (profile flags count as save data).
-2. `ExecuteRoute` from Lua: its own tests (destination selected and loaded, the combat test), and what the instant transition does on a client.
-3. Choice B: what `BeginTimelessTower()` on the guest's PC sets up, and what the guest's play mode writes during and at the end of a climb (the profile's best, Stats, flags, the submission).
-4. Whether a level's elevator has the same object name on both PCs, so the guest's PC can match the host's elevator by name, not by distance.
+All four questions of 25 Dec are answered by RE-P055. Not read yet, and so for the first two-player session:
+
+- what the ride's mist effect does to a pawn without authority (its invulnerability during the ride);
+- whether `BP_ElevatorReward` replicates (the guest's copy shows its own);
+- whether each PC's copy picks the same destination in every case;
+- what the start elevator's `ResetStats()` on the guest's PC does to the host's copy of the guest's player state.
 
 ## The partner's own loadout after a rejoin (the user's item 3)
 
@@ -81,5 +96,5 @@ My recommendation is B if two submissions are acceptable to the user, and otherw
 
 ## Size
 
-- Steps 1 to 3 of the plan: about a day to build, with the `tc-sim` scenarios extended, and then one or two two-player sessions to settle what the reading can't, such as whether the guest's copy rides when asked.
-- Choice B adds nothing to build. Choice A would be half a day, but needs the rule changed first.
+- Steps 1 to 3 of the plan: about a day to build, with the `tc-sim` scenarios extended. Then one or two two-player sessions to settle what the reading can't: whether the guest's copy rides when asked, and the four points under "Open".
+- The score needs nothing more: no score at all in co-op is built (0.4.1), on both PCs.
