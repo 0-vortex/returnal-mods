@@ -287,17 +287,23 @@ function Seeds.TowerOfGenerator(Generator)
     return nil
 end
 
--- A Tower section's phase and list, from its generator and the phase of the section before it (Last;
--- nil when there was none since the Tower was entered or SpeedrunKit started). Phase 1's and phase 2's
--- generators say their phase. Phase 3's generator serves every phase from 3 on: after phase 2 it is
--- phase 3, after phase N (3 or more) phase N + 1, and with no known phase before it a phase from 4 on,
--- returned as nil. Returns the phase (or nil) and the key of the list in tower.layouts.
-function Seeds.TowerSection(Last, Generator)
+-- A Tower section's phase and list, from its generator, the phase of the section before it (Last; nil
+-- when there was none since the Tower was entered or SpeedrunKit started) and the game's TTPhaseCount
+-- (Counter, 0 for phase 1; nil if unread). Phase 1's and phase 2's generators say their phase. Phase 3's
+-- generator serves every phase from 3 on: after phase 2 it is phase 3, after phase N (3 or more) phase
+-- N + 1. With no phase before it, the game's counter tells, raised before the generator is made (RE-P044),
+-- when it fits phase 3's generator (2 or more); else it is a phase from 4 on, returned as nil. Returns the
+-- phase (or nil) and the key of the list in tower.layouts.
+function Seeds.TowerSection(Last, Generator, Counter)
     if Generator == "TimelessTower_Phase1" then return 1, "phase1" end
     if Generator == "TimelessTower_Phase2" then return 2, "phase2" end
-    if math.type(Last) == "integer" and Last == 2 then return 3, "phase3" end
-    if math.type(Last) == "integer" and Last >= 3 then return Last + 1, "later" end
-    return nil, "later"
+    local Phase = nil
+    if math.type(Last) == "integer" and Last >= 2 then
+        Phase = Last + 1
+    elseif math.type(Counter) == "integer" and Counter >= 2 then
+        Phase = Counter + 1
+    end
+    return Phase, Phase == 3 and "phase3" or "later"
 end
 
 -- A set's tower.layouts, checked against the Tower's layout table:

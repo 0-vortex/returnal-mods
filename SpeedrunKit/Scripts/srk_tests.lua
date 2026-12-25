@@ -414,6 +414,15 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
             and Section(9, "TimelessTower_Phase3") == "10 later")
         Check("tower: phase 3's generator with no phase before it is later", Section(nil, "TimelessTower_Phase3") == "nil later"
             and Section(1, "TimelessTower_Phase3") == "nil later")
+        local function Counted(Last, Counter)
+            local Phase, List = Seeds.TowerSection(Last, "TimelessTower_Phase3", Counter)
+            return tostring(Phase) .. " " .. List
+        end
+        Check("tower: with no phase before it, the game's counter tells", Counted(nil, 2) == "3 phase3" and Counted(nil, 5) == "6 later"
+            and Counted(1, 3) == "4 later")
+        Check("tower: a counter that doesn't fit phase 3's generator is not used", Counted(nil, 1) == "nil later"
+            and Counted(nil, 0) == "nil later" and Counted(nil, 2.5) == "nil later")
+        Check("tower: SpeedrunKit's count wins over the counter", Counted(2, 7) == "3 phase3" and Counted(4, 2) == "5 later")
         local TN, TW = Seeds.TowerNormalize({ phase1 = { 10, 5, 20 }, Later = 40 }, TL)
         Check("tower: layouts by folder, in the set's order", TN ~= nil and TN.on and #TW == 0
             and table.concat(TN.lists.phase1["10"], ",") == "10,20" and table.concat(TN.lists.phase1["00"], ",") == "5"
@@ -549,13 +558,13 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         -- The Tower progress overlay (0.9.0): phase, room and the section's time; splits and the game's counters.
         local Climb = { inTower = true, kills = 40, killMinutes = 5, tower = { phase = 3, room = 7, section = 151.25,
             splits = { { phase = 1, seconds = 252.5, kills = 18 }, { phase = 2, seconds = 363, kills = 22 } },
-            time = 766.4, score = 123456, gameKills = 41, rooms = 23, active = 766, step = 9 } }
+            time = 766.4, score = 123456, gameKills = 41, rooms = 23, step = 9 } }
         local Shown = Overlay.Compose("minimal", Climb)
         Check("overlay: the Tower's phase, room and section", Ends(Shown, "\nphase 3 | room 7 | section 00:02:31.2\nkills 40 | 8.0 per min"), Shown)
         Shown = Overlay.Compose("extended", Climb)
         Check("overlay: the Tower's splits and the game's counters", Shown:find("\nphase 3 | room 7 | section 00:02:31.2\n"
             .. "splits p1 00:04:12.5 18k, p2 00:06:03.0 22k\n", 1, true) ~= nil
-            and Shown:find("\ngame 00:12:46.4 | score 123456 | kills 41 | rooms 23\n  active 766 | step 9\ncycle ", 1, true) ~= nil, Shown)
+            and Shown:find("\ngame 00:12:46.4 | score 123456 | kills 41 | rooms 23\n  step 9\ncycle ", 1, true) ~= nil, Shown)
         local Long = { inTower = true, tower = { splits = {} } }
         for i = 1, 9 do Long.tower.splits[i] = { phase = i, seconds = 60, kills = i } end
         Shown = Overlay.Compose("extended", Long)
@@ -563,7 +572,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
             .. "  p7 00:01:00.0 7k, p8 00:01:00.0 8k, p9 00:01:00.0 9k\n", 1, true) ~= nil and Shown:find("p3 ", 1, true) == nil, Shown)
         Shown = Overlay.Compose("extended", { inTower = true })
         Check("overlay: the Tower's lines with nothing known", Shown:find("\nphase - | room - | section -\nsplits -\n"
-            .. "game - | score - | kills - | rooms - | active - | step -\n", 1, true) ~= nil, Shown)
+            .. "game - | score - | kills - | rooms - | step -\n", 1, true) ~= nil, Shown)
         Check("overlay: no Tower lines outside the Tower", Overlay.Compose("extended", { tower = Climb.tower }):find("phase ", 1, true) == nil
             and Overlay.Compose("minimal", { tower = Climb.tower }):find("phase ", 1, true) == nil)
         Check("overlay: extended keeps the order", Ext:find("^SpeedrunKit") ~= nil and Ext:find("\nhooks ", 1, true) ~= nil)

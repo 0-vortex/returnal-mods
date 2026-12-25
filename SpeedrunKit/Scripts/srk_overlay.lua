@@ -202,13 +202,13 @@ local LINES = {
         end
         return "splits " .. table.concat(Parts, ", ")
     end,
-    -- The game's own counters, read only: the scored run's time and score, and the difficulty manager's kills,
-    -- rooms, active time and step (RE-P028).
+    -- The game's own counters, read only: the scored run's time and score, the difficulty manager's kills and
+    -- step (RE-P028), and the rooms explored in the whole climb (RE-P044).
     towerGame = function(S)
         if S.inTower ~= true then return false end
         local T = type(S.tower) == "table" and S.tower or {}
         return "game " .. Overlay.FormatTime(T.time) .. SEP .. "score " .. Whole(T.score) .. SEP .. "kills " .. Whole(T.gameKills)
-            .. SEP .. "rooms " .. Whole(T.rooms) .. SEP .. "active " .. Whole(T.active) .. SEP .. "step " .. Whole(T.step)
+            .. SEP .. "rooms " .. Whole(T.rooms) .. SEP .. "step " .. Whole(T.step)
     end,
     hooks = function(S)
         local Count = type(S.hooks) == "table" and #S.hooks or nil

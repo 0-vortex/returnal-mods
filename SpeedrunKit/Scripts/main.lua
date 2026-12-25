@@ -1445,8 +1445,8 @@ do
         return table.concat(Parts, "; ")
     end
 
-    -- The game instance's counter TTPhaseCount, by GetTimelessTowerPhase (RE-P026: the HUD's phase less one), for
-    -- the log only: whether it goes up before or after a section's load isn't known. nil when it can't be read.
+    -- The game instance's counter TTPhaseCount, by GetTimelessTowerPhase (RE-P026: the HUD's phase less one); at a
+    -- section's generator it is already the new section's (RE-P044, read in code). nil when it can't be read.
     local function PhaseCount(Context)
         local Value = nil
         pcall(function() Value = tonumber(StaticFindObject(STATICS_CDO):GetTimelessTowerPhase(Context)) end)
@@ -1467,7 +1467,8 @@ do
     function Layout.OnTower(Object, ClassName)
         local T = Seeds.TowerOfClass(ClassName)
         if not T then return false end
-        local Phase, List = Seeds.TowerSection(Tower.lastPhase, T.generator)
+        local Count = PhaseCount(Object) -- raised before this generator is made (RE-P044)
+        local Phase, List = Seeds.TowerSection(Tower.lastPhase, T.generator, Count)
         Tower.lastPhase = Phase
         -- A phase 1 starts a new climb, with kills of its own: a restart's cycle start, which zeroes the kill
         -- count, comes after its generator.
@@ -1525,8 +1526,9 @@ do
             Seed = Seeds.TowerDraw(Pool, Tower.bags[Bag], nil, Before) -- not the section before's layout again
             if Seed then Source = "set" end
         end
-        local Count = PhaseCount(Object)
-        Out(nil, string.format("layouts: %s, folder %s%s: %s", Section.name, Folder, Count and (", TTPhaseCount " .. Count) or "",
+        Out(nil, string.format("layouts: %s, folder %s%s: %s", Section.name, Folder, Count and (", TTPhaseCount " .. Count
+            .. ((Phase and Count + 1 ~= Phase) and (", which would be phase " .. (Count + 1) .. ": SpeedrunKit's own count is used") or ""))
+            or "",
             Seed and string.format("seed %d of the set's %s list (%s)", Seed, List, #Pool == 1 and "its one seed for this folder"
                 or (#Pool .. " seeds for this folder, " .. #Tower.bags[List .. "/" .. Folder] .. " still to come before any comes again"))
             or (Source == "unknown folder" and "the game's own draw (a folder the Tower's layout table hasn't)"
@@ -1536,10 +1538,12 @@ do
         return true
     end
 
-    -- The Tower progress overlay (0.9.0; README, "Overlay"). The game's own counters, read only: the phase as
-    -- the HUD counts it (GetTimelessTowerPhase, RE-P026), and in a scored run the play mode's phase, room,
-    -- time and score (UTimelessTowerPlayMode, RE-P028, RE-P029: a score is never written); the difficulty
-    -- manager's kills, rooms, active time and step (RE-P028). nil for what can't be read.
+    -- The Tower progress overlay (0.9.0; README, "The Tower's climb"). The game's own counters, read only: the
+    -- phase as the HUD counts it (GetTimelessTowerPhase, RE-P026); the rooms, the section's as the HUD shows
+    -- them and the climb's, from the game state's ProgressManager (RE-P044), which needs no scored run; in a
+    -- scored run the play mode's phase, room, time and score (RE-P028, RE-P029: a score is never written); and
+    -- the difficulty manager's kills, rooms and step (RE-P028). Its ActiveTime is no clock (RE-P044). nil for
+    -- what can't be read.
     local DIFFICULTY_CDO = "/Script/Returnal.Default__DifficultyManagerComponent"
     function Tower.GameCounters(PC)
         local C = {}
@@ -1557,10 +1561,16 @@ do
             end
         end)
         pcall(function()
+            local Progress = StaticFindObject(GAMEPLAY_STATICS_CDO):GetGameState(PC).ProgressManager
+            if Valid(Progress) then
+                C.biomeRooms = tonumber(Progress:GetBiomeExploredRooms())
+                C.climbRooms = tonumber(Progress:GetTotalExploredRooms())
+            end
+        end)
+        pcall(function()
             local D = StaticFindObject(DIFFICULTY_CDO):GetDifficultyManager(PC)
             if Valid(D) then
-                C.kills, C.rooms = tonumber(D.EnemyKillCounter), tonumber(D.RoomActivationCounter)
-                C.active, C.step = tonumber(D.ActiveTime), tonumber(D.Step)
+                C.kills, C.rooms, C.step = tonumber(D.EnemyKillCounter), tonumber(D.RoomActivationCounter), tonumber(D.Step)
             end
         end)
         return C
@@ -1572,7 +1582,7 @@ do
     function Tower.Progress(PC, Slow)
         if Slow or not Tower.counters then Tower.counters = Tower.GameCounters(PC) end
         local C = Tower.counters
-        local P = { room = C.room, time = C.time, score = C.score, gameKills = C.kills, rooms = C.rooms, active = C.active,
+        local P = { room = C.biomeRooms or C.room, time = C.time, score = C.score, gameKills = C.kills, rooms = C.climbRooms,
             step = C.step, splits = {} }
         local Sections = Tower.climb and Tower.climb.sections or {}
         local Current = Sections[#Sections]
@@ -1695,8 +1705,9 @@ do
         Out(Ar, string.format("Tower climb: phase %s (play mode %s, counter %s, SpeedrunKit's %s), room %s, section %s s; sections done: %s",
             tostring(P.phase), tostring(C.displayPhase), tostring(C.counter), tostring(Tower.lastPhase), tostring(P.room),
             P.section and string.format("%.1f", P.section) or "nil", #Splits > 0 and table.concat(Splits, ", ") or "none"))
-        Out(Ar, string.format("Tower, the game's own (read only): time %s, score %s; difficulty manager: kills %s, rooms %s, active %s, step %s",
-            tostring(P.time), tostring(P.score), tostring(P.gameKills), tostring(P.rooms), tostring(P.active), tostring(P.step)))
+        Out(Ar, string.format("Tower, the game's own (read only): time %s, score %s; rooms explored: this section %s (the play mode's %s),"
+            .. " the climb %s; difficulty manager: kills %s, rooms %s, step %s", tostring(P.time), tostring(P.score),
+            tostring(C.biomeRooms), tostring(C.room), tostring(C.climbRooms), tostring(C.kills), tostring(C.rooms), tostring(C.step)))
     end
 end
 
