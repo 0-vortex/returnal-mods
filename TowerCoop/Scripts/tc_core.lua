@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.3"
+Core.VERSION = "0.9.4"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -447,6 +447,9 @@ function Core.FollowBlock(S, Reason)
     if S.tether == "TryingToTeleport" or S.tether == "TeleportTriggered" or S.tether == "TeleportArrived" then
         return "the game's tether is moving you"
     end
+    -- A ride, an instant transition or a cinematic on this PC moves the guest itself; a move in the middle of
+    -- one cuts its end, which leaves the screen, the camera or a hold behind (0.9.4, RE-P067, RE-P068).
+    if S.busy then return "the game is moving you (a ride, a transition or a cinematic)" end
     local Room = Host.room
     if Room ~= nil and Room >= 0 then
         local Loaded = S.roomLoaded and S.roomLoaded(Room)

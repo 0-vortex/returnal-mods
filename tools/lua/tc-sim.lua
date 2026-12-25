@@ -687,6 +687,46 @@ if Scenario == "guest" then
     Check("a black screen left 8 s with nothing running is faded in (FadeInScreen)", W.screenIn == 1, W.screenIn)
     Check("and the ride's hold released", Me.ControlFlags == 0 and W.cinematic == false
         and Logged("black screen or hold for") ~= nil)
+    -- Algos on the guest's PC (0.9.4, RE-P068): shown once the host's fight starts, the doors 12 s after the death.
+    local BossHealth = Obj("HealthComponent", { bIsAlive = true, __hp = 1000 }, {
+        GetHealth = function(Self) return Self.__hp end, GetMaxHealth = function() return 1000 end })
+    local Boss = Fake.Class("BP_TTBoss_C", nil, { ShowBoss = function(Self) Self.__shown = (Self.__shown or 0) + 1 end }).Make(nil, "BP_TTBoss_2")
+    Boss.HealthComponent, Boss.BossState = BossHealth, 0
+    local RoomScript = Fake.Class("TT_Boss_06_C", nil, { OpenLevelDoor = function(Self) Self.__opened = (Self.__opened or 0) + 1 end }).Make(nil)
+    Fake.Run(2.5)
+    Check("Algos stays hidden until the host's fight starts", Boss.__shown == nil)
+    Boss.BossState = 1
+    Fake.Run(2.5)
+    Check("the guest's PC shows Algos once the fight starts", Boss.__shown == 1 and Logged("boss: Algos shown on this PC") ~= nil)
+    Fake.Run(2.5)
+    Check("once", Boss.__shown == 1)
+    BossHealth.bIsAlive = false
+    Fake.Run(6)
+    Check("the doors wait for the game's own death animation", RoomScript.__opened == nil)
+    Fake.Run(8)
+    Check("then open on the guest's PC, once", RoomScript.__opened == 1 and Logged("boss: the room's doors opened on this PC") ~= nil)
+    Fake.Run(4)
+    Check("and only once", RoomScript.__opened == 1)
+    -- A move in the middle of the game's own transition waits; after a move the camera and a montage are put right.
+    local ArmClass = Fake.Class("SpringArmComponent", "/Script/Engine.SpringArmComponent", {})
+    local Arm = ArmClass.Make(Me)
+    Arm.bDoCollisionTest = false
+    W.montageStops = 0
+    local Anim = Obj("AnimInstance", nil, { IsAnyMontagePlaying = function() return true end, Montage_Stop = function() W.montageStops = W.montageStops + 1 end })
+    rawget(Me, "__methods").GetComponentByClass = function(Self, C) return (C == ArmClass and Self == Me) and Arm or nil end
+    Me.Mesh = Obj("SkeletalMeshComponent", nil, { GetAnimInstance = function() return Anim end })
+    E2.InstantTransitionActive = true
+    Me.__pos, Me.CharacterMovement.MovementMode = { X = Other.__pos.X + 6000, Y = Other.__pos.Y, Z = Other.__pos.Z }, 1
+    Other.CharacterMovement.MovementMode = 1
+    KeyOf("F3").handler()
+    Fake.Run(1.5)
+    Check("the follow waits while the game's own transition runs (0.9.4)", Distance(Me.__pos, Other.__pos) > 5000
+        and (table.concat(Fake.Command("redux_coop") or {}, "\n")):find("the game is moving you", 1, true) ~= nil)
+    E2.InstantTransitionActive = false
+    Fake.Run(1.5)
+    Check("and moves once it is over", Distance(Me.__pos, Other.__pos) < 600, Distance(Me.__pos, Other.__pos))
+    Check("after the move the camera's floor collision is on again and the montage stopped", Arm.bDoCollisionTest == true and W.montageStops == 1
+        and Logged("(camera collision was off, a montage was playing)") ~= nil)
     Check("an ordinary elevator gets no phase mark", E2.__phaseMarked == nil)
     -- Both arrive; then the host rides again while the guest is elsewhere.
     Other.__pos, Other.CharacterMovement.MovementMode = { X = 35000, Y = 0, Z = 0 }, 1

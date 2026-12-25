@@ -547,6 +547,12 @@ return function(Core, Print)
         Check("screen: black 8 s with nothing running is stuck", Core.ScreenStuck(10, 18, false) and not Core.ScreenStuck(10, 17.9, false))
         Check("screen: not while a ride or transition runs", not Core.ScreenStuck(10, 30, true))
         Check("screen: not faded, not stuck", not Core.ScreenStuck(nil, 30, false))
+        -- The follow waits for the game's own moves (0.9.4).
+        local Busy = Core.FollowBlock({ biomeState = Core.RUNNING, host = { pos = { X = 0, Y = 0, Z = 0 }, room = -1 },
+            me = { pos = { X = 0, Y = 0, Z = 0 } }, busy = true }, "key")
+        Check("follow: waits while the game moves the guest", Busy == "the game is moving you (a ride, a transition or a cinematic)", Busy)
+        Check("follow: goes once it is over", Core.FollowBlock({ biomeState = Core.RUNNING, host = { pos = { X = 0, Y = 0, Z = 0 }, room = -1 },
+            me = { pos = { X = 0, Y = 0, Z = 0 } }, busy = false }, "key") == nil)
     end
 
     return Passed, Failed

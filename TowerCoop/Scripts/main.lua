@@ -1,4 +1,4 @@
--- TowerCoop 0.9.3 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.9.4 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -461,6 +461,27 @@ local function KeepSafeSpot(Pawn, Spot, Rot)
     pcall(function() Pawn.SafeLocationComponent:SetSafeLocationAndRotationWithoutAuthority(Spot, Rot) end)
 end
 
+-- After a move: what the game's own transitions can leave behind, put right (0.9.4, RE-P068): the camera's
+-- floor collision, which a ride's or transition's start turns off and only its stop turns on, and a montage
+-- left playing (a teleport's or a ride's start). The text says what was found, for the log.
+local function AfterMove(Pawn)
+    local Found = {}
+    local ArmClass = Cdo("/Script/Engine.SpringArmComponent")
+    local Arm = ArmClass and Attempt(function() return Pawn:GetComponentByClass(ArmClass) end) or nil
+    if Valid(Arm) and Attempt(function() return Arm.bDoCollisionTest end) == false then
+        pcall(function() Arm.bDoCollisionTest = true end)
+        Found[#Found + 1] = "camera collision was off"
+    end
+    local Anim = Attempt(function() return Pawn.Mesh:GetAnimInstance() end)
+    if Valid(Anim) and Attempt(function() return Anim:IsAnyMontagePlaying() end) == true then
+        pcall(function() Anim:Montage_Stop(0.25, nil) end)
+        Found[#Found + 1] = "a montage was playing"
+    end
+    local Requests = Attempt(function() return tonumber(Pawn.HealthComponent.InvulnerabilityRequests) end)
+    if Requests and Requests > 0 then Found[#Found + 1] = "invulnerability requests " .. Requests end
+    return #Found > 0 and (" (" .. table.concat(Found, ", ") .. ")") or ""
+end
+
 -- Moves this PC's own character to Target. K2_TeleportTo looks for a free spot itself; a few spots around
 -- the host are tried, and last the plain move Nexus 60 uses.
 local function TeleportSelf(Pawn, Target)
@@ -470,14 +491,14 @@ local function TeleportSelf(Pawn, Target)
         if Attempt(function() return Pawn:K2_TeleportTo(Spot, Rot) end) == true then
             StopMovement(Pawn)
             KeepSafeSpot(Pawn, Spot, Rot)
-            return true, "K2_TeleportTo"
+            return true, "K2_TeleportTo" .. AfterMove(Pawn)
         end
     end
     local Ok, Err = pcall(function() Pawn:K2_SetActorLocationAndRotation(Target, Rot, false, {}, true) end)
     if Ok then
         StopMovement(Pawn)
         KeepSafeSpot(Pawn, Target, Rot)
-        return true, "K2_SetActorLocationAndRotation"
+        return true, "K2_SetActorLocationAndRotation" .. AfterMove(Pawn)
     end
     return false, "both teleport calls failed: " .. tostring(Err)
 end
@@ -506,6 +527,7 @@ local function FollowTick(Now, PC, Pawn, Other, TetherState)
             return Statics and Attempt(function() return Statics:IsRoomLoaded(PC, Room) end)
         end
         S.roomIsBoss = function(Room) return Core.IsBossRoomName(RoomName(Map, Room)) end
+        S.busy = Fade.Busy() or (Pawn ~= nil and Attempt(function() return Pawn.bCinematicMode end) == true)
         if S.me then G.myRoom = S.me.room end
     end
     local Action, Waiting = Core.FollowStep(Follow, S, Set)
@@ -591,7 +613,10 @@ end
 -- as the elevator's own end does (RE-P067). Nil when nothing was held.
 function Fade.Unhold(PC)
     local Pawn = Attempt(function() return PC.Pawn end)
-    if not Valid(Pawn) or Attempt(function() return tonumber(Pawn.ControlFlags) end) ~= 8 then return nil end
+    if not Valid(Pawn) then return nil end
+    if Attempt(function() return tonumber(Pawn.ControlFlags) end) ~= 8 and Attempt(function() return Pawn.bCinematicMode end) ~= true then
+        return nil
+    end
     pcall(function() PC:SetCinematicMode(false, true, false, true, false) end)
     pcall(function() Pawn.ControlFlags = 0 end)
     pcall(function() Pawn.CharacterMovement:SetMovementMode(1, 0) end)
@@ -1844,7 +1869,7 @@ end
 -- * the host's PC takes a ride on an elevator of its room while the host isn't riding for the guest's, and once
 --   it is over restarts that elevator with its own StartFast(), as a player entering its room does. The host
 --   gets a notice. `redux_coop lift` restarts the room's elevators by hand.
-local Lifts = { off = {}, checked = -1e9, near = {}, nearRoom = nil, nearAt = -1e9, watch = {}, restarted = 0, last = "nothing yet",
+local Lifts = { off = {}, bosses = {}, checked = -1e9, near = {}, nearRoom = nil, nearAt = -1e9, watch = {}, restarted = 0, last = "nothing yet",
     states = { [0] = "None", [1] = "Combat", [2] = "Loading", [3] = "Loaded", [4] = "NoDestination" } }
 
 function Lifts.StateOf(E) return Attempt(function() return tonumber(E.State) end) end
@@ -1872,6 +1897,7 @@ function Lifts.GuestTick(Now)
         return
     end
     Lifts.GuestCleanup(Now)
+    Lifts.BossTick(Now)
     for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
         local Name = Valid(E) and NameOf(E) or nil
         local I = Name and Attempt(function() return E.Interactable end) or nil
@@ -1907,7 +1933,7 @@ function Lifts.GuestCleanup(Now)
     Lifts.PortalTick()
     local PC = G.pc
     if not Valid(PC) then return end
-    local Held = Attempt(function() return tonumber(PC.Pawn.ControlFlags) end) == 8
+    local Held = Attempt(function() return tonumber(PC.Pawn.ControlFlags) end) == 8 or Attempt(function() return PC.Pawn.bCinematicMode end) == true
     Fade.heldAt = Held and (Fade.heldAt or Now) or nil
     local Since = Fade.screenAt
     if Fade.heldAt and (not Since or Fade.heldAt < Since) then Since = Fade.heldAt end
@@ -1917,6 +1943,43 @@ function Lifts.GuestCleanup(Now)
     Fade.heldAt = nil
     Event(string.format("black screen or hold for %d s with no ride or transition running: lifted (%s%s)", math.floor(Now - Since),
         Ok and tostring(How) or ("fade FAILED: " .. tostring(How)), Released and ("; " .. Released) or ""))
+end
+
+-- Algos on the guest's PC (0.9.4, RE-P068): every PC hides the boss at its begin play, and only its intro, which
+-- plays for whoever walks through the room's trigger, or the host's behaviour tree shows it. The guest, moved in
+-- by the follow, gets neither, so his PC shows its copy once the fight has started on the host (its replicated
+-- state changed, or its health dropped). The doors open on each PC from its own copy's death animation, so 12 s
+-- after the death his PC opens them with the room's own OpenLevelDoor. Both are local and write nothing.
+function Lifts.BossTick(Now)
+    for _, B in ipairs(Attempt(function() return FindAllOf("BP_TTBoss_C") end) or {}) do
+        local Name = Valid(B) and NameOf(B) or nil
+        if Name then
+            local Rec = Lifts.bosses[Name] or {}
+            Lifts.bosses[Name] = Rec
+            local Alive = Attempt(function() return B.HealthComponent.bIsAlive end)
+            local State = Attempt(function() return tonumber(B.BossState) end)
+            local Health = Attempt(function() return tonumber(B.HealthComponent:GetHealth()) end)
+            local Max = Attempt(function() return tonumber(B.HealthComponent:GetMaxHealth()) end)
+            if Rec.first == nil then Rec.first = State end
+            local Started = (State ~= nil and State ~= Rec.first) or (Health and Max and Health < Max)
+            if Alive ~= false and not Rec.shown and Started then
+                if pcall(function() B:ShowBoss() end) then
+                    Rec.shown = true
+                    Event("boss: Algos shown on this PC (state " .. tostring(State) .. "); his intro shows him only to whoever walks through its trigger")
+                end
+            elseif Alive == false then
+                Rec.deadAt = Rec.deadAt or Now
+                if not Rec.doors and Now - Rec.deadAt >= 12 then
+                    Rec.doors = true
+                    local Opened = 0
+                    for _, L in ipairs(Attempt(function() return FindAllOf("TT_Boss_06_C") end) or {}) do
+                        if pcall(function() L:OpenLevelDoor() end) then Opened = Opened + 1 end
+                    end
+                    Event("boss: the room's doors opened on this PC (" .. Opened .. " room script(s)), 12 s after the death")
+                end
+            end
+        end
+    end
 end
 
 -- The host's PC: an elevator of the host's room ridden while the host isn't riding is the guest's press.
