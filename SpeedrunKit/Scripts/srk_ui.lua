@@ -23,7 +23,7 @@ end
 
 -- The canonical order of a rules file's settings, of a weapon's keys and of a Tower part's keys.
 local TOP = { "disable_locked_traits", "trait_level", "one_kill_level_up", "random_lockdowns", "disabled_altfires",
-    "disabled_consumables", "weapons", "seeds", "tower" }
+    "disabled_consumables", "weapons", "seeds", "rooms", "tower" }
 local POOL_KEYS = { "altfire", "tier1", "tier2", "tier3", "tier4", "never" }
 local POOL_OF = { altfire = "AltFire", tier1 = "Tier1", tier2 = "Tier2", tier3 = "Tier3", tier4 = "Tier4" }
 local TOWER_KEYS = { "enabled", "only", "start_weapon", "layouts" } -- layouts: kept as written (0.9.0)
@@ -771,6 +771,24 @@ local function RuleRows(Ctx)
     Rows[#Rows + 1] = { id = "seeds_others", section = "Layouts", label = "Other story states",
         help = "The story states no seed above belongs to: the layout table's default for each, or random.",
         values = { "default", "random" }, index = (S and S.others == "random") and 2 or 1 }
+    -- Room versions (0.10.0): one row for each room srk_seeds knows, the game's own draw or its route's versions.
+    local RoomSet = type(C.rooms) == "table" and C.rooms or nil
+    for _, Room in ipairs(Seeds.ROOMS) do
+        local V = nil
+        for K, X in pairs(RoomSet or {}) do
+            if Seeds.FindRoom(K) == Room then V = X end
+        end
+        local Values, Index = { GAME, Room.routeName }, 1
+        if V == true then
+            Index = 2
+        elseif V ~= nil and V ~= false then
+            Values[3], Index = Short("custom: " .. Describe(V)), 3
+        end
+        Rows[#Rows + 1] = { id = "room:" .. Room.room, section = "Layouts", label = Room.name,
+            help = "Its version: the game's own draw, or one with " .. Room.routeName .. " (" .. table.concat(Room.route, " or ")
+                .. "), steered as the room first loads. Not after a daily challenge.",
+            values = Values, index = Index, room = Room.room }
+    end
     local T = C.tower
     local Part = type(T) == "table" and T or nil
     Rows[#Rows + 1] = { id = "tower", section = "Tower of Sisyphus", label = "Tower part",
@@ -910,6 +928,15 @@ function UI.Choose(Ctx, Id, Index)
     elseif Id == "seeds_others" then
         C.seeds = C.seeds or {}
         C.seeds.others = Index == 2 and "random" or nil
+    elseif R.room then
+        if Index == 3 then return nil end -- the custom value: what the set has now
+        local Rooms = type(C.rooms) == "table" and C.rooms or {}
+        for K in pairs(Rooms) do
+            local Known = Seeds.FindRoom(K)
+            if Known and Known.room == R.room then Rooms[K] = nil end
+        end
+        if Index == 2 then Rooms[R.room] = true end
+        C.rooms = next(Rooms) ~= nil and Rooms or nil
     elseif Id == "tower" then
         if Index == 1 then
             C.tower = nil

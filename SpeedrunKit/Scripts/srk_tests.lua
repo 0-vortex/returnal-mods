@@ -539,6 +539,37 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         local Nothing = Overlay.Compose("minimal", {})
         Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
         Check("overlay: none", Overlay.Compose("none", Full) == "")
+        -- Room versions (0.10.0): the set's rooms, and the weights set to 0 before a pick.
+        local Tower5 = Seeds.FindRoom("SW_Boss_Tower_05")
+        Check("rooms: by level name and by name", Tower5 ~= nil and Seeds.FindRoom("Echoing Ruins' boss tower") == Tower5
+            and Seeds.FindRoom("sw boss tower 05") == Tower5 and Seeds.FindRoom("Nemesis") == nil and Seeds.FindRoom(nil) == nil)
+        Check("rooms: by selector class", Seeds.RoomOfSelector("SW_Boss_Tower_05_Selector_C") == Tower5
+            and Seeds.RoomOfSelector("SW_Boss_Tower_05") == nil)
+        local RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = true })
+        Check("rooms: true is the route's versions", RN ~= nil and RN.on and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "F" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ ["Echoing Ruins' boss tower"] = { "f", "C", "C" } })
+        Check("rooms: a list in the room's order", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "C,F" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "Z", nil, "E" }, Nemesis = true })
+        Check("rooms: what they ignore", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "E" and #RW == 3
+            and AnyWarning(RW, "Z is not one of its versions") and AnyWarning(RW, "entry 2 is empty") and AnyWarning(RW, "\"Nemesis\" is not a room"),
+            table.concat(RW, " | "))
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "Q" } })
+        Check("rooms: no version left is the game's own", RN ~= nil and RN.rooms.SW_Boss_Tower_05 == nil and AnyWarning(RW, "names none of its versions"))
+        RN = Seeds.RoomsNormalize({ enabled = false, SW_Boss_Tower_05 = true })
+        Check("rooms: off", RN ~= nil and RN.on == false and RN.rooms.SW_Boss_Tower_05 ~= nil)
+        Check("rooms: none, false and a wrong type", Seeds.RoomsNormalize(nil) == nil and Seeds.RoomsNormalize(5) == nil
+            and Seeds.RoomsNormalize({ SW_Boss_Tower_05 = false }).rooms.SW_Boss_Tower_05 == nil)
+        local Dress = {}
+        for i, L in ipairs({ "A", "B", "C", "D", "E", "F", "G", "H", "I" }) do
+            Dress[i] = { name = "SW_Boss_Tower_05_Path_" .. L, weight = (L == "B" or L == "D" or L == "I") and 0 or 1 }
+        end
+        Check("rooms: the others are zeroed", table.concat(Seeds.RoomZeros(Tower5, Dress, { "F" }), ",") == "1,3,5,7,8")
+        Check("rooms: two kept", table.concat(Seeds.RoomZeros(Tower5, Dress, { "C", "F" }), ",") == "1,5,7,8")
+        local NoZero, NoWhy = Seeds.RoomZeros(Tower5, Dress, { "B" })
+        Check("rooms: never every version", NoZero == nil and type(NoWhy) == "string", NoWhy)
+        Dress[6].weight = 0.004 -- below one ticket
+        Check("rooms: a weight under one ticket is none", Seeds.RoomZeros(Tower5, Dress, { "F" }) == nil)
+
         local Plain = "-17833:4c0ebd"
         Check("overlay: s1", Overlay.Encode(Plain, "greek") == "ωβθιδδ·εναομξ", Overlay.Encode(Plain, "greek"))
         Check("overlay: s2", Overlay.Encode(Plain, "cyrillic") == "югпфжж·зщбышъ", Overlay.Encode(Plain, "cyrillic"))

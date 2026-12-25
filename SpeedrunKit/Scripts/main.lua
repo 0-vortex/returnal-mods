@@ -947,6 +947,7 @@ end
 local function OnBiomeChanged(Context, Id)
     local Biome = tonumber(Id)
     if Biome == nil or Biome == 0 then return end -- 0 (NoBiome) is sent when a biome is left
+    if Layout.rooms then Layout.rooms.picks = {} end -- each biome load draws its rooms' versions again
     -- A new biome load: a watch still open is a load that is over, and its forced seed must not reach this
     -- one. A Tower section given the seed of the section before keeps the same status, so its watch can stay
     -- open up to 60 s, also with a set that fixes no other layout (0.9.0, the review).
@@ -1059,6 +1060,7 @@ local function LayoutLines(Ar, World)
     Out(Ar, string.format("layout loads since start-up: %d forced, %d default, %d random, %d not the forced seed, %d left to the game, %d problems; last: %s",
         C.forced, C.default, C.random, C.different, C.left, C.problems, Layout.last))
     for _, W in ipairs(Layout.warnings or {}) do Out(Ar, "seeds warning: " .. W) end
+    if Layout.RoomLines then Layout.RoomLines(Ar) end
 end
 
 -- Overlay records: every load, roll, death and fresh cycle, and the run timer -----------------
@@ -2007,6 +2009,7 @@ local function Prepare(Reason, Ar, Override)
         if not OkLabel then Out(Ar, "the set's label for the overlay: " .. tostring(ErrLabel)) end
     end
     PrepareSeeds(Ar)
+    if Layout.PrepareRooms then Layout.PrepareRooms(Ar) end
     TowerRulesChanged(Ar)
     if Core.Switches(State.rules).level_by_weapon then
         Levels.wanted = true
@@ -2489,6 +2492,143 @@ local function ReapplyLockdowns()
 end
 
 local function LockHooksDone() return Lock.hooks[LOCK_ROOM_CHANGED] == true and Lock.hooks[LOCK_CHANGED] == true end
+
+-- Room versions (0.10.0; README, "Room versions") ------------------------------------------------------------
+-- A set's rooms (Seeds.RoomsNormalize): for each room it names, the versions it may load. The game draws a room's
+-- version as the room first loads, in its selector's PrepareForLevelLoads, from the weights on that room's own copy
+-- of the selector (RE-P063). Just before, the other versions get weight 0; just after, they get their weights back,
+-- so the copy is left as shipped and a suspend saves what a natural pick saves. Once per biome load: a resumed
+-- cycle keeps its stored pick, and in co-op the host's pick counts. Left to the game with the rules off, for a
+-- Tower-only set, and after a daily challenge, whose draw is seeded the same for every player. The hook is
+-- registered the first time a set names a room.
+Layout.rooms = { norm = nil, warnings = {}, off = nil, hooked = false, saved = nil, picks = {} }
+
+-- The set's rooms, after each rules load (Prepare).
+function Layout.PrepareRooms(Ar)
+    local R = Layout.rooms
+    R.norm, R.warnings, R.off = nil, {}, nil
+    if State.off or not State.rules then return end
+    local Norm = Core.Normalize(State.rules)
+    if Norm.rooms == nil then return end
+    local Part = Core.TowerPart(Norm.tower)
+    if Part and Part.only then
+        R.off = "this set is for the Tower only (tower.only = true)"
+        Out(Ar, "rooms: the game's own, since " .. R.off)
+        return
+    end
+    local Rooms, Warnings = Seeds.RoomsNormalize(Norm.rooms)
+    R.warnings = Warnings
+    for _, W in ipairs(Warnings) do Out(Ar, "rules, rooms: " .. W) end
+    if not Rooms then return end
+    if not Rooms.on then
+        R.off = "rooms.enabled = false"
+        Out(Ar, "rooms: the game's own, since " .. R.off)
+        return
+    end
+    R.norm = Rooms
+    for _, Room in ipairs(Seeds.ROOMS) do
+        local Versions = Rooms.rooms[Room.room]
+        if Versions then Out(Ar, string.format("rooms: %s (%s) loads %s", Room.name, Room.room, table.concat(Versions, " or "))) end
+    end
+    Layout.RegisterRoomHook()
+end
+
+-- A selector's dressings, read in place: { name = LevelName, weight = OccurrenceWeight, dressing = the element }.
+function Layout.RoomDressings(Selector)
+    local List = {}
+    pcall(function()
+        Selector.SublevelDressings:ForEach(function(_, E)
+            local D = E:get()
+            local Name = Attempt(function() return D.LevelName:ToString() end)
+            List[#List + 1] = { name = type(Name) == "string" and Name or tostring(Name),
+                weight = tonumber(Attempt(function() return D.OccurrenceWeight end)), dressing = D }
+        end)
+    end)
+    return List
+end
+
+-- A version's letter from its level name, or the name as it is.
+function Layout.RoomVersion(Room, Name)
+    if type(Name) == "string" and Name:sub(1, #Room.prefix) == Room.prefix then return Name:sub(#Room.prefix + 1) end
+    return tostring(Name)
+end
+
+-- Just before a room's pick: the other versions' weights to 0, kept to be put back.
+function Layout.BeforeRoomPick(Selector)
+    local R = Layout.rooms
+    R.saved = nil
+    if not Valid(Selector) then return end
+    local Room = Seeds.RoomOfSelector(Attempt(function() return Selector:GetClass():GetFName():ToString() end))
+    if not Room then return end
+    local List = Layout.RoomDressings(Selector)
+    local Seen = {}
+    for i, D in ipairs(List) do Seen[i] = Layout.RoomVersion(Room, D.name) .. " " .. tostring(D.weight) end
+    local S = { address = Attempt(function() return Selector:GetAddress() end), room = Room, seen = table.concat(Seen, ", ") }
+    R.saved = S
+    local Versions = R.norm and R.norm.rooms[Room.room] or nil
+    if not Versions then return end
+    S.versions = Versions
+    S.why = (State.off or not State.rules) and "the rules are off" or LeaveLayoutsAlone(PlayerController(true) or Selector, nil)
+    if S.why then return end
+    local Zero, Why = Seeds.RoomZeros(Room, List, Versions)
+    if not Zero then
+        S.why = Why
+        return
+    end
+    S.old, S.written = {}, true
+    for _, i in ipairs(Zero) do
+        local D = List[i]
+        S.old[#S.old + 1] = { entry = D, weight = D.weight }
+        local Ok = pcall(function() D.dressing.OccurrenceWeight = 0 end)
+        if not Ok or tonumber(Attempt(function() return D.dressing.OccurrenceWeight end)) ~= 0 then S.written = false end
+    end
+end
+
+-- Just after: the weights back, and the version the game picked, logged once per room and biome load.
+function Layout.AfterRoomPick(Selector)
+    local R = Layout.rooms
+    local S = R.saved
+    R.saved = nil
+    if not S or not Valid(Selector) or Attempt(function() return Selector:GetAddress() end) ~= S.address then return end
+    for _, O in ipairs(S.old or {}) do pcall(function() O.entry.dressing.OccurrenceWeight = O.weight end) end
+    local Picked = Attempt(function() return Selector.SelectedSingleVariationSublevelDressing.LevelName:ToString() end)
+    local How = (not S.versions) and "the game's own: the set names no version"
+        or (S.why and ("the game's own: " .. S.why))
+        or (S.written and ("only " .. table.concat(S.versions, " or ") .. " could be drawn"))
+        or "the game's own: the weights could not be written"
+    local Line = string.format("%s: %s (%s)", S.room.name, Layout.RoomVersion(S.room, Picked), How)
+    if R.picks[S.room.room] ~= Line then Out(nil, "rooms: " .. Line .. "; versions and weights: " .. S.seen) end
+    R.picks[S.room.room] = Line
+end
+
+function Layout.RegisterRoomHook()
+    local R = Layout.rooms
+    if R.hooked then return end
+    local Path = "/Script/Returnal.LevelGenRoomSublevelSelector:PrepareForLevelLoads"
+    local Ok, Err = pcall(RegisterHook, Path, function(Context)
+        local Okay, Problem = pcall(function() Layout.BeforeRoomPick(Context:get()) end)
+        if not Okay then Out(nil, "rooms, before a pick: " .. tostring(Problem)) end
+    end, function(Context)
+        local Okay, Problem = pcall(function() Layout.AfterRoomPick(Context:get()) end)
+        if not Okay then Out(nil, "rooms, after a pick: " .. tostring(Problem)) end
+    end)
+    R.hooked = Ok
+    Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+end
+
+-- srk_status's rooms lines.
+function Layout.RoomLines(Ar)
+    local R = Layout.rooms
+    if R.off then Out(Ar, "rooms: the game's own: " .. R.off) end
+    for _, W in ipairs(R.warnings or {}) do Out(Ar, "  rooms warning: " .. W) end
+    for _, Room in ipairs(Seeds.ROOMS) do
+        local Versions = R.norm and R.norm.rooms[Room.room] or nil
+        if Versions then
+            Out(Ar, string.format("rooms: %s (%s): loads %s; this biome: %s", Room.name, Room.room,
+                table.concat(Versions, " or "), R.picks[Room.room] or "not loaded yet"))
+        end
+    end
+end
 
 -- The room entries, and every lockdown that starts (only counted: nothing is written from inside the
 -- game's lockdown update, RE-146). Tried like the roll hook; each is registered once.

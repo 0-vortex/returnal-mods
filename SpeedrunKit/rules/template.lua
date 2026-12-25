@@ -153,6 +153,14 @@ return {
     -- Dire-Beam), which come only in the Tower; at least one of the four must stay. Others warn and stay.
     -- disabled_consumables = { "Quad-Swarm Disgorger", "Blight-Wave Disgorger" },
 
+    -- Room versions (0.10.0): rooms whose version the game draws as they first load, so no seed fixes it. A
+    -- room takes true (its versions with the runners' route), a version letter or a list of them; it is
+    -- steered as the room first loads, and left to the game after a daily challenge (README, "Room versions").
+    -- rooms = {
+    --     SW_Boss_Tower_05 = true,                         -- Echoing Ruins' boss tower: F, with the hook climb
+    --     -- SW_Boss_Tower_05 = { "C", "F" },             -- or the versions by letter
+    -- },
+
     -- The Tower of Sisyphus (0.6.0). Left out, the Tower is left to the game. With it, while the game says
     -- it is offline, this set's weapon picks apply in the Tower too, and the Tower's door (and every restart
     -- inside the Tower) hands out start_weapon instead of the Modified Sidearm SD-M8. Online, or when

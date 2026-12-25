@@ -201,6 +201,15 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     Check("Tower layouts on again", ListsOn and ListsOn.rules.tower.layouts.Enabled == nil
         and ListsOn.rules.tower.layouts.enabled == nil and ListsOn.rules.tower.layouts.phase2 == 1951375291)
     Check("no Tower layouts to switch", UI.Choose(Ctx({ tower = {} }), "tower_layouts", 2) == nil)
+    -- Room versions (0.10.0): a row for the boss tower, the game's own or the route.
+    local Room = RowOf(UI.Rows(C), "room:SW_Boss_Tower_05")
+    Check("the boss tower's row", Room ~= nil and #Room.values == 2 and Room.index == 1)
+    local Routed = UI.Choose(C, "room:SW_Boss_Tower_05", 2)
+    Check("the boss tower's route", Routed and Routed.rules.rooms and Routed.rules.rooms.SW_Boss_Tower_05 == true)
+    local Unrouted = Routed and UI.Choose(Ctx(Routed.rules), "room:SW_Boss_Tower_05", 1)
+    Check("the boss tower back to the game's own", Unrouted and Unrouted.rules.rooms == nil)
+    local Custom = RowOf(UI.Rows(Ctx({ rooms = { SW_Boss_Tower_05 = { "C", "F" } } })), "room:SW_Boss_Tower_05")
+    Check("a list of versions is custom", Custom ~= nil and #Custom.values == 3 and Custom.index == 3, Custom and Custom.values[3])
     -- The switch in one form: tower's own enabled = true is no key, so off and on again gives its copy back.
     local Shipped = Ctx({ tower = { only = true, layouts = { enabled = true, phase1 = { 4183399820, 909153734 } } } })
     Check("Tower layouts on is no key", Shipped.rules.tower.layouts.enabled == nil and Shipped.rules.tower.layouts.phase1 ~= nil)

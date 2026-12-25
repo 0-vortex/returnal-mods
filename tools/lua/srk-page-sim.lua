@@ -118,7 +118,7 @@ Check("the page's look", Page and Page.Visibility == 3)
 Check("the page's slot", Page and Page.Slot.Padding.Right == 60)
 local All = Rows(Tab)
 -- 8 SpeedrunKit, 5 overlay, 4 switches, 11 alt-fires, 4 Disgorgers, the weapon and its 6 pools, 8 layout, 3 Tower
-Check("rows", #All == 51, #All)
+Check("rows", #All == 52, #All)
 -- A value fits one line of the game's spinner: 18 characters for the page's own texts (the game's trait names aside)
 local Long = {}
 local Pools = { ["Alt-fire"] = true, ["Tier 1"] = true, ["Tier 2"] = true, ["Tier 3"] = true, ["Tier 4"] = true, ["Never"] = true }

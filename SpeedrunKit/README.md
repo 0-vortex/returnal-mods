@@ -132,6 +132,24 @@ A rules set can fix a biome's layout: which rooms there are and how they connect
 - **Left alone:** the daily challenge and the Tower. A resumed cycle keeps the layout it was suspended with.
 - **Don't also put `HMQ.LevelGenCacheForcedSeed` in your `Engine.ini`.** A seed left there applies at every load. With the fallback on, a load whose story state lacks that seed strips that biome's story flags from your profile (RE-083).
 
+### Room versions
+
+New in 0.10.0. Some rooms come in versions, and the game draws one with `rand()` as the room first loads, so no seed or fixed layout decides it (RE-082). A set's `rooms` names the versions a room may load:
+
+```lua
+rooms = {
+    SW_Boss_Tower_05 = true,          -- Echoing Ruins' boss tower, the room before Hyperion: version F, with the hook climb
+    -- SW_Boss_Tower_05 = { "C", "F" },  -- or versions by letter
+},
+```
+
+- **The room so far:** `SW_Boss_Tower_05`, Echoing Ruins' boss tower. Version F has the hook from the parasite extractor to the floor above, which skips the spiral climb (seen in game on 25 Dec, where E and H have no hook). C is predicted to have it too, from its pieces (RE-P062), so `true` means F alone until C is seen. Six versions are live: A, C, E, F, G and H.
+- **How:** just before the room's pick, the other versions get weight 0 on the room's own copy of its selector, and just after they get their weights back (RE-P063). A suspend then saves what a natural pick of that version saves, and nothing is written to your profile. The draw makes the same calls whatever the weights, so other rooms' draws are not shifted.
+- **When:** once per biome load, as the player nears the room. A set changed after the room has loaded counts from the next biome load. A resumed cycle keeps the version it was suspended with. In co-op the host's pick counts.
+- **Left to the game:** with the rules off, with a Tower-only set (`only = true`), with `enabled = false` in `rooms`, and after a daily challenge in the same game session, whose draw is seeded the same for every player.
+- **The log:** at each pick, `rooms: Echoing Ruins' boss tower: F (only F could be drawn)`, with the versions and their weights; `srk_status` has the same. The Settings page has a row for the room, in its Layouts section.
+- **Not tried in game yet:** whether UE4SS's hook sees the pick, and whether the weights can be written in place. The log line says what happened.
+
 ## Forced lockdowns only
 
 With `random_lockdowns = false` in a set, as in `glitched` and `glitchless`, only the lockdowns that come every time close the doors. In the other rooms the doors stay open: the enemies still come, and the room clears and rewards as usual, but you can walk out.
@@ -274,7 +292,7 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
   - each alt-fire: allowed, or never on any weapon (`disabled_altfires`);
   - each Disgorger: allowed, or replaced by an allowed one (`disabled_consumables`);
   - a weapon, then its alt-fire, its four tiers and one trait it never rolls: the game's own, or one of the pool by name;
-  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` show as "103 seeds"), and the other story states;
+  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` show as "103 seeds"), the other story states, and since 0.10.0 each room's version (the game's own, or its route);
   - the Tower part, Tower only, the Tower's start weapon, and its fixed layouts on or off (0.9.0: the seeds stay as the set has them; "Fixed layouts" above covers the six biomes only).
 
   A rule the page can't show by itself, such as a pool with chances (`{ ["Leech Rounds"] = 1, ["Payload Rounds"] = 0.5 }`), shows as `custom: ...` and stays as it is until you pick another value.

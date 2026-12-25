@@ -454,6 +454,123 @@ function Seeds.TowerDraw(Pool, Bag, Random, Avoid)
     return Seed
 end
 
+-- Room versions (0.10.0) ---------------------------------------------------------------------------------
+-- A room whose version the game draws with rand() as the room first loads (RE-082), so no seed or layout fixes
+-- it. A set can name the versions it may load: just before the room's pick the other versions get weight 0 on
+-- the room's own copy of its selector, and just after they get their weights back (RE-P063). Here alone are the
+-- names the log, srk_status and the Settings page use, so the runners' names drop in later: the room, and the
+-- route its route versions hold.
+Seeds.ROOMS = {
+    { room = "SW_Boss_Tower_05", name = "Echoing Ruins' boss tower", selector = "SW_Boss_Tower_05_Selector_C",
+        prefix = "SW_Boss_Tower_05_Path_", versions = { "A", "B", "C", "D", "E", "F", "G", "H", "I" },
+        -- The hook from the parasite extractor to the floor above, which skips the spiral climb: F seen in game
+        -- (25 Dec 2026), C predicted by its pieces (RE-P062), so F alone until C is seen.
+        route = { "F" }, routeName = "the hook climb" },
+}
+
+-- A room by its level name or its name here, the way the rules spell keys; nil for another.
+function Seeds.FindRoom(Given)
+    if type(Given) ~= "string" then return nil end
+    local K = Key(Given)
+    for _, R in ipairs(Seeds.ROOMS) do
+        if Key(R.room) == K or Key(R.name) == K then return R end
+    end
+    return nil
+end
+
+-- A room by its selector's class name, exactly; nil for every other selector.
+function Seeds.RoomOfSelector(ClassName)
+    for _, R in ipairs(Seeds.ROOMS) do
+        if R.selector == ClassName then return R end
+    end
+    return nil
+end
+
+-- A set's rooms: { on = true or false, rooms = { [room] = { versions, in the room's order } } }, and the warnings.
+-- A room takes true (the versions with its route), a version letter, or a list of them; false is the game's own.
+-- enabled = false keeps them in the file and leaves every room to the game. No rooms gives nil.
+function Seeds.RoomsNormalize(Raw)
+    local Warnings = {}
+    local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
+    if Raw == nil then return nil, Warnings end
+    if type(Raw) ~= "table" then
+        Warn("rooms must be a table, not %s; every room is left to the game", type(Raw))
+        return nil, Warnings
+    end
+    local Norm = { on = true, rooms = {} }
+    local Names = {}
+    for i, R in ipairs(Seeds.ROOMS) do Names[i] = R.room .. " (" .. R.name .. ")" end
+    for _, K in ipairs(SortedKeys(Raw)) do
+        local V = Raw[K]
+        local R = Seeds.FindRoom(K)
+        if type(K) == "string" and Key(K) == "enabled" then
+            if type(V) == "boolean" then
+                Norm.on = V
+            else
+                Norm.on = false
+                Warn("rooms.enabled must be true or false, not %s; every room is left to the game", tostring(V))
+            end
+        elseif not R then
+            Warn("rooms: %q is not a room SpeedrunKit knows (rooms: %s); ignored", tostring(K), table.concat(Names, ", "))
+        elseif Norm.rooms[R.room] then
+            Warn("rooms: %s is given twice; one of them is used", R.room)
+        elseif V ~= false then
+            local Want = {}
+            if V == true then
+                for _, L in ipairs(R.route) do Want[L] = true end
+            else
+                local List, Count, Holes = Entries(V)
+                for _, At in ipairs(Holes) do
+                    Warn("rooms.%s: entry %d is empty (an undefined name?); ignored", R.room, At)
+                end
+                for i = 1, Count do
+                    local L = List[i]
+                    local Letter = type(L) == "string" and L:upper() or nil
+                    local Known = false
+                    for _, X in ipairs(R.versions) do Known = Known or X == Letter end
+                    if L == nil then
+                        -- a hole, warned above
+                    elseif not Known then
+                        Warn("rooms.%s: %s is not one of its versions (%s); ignored", R.room, tostring(L), table.concat(R.versions, ", "))
+                    else
+                        Want[Letter] = true
+                    end
+                end
+            end
+            local Versions = {}
+            for _, X in ipairs(R.versions) do
+                if Want[X] then Versions[#Versions + 1] = X end
+            end
+            if #Versions == 0 then
+                Warn("rooms.%s names none of its versions; the game's own", R.room)
+            else
+                Norm.rooms[R.room] = Versions
+            end
+        end
+    end
+    return Norm, Warnings
+end
+
+-- Which of a room's dressings get weight 0 so that its pick can only be one of Versions. Dressings is a list of
+-- { name = its LevelName, weight = its OccurrenceWeight }; a dressing gets int(weight x 100) tickets (RE-P063).
+-- Returns the places to zero, or nil and why when none of Versions has a ticket there: the room is never left
+-- with no version at all.
+function Seeds.RoomZeros(Room, Dressings, Versions)
+    local Want = {}
+    for _, X in ipairs(Versions or {}) do Want[Room.prefix .. X] = true end
+    local Kept, Zero = 0, {}
+    for i, D in ipairs(Dressings or {}) do
+        local Tickets = math.floor((tonumber(D.weight) or 0) * 100 + 1e-6)
+        if Want[D.name] then
+            if Tickets >= 1 then Kept = Kept + 1 end
+        elseif Tickets >= 1 then
+            Zero[#Zero + 1] = i
+        end
+    end
+    if Kept == 0 then return nil, "none of " .. table.concat(Versions or {}, ", ") .. " can be drawn there" end
+    return Zero
+end
+
 -- The layout cache's last load status (what LayoutCheck's biome_cache prints), such as
 -- "CrimsonDesert_TE_C/000/xx0/2513707001" or "Citadel_C/0/1139245447":
 -- { generator, folder, variant, seed }, { error = Text } for a failed load, or nil.
