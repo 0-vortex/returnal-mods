@@ -1,4 +1,4 @@
--- TowerCoop 0.2.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.3.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -25,8 +25,11 @@
 --       guest beside the gate before the next section is entered (RE-P048, RE-P052). A gate that waits
 --       longer than gate_wait_s for its straggler is let go (OnPlayerTethered);
 --   client triggers (host): CanBeTriggeredByClient on the door room's load trigger, or on more.
+-- The co-op key (0.3.0, either PC, alone): a Chronosis of the game's own spawned in front of the player and
+--   used at once (RE-P051), so the lobby screen opens anywhere; the partner appears at that Chronosis. Each
+--   press spawns a fresh one, since a used one stays off: also the way back in after a partner dropped.
 --
--- Console: towercoop [status|go|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
+-- Console: towercoop [status|go|coop|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no files written, no save data. Every game call is in pcall.
 
 local UEHelpers = require("UEHelpers")
@@ -988,6 +991,103 @@ local function GatesStatus(Ar)
     if Gates.landing then Out(Ar, "  the section ride ends at " .. Fmt(Gates.landing)) end
 end
 
+-- The co-op key (0.3.0) -----------------------------------------------------------------------------
+-- A host's game lets a partner connect only while its player is "in" a Chronosis (the social manager's
+-- active lobby device, set from BeginInteraction to EndInteraction), puts the partner at that device and
+-- gives them its client loadout (RE-P051, RE-247). The lobby screen's choices are calls on the device and do
+-- nothing without one. So the key spawns a real one, 6 m ahead on the floor, facing the player, and uses it
+-- with its own OnInteract a second later, once its tick has switched it on (RE-247). A used one stays off,
+-- so each press spawns a fresh one; the mod's older ones are removed when the game is not in them.
+
+local CHRONOSIS = "/Game/Social/Gameplay/Lobby/BP_SocialLobbyDevice"
+local Coop = { devices = {}, last = "not used yet" }
+
+local function SocialManager()
+    if Valid(G.social) then return G.social end
+    G.social = Attempt(function() return FindFirstOf("TouristSocialManager") end)
+    return Valid(G.social) and G.social or nil
+end
+
+-- The Chronosis the game is in now (nil for none), or false when that can't be read.
+local function ActiveDevice()
+    local M = SocialManager()
+    if not M then return false end
+    local Ok, D = pcall(function() return M:GetActiveLobbyDevice() end)
+    if not Ok then return false end
+    return Valid(D) and D or nil
+end
+
+-- Removes the mod's own Chronoses the game is not in. When that can't be read, they are left in place: the
+-- social manager keeps a plain pointer to the one in use (RE-P051), so removing that one could break it.
+local function ClearDevices()
+    local Active = ActiveDevice()
+    for i = #Coop.devices, 1, -1 do
+        local D = Coop.devices[i]
+        if not Valid(D) then
+            table.remove(Coop.devices, i)
+        elseif Active ~= false and not Same(D, Active) then
+            pcall(function() D:K2_DestroyActor() end)
+            table.remove(Coop.devices, i)
+        end
+    end
+end
+
+local function OpenCoop(Ar)
+    local PC = G.pc
+    local Pawn = Valid(PC) and Attempt(function() return PC.Pawn end) or nil
+    if not Valid(Pawn) then
+        Out(Ar, "coop: no character yet")
+        return
+    end
+    if (G.role == "host" or G.role == "guest") and Valid(G.other) then
+        Out(Ar, "coop: you are in co-op already, and the game keeps every Chronosis off in a co-op game (RE-244)")
+        Notify(PC, "you are in co-op already")
+        return
+    end
+    local Class, Why = ClassOf(CHRONOSIS)
+    if not Class then
+        Out(Ar, "coop: the Chronosis could not be loaded: " .. tostring(Why))
+        return
+    end
+    ClearDevices()
+    local Here = Location(Pawn)
+    if not Here then
+        Out(Ar, "coop: your position could not be read")
+        return
+    end
+    local Rot = Attempt(function() return Pawn:K2_GetActorRotation() end)
+    local Yaw = Rot and tonumber(Attempt(function() return Rot.Yaw end)) or 0
+    local Feet = Attempt(function() return tonumber(Pawn.CapsuleComponent:GetScaledCapsuleHalfHeight()) end) or 90
+    local Spot = Core.SpotAhead(Here, Yaw, 600, Feet)
+    local Transform = { Rotation = Core.YawQuat(Yaw + 180), Translation = Spot, Scale3D = { X = 1, Y = 1, Z = 1 } }
+    local Statics = Cdo(PATH.engineStatics)
+    local Ok, Device = pcall(function() return Statics:BeginDeferredActorSpawnFromClass(PC, Class, Transform, 1, nil) end)
+    if not Ok or not Valid(Device) then
+        Out(Ar, "coop: the Chronosis could not be spawned: " .. tostring(Device))
+        return
+    end
+    local Done, Err = pcall(function() Statics:FinishSpawningActor(Device, Transform) end)
+    if not Done then
+        pcall(function() Device:K2_DestroyActor() end)
+        Out(Ar, "coop: finishing the Chronosis failed: " .. tostring(Err))
+        return
+    end
+    Coop.devices[#Coop.devices + 1] = Device
+    Coop.last = "a Chronosis put at " .. Fmt(Spot) .. ", used in a second"
+    Event("coop: " .. Coop.last)
+    Out(Ar, "coop: a Chronosis is in front of you; its lobby screen opens in a second")
+    ExecuteWithDelay(1000, function()
+        ExecuteInGameThread(function()
+            if not Valid(Device) then return end
+            local Used, Problem = pcall(function() Device:OnInteract(PC) end)
+            Coop.last = Used and "the Chronosis used: if no lobby screen opened, the game's own conditions do not hold (online, "
+                .. "multiplayer unlocked, not hurt, not in a challenge, not the first visit to the Swamp; RE-244)"
+                or ("using the Chronosis FAILED: " .. tostring(Problem))
+            Event("coop: " .. Coop.last)
+        end)
+    end)
+end
+
 -- The poll ------------------------------------------------------------------------------------------
 
 local function Poll()
@@ -995,6 +1095,7 @@ local function Poll()
     local PC = LocalController()
     local Biome, BiomeState = ReadBiome(PC)
     local WasInTower = G.inTower
+    if Biome ~= nil and G.biome ~= nil and Biome ~= G.biome and #Coop.devices > 0 then ClearDevices() end
     G.biome, G.biomeState = Biome, BiomeState
     -- An unreadable biome keeps the last answer, so a load in the middle of the Tower changes nothing.
     if Biome ~= nil then G.inTower = Core.InTower(Biome) end
@@ -1135,6 +1236,8 @@ local function Status(Ar)
         (Armed and ("waiting (" .. Armed.reason .. "): " .. tostring(G.waiting or Armed.waiting or "...")) or "nothing waiting") ..
         string.format("; %d done, %d given up; last: %s", Follow.done, Follow.gaveUp, Follow.last))
     Out(Ar, string.format("black screen fix: %s, %d fade-ins; last %s", Set.fade_fix and "on" or "off", Fade.count, Fade.last))
+    Out(Ar, string.format("co-op key %s%s: %s (%d Chronoses of the mod's in the world)",
+        Set.coop_modifier ~= "none" and (Set.coop_modifier .. "+") or "", Set.coop_key, Coop.last, #Coop.devices))
     local P = Stats.partner
     Out(Ar, string.format("panel: %s; kills: you %d, partner %d; your play mode: score %s, x%s; %s%s",
         Set.panel and "on" or "off", Stats.kills, Stats.otherKills, tostring(Stats.mine.score), tostring(Stats.mine.mult),
@@ -1159,6 +1262,8 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             Status(Ar)
         elseif Word == "go" then
             GoNow(Ar)
+        elseif Word == "coop" then
+            OpenCoop(Ar)
         elseif Word == "gates" then
             GatesStatus(Ar)
         elseif Word == "fadein" then
@@ -1180,7 +1285,7 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             RemovePanel()
             Out(Ar, "settings.lua read again (a new go key needs a restart)")
         else
-            Out(Ar, "usage: " .. COMMAND .. " [status|go|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload]")
+            Out(Ar, "usage: " .. COMMAND .. " [status|go|coop|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload]")
         end
     end)
     if not Ok then Out(Ar, COMMAND .. " " .. Word .. " failed: " .. tostring(Err)) end
@@ -1191,19 +1296,27 @@ end)
 
 LoadSettings(nil)
 
-local OkKey, ErrKey = pcall(function()
-    local K = Key[Set.go_key]
-    if K == nil then error("UE4SS has no key named " .. Set.go_key) end
-    local Handler = function() ExecuteInGameThread(function() pcall(GoNow, nil) end) end
-    local Modifier = ({ shift = "SHIFT", control = "CONTROL", alt = "ALT" })[Set.go_modifier]
-    if Modifier then
-        RegisterKeyBind(K, { ModifierKey[Modifier] }, Handler)
-    else
-        RegisterKeyBind(K, Handler)
-    end
-end)
-Out(nil, "go key " .. (Set.go_modifier ~= "none" and (Set.go_modifier .. "+") or "") .. Set.go_key .. ": " ..
-    tostring(OkKey) .. (OkKey and "" or (" " .. tostring(ErrKey))))
+local function BindKey(What, Name, ModifierName, Action)
+    local Ok, Err = pcall(function()
+        local K = Key[Name]
+        if K == nil then error("UE4SS has no key named " .. Name) end
+        local Handler = function() ExecuteInGameThread(function() pcall(Action, nil) end) end
+        local Modifier = ({ shift = "SHIFT", control = "CONTROL", alt = "ALT" })[ModifierName]
+        if Modifier then
+            RegisterKeyBind(K, { ModifierKey[Modifier] }, Handler)
+        else
+            RegisterKeyBind(K, Handler)
+        end
+    end)
+    Out(nil, What .. " " .. (ModifierName ~= "none" and (ModifierName .. "+") or "") .. Name .. ": " ..
+        tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+end
+if Set.coop_key == Set.go_key and Set.coop_modifier == Set.go_modifier then
+    Out(nil, "settings.lua: coop_key is go_key; the co-op key is left off (towercoop coop still works)")
+else
+    BindKey("co-op key", Set.coop_key, Set.coop_modifier, OpenCoop)
+end
+BindKey("go key", Set.go_key, Set.go_modifier, GoNow)
 Out(nil, Core.VERSION .. " loaded, untested: tether " .. (Set.tether_off and "off in the Tower" or "left to the game") ..
     ", go to host " .. (Set.follow and "on" or "by hand only") .. ", black screen fix " .. (Set.fade_fix and "on" or "off") ..
     ", panel " .. (Set.panel and "on" or "off") .. "; '" .. COMMAND .. "' for the status")

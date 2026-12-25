@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.2.1"
+Core.VERSION = "0.3.0"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -60,6 +60,8 @@ Core.DEFAULTS = {
     gate_margin = 1000,
     gate_wait_s = 15,
     client_triggers = "door",
+    coop_key = "HOME",
+    coop_modifier = "none",
 }
 
 local SPECS = {
@@ -84,6 +86,8 @@ local SPECS = {
     gate_margin = { kind = "number", min = 100, max = 10000 },
     gate_wait_s = { kind = "number", min = 5, max = 120 },
     client_triggers = { kind = "choice", choices = { "off", "door", "all" } },
+    coop_key = { kind = "key" },
+    coop_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
 }
 
 local function Has(List, Value)
@@ -219,6 +223,20 @@ end
 -- A box's half-extents grown by Margin on every side.
 function Core.GrowBox(Extent, Margin)
     return { X = Extent.X + Margin, Y = Extent.Y + Margin, Z = Extent.Z + Margin }
+end
+
+-- The co-op key (0.3.0) ------------------------------------------------------------------------------
+
+-- A spot Distance cm ahead of a player at Pos facing Yaw degrees, Drop cm lower (to its feet).
+function Core.SpotAhead(Pos, Yaw, Distance, Drop)
+    local A = math.rad(Yaw or 0)
+    return { X = Pos.X + Distance * math.cos(A), Y = Pos.Y + Distance * math.sin(A), Z = Pos.Z - (Drop or 0) }
+end
+
+-- The quaternion of a turn by Yaw degrees about Z, as an FTransform's Rotation wants it.
+function Core.YawQuat(Yaw)
+    local Half = math.rad(Yaw or 0) / 2
+    return { X = 0, Y = 0, Z = math.sin(Half), W = math.cos(Half) }
 end
 
 -- A world point in the space of an actor at Center turned by Yaw degrees (the tether trigger's teleport

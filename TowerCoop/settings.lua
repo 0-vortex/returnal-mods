@@ -50,4 +50,10 @@ return {
     -- "door" (the door room's load trigger: a guest who rides the door first loads the Tower) or "all"
     -- (every load trigger, and the sections' enter triggers; never the door room's enter trigger).
     client_triggers = "door",
+
+    -- 0.3.0, either PC, alone: the co-op key. It puts a Chronosis of the game's own in front of you and
+    -- uses it, so the lobby screen opens wherever you are: host, join or invite from there. The partner
+    -- appears at that Chronosis. It is also the way back in after a partner dropped (README, "The co-op key").
+    coop_key = "HOME",     -- any name of UE4SS's Key table
+    coop_modifier = "none", -- "none", "shift", "control" or "alt", held with coop_key
 }

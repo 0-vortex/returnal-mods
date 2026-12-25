@@ -1,6 +1,6 @@
-# TowerCoop 0.3.0: a real co-op Tower (step 3), the plan
+# TowerCoop 0.4.0: a real co-op Tower (step 3), the plan
 
-Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/reverse-engineering/priority/README.md`). Nothing here is built yet: it waits for the user's go-ahead and for the answers listed under "Open". Steps 1 and 2 are TowerCoop 0.1.0 and 0.2.0.
+Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/reverse-engineering/priority/README.md`). Nothing here is built yet: it waits for the user's go-ahead and for the answers listed under "Open". Steps 1 and 2 are TowerCoop 0.1.0 to 0.2.1; 0.3.0 adds the co-op key the user asked for.
 
 ## What "real co-op" needs, and what the game offers
 

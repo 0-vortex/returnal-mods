@@ -111,6 +111,7 @@ local function Pawn(Name, Pos, Role)
         SetSafeLocationAndRotationWithoutAuthority = function(Self, L) Self.__safe = { X = L.X, Y = L.Y, Z = L.Z } end,
     }).Make(P)
     P.SafeLocationComponent.__safe = { X = Pos.X, Y = Pos.Y, Z = Pos.Z }
+    P.CapsuleComponent = Fake.Class("CapsuleComponent", nil, { GetScaledCapsuleHalfHeight = function() return 90 end }).Make(P)
     return P
 end
 
@@ -256,6 +257,15 @@ local function MakeDoor()
     return C, D
 end
 
+-- The Chronosis and the social manager (RE-P051).
+rawset(Key, "HOME", "HOME")
+local Devices = {}
+Fake.Class("BP_SocialLobbyDevice_C", "/Game/Social/Gameplay/Lobby/BP_SocialLobbyDevice.BP_SocialLobbyDevice_C", {
+    OnInteract = function(Self, Who) Self.__usedBy = Who end,
+    K2_DestroyActor = function(Self) rawset(Self, "__alive", false) end,
+}, function(D) Devices[#Devices + 1] = D end)
+Fake.Class("TouristSocialManager", nil, { GetActiveLobbyDevice = function() return W.activeDevice end }).Make(nil, "TouristSocialManager_0")
+
 local Panels = {}
 local TextBlock = Fake.Class("TextBlock", nil, { SetJustification = function(Self, J) Self.Justification = J end })
 Fake.Class("WBP_BorderHeadingText_C", "/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C", {
@@ -298,7 +308,12 @@ local Ok, RunErr = pcall(Chunk)
 Check("main.lua runs", Ok, RunErr)
 Check("loaded line", Logged("[TowerCoop] " .. Version .. " loaded, untested") ~= nil, Fake.log[#Fake.log])
 Check("settings.lua read without a warning", Logged("settings.lua:") == nil and Logged("the defaults are used") == nil)
-Check("the go key", #Fake.keybinds == 1 and Fake.keybinds[1].key == "F3" and Logged("go key F3: true"))
+local function KeyOf(Name)
+    for _, K in ipairs(Fake.keybinds) do if K.key == Name then return K end end
+    return nil
+end
+Check("the go key", KeyOf("F3") ~= nil and Logged("go key F3: true") ~= nil)
+Check("the co-op key", KeyOf("HOME") ~= nil and Logged("co-op key HOME: true") ~= nil)
 Check("ClientMessage hooked at load", Fake.hooks["/Script/Engine.PlayerController:ClientMessage"] ~= nil)
 Check("nothing polls before the first pawn restart", #Fake.queue == 0)
 
@@ -428,7 +443,7 @@ if Scenario == "guest" then
 
     -- The go key, and the game's tether as the method.
     Me.__pos = { X = 500, Y = 0, Z = 0 }
-    Fake.keybinds[1].handler()
+    KeyOf("F3").handler()
     Fake.Run(0.5)
     Check("the go key moves at once", Distance(Me.__pos, Other.__pos) < 200)
     Check("the go key also clears a black screen", #W.fades == 3)
@@ -475,8 +490,13 @@ elseif Scenario == "host" then
     local Notices = #W.notices
     Fake.Run(2)
     Check("once", #W.notices == Notices)
+    -- The co-op key while in co-op: the game keeps every Chronosis off then.
+    KeyOf("HOME").handler()
+    Fake.Run(1.5)
+    Check("the co-op key in co-op only says so", #Devices == 0 and W.notices[#W.notices]:find("in co-op already", 1, true) ~= nil,
+        W.notices[#W.notices])
     -- The go key on the host.
-    Fake.keybinds[1].handler()
+    KeyOf("F3").handler()
     Fake.Run(0.3)
     Check("the go key on the host says it is the guest's", W.notices[#W.notices]:find("only the guest", 1, true) ~= nil)
     -- A new climb (another play mode): kills start again.
@@ -548,6 +568,32 @@ elseif Scenario == "gates" then
     Check("alone again: the door room's triggers are host-only", Load1.CanBeTriggeredByClient == false and Gate1.CanBeTriggeredByClient == false)
     Check("alone again: no tether trigger", Gate1.BiomeTransitionTetherTrigger == nil)
 else -- solo
+    -- The co-op key: a Chronosis 6 m ahead, on the floor, used a second later.
+    KeyOf("HOME").handler()
+    Fake.Run(0.5)
+    local D1 = Devices[1]
+    Check("the co-op key puts a Chronosis 6 m ahead at the feet", D1 ~= nil and math.abs(D1.__at.X - 500) < 1e-6
+        and math.abs(D1.__at.Y - 600) < 1e-6 and math.abs(D1.__at.Z + 90) < 1e-6 and D1.__deferred == false,
+        D1 and string.format("%g %g %g", D1.__at.X, D1.__at.Y, D1.__at.Z))
+    Check("not used before its tick has switched it on", D1 and D1.__usedBy == nil)
+    Fake.Run(1)
+    Check("then used with OnInteract by this PC's controller", D1 and D1.__usedBy == PC)
+    -- Pressed again while the game is in the first: the first stays, a second is put.
+    W.activeDevice = D1
+    KeyOf("HOME").handler()
+    Fake.Run(1.5)
+    Check("a Chronosis the game is in is never removed", #Devices == 2 and rawget(D1, "__alive") ~= false)
+    -- And again once the game is in none: the mod's older ones go.
+    W.activeDevice = nil
+    Fake.Command("towercoop coop")
+    Fake.Run(1.5)
+    Check("the mod's Chronoses the game is not in are removed", #Devices == 3 and rawget(D1, "__alive") == false
+        and rawget(Devices[2], "__alive") == false and rawget(Devices[3], "__alive") ~= false)
+    -- A biome change takes the rest with it, when the game is not in them.
+    W.biome = 2
+    Fake.Run(0.6)
+    Check("a new biome removes the mod's Chronosis", rawget(Devices[3], "__alive") == false)
+    W.biome = 1
     Fake.Run(3)
     Check("alone: no panel", Panel() == nil)
     Check("alone: nothing sent", #W.signals == 0 and #W.messages == 0)

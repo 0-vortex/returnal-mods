@@ -87,6 +87,14 @@ return function(Core, Print)
         and Point.Z == 50, string.format("%g %g %g", Point.X, Point.Y, Point.Z))
     Point = Core.ToLocal({ X = 0, Y = 0, Z = 0 }, 0, { X = 5, Y = -3, Z = 1 })
     Check("gates: no turn, no change", Point.X == 5 and Point.Y == -3 and Point.Z == 1)
+    -- The co-op key (0.3.0).
+    local Ahead = Core.SpotAhead({ X = 100, Y = 0, Z = 500 }, 90, 600, 90)
+    Check("coop: 6 m ahead at the feet", math.abs(Ahead.X - 100) < 1e-9 and math.abs(Ahead.Y - 600) < 1e-9 and Ahead.Z == 410,
+        string.format("%g %g %g", Ahead.X, Ahead.Y, Ahead.Z))
+    local Q = Core.YawQuat(180)
+    Check("coop: a half turn's quaternion", math.abs(Q.Z - 1) < 1e-9 and math.abs(Q.W) < 1e-9 and Q.X == 0 and Q.Y == 0)
+    Q = Core.YawQuat(0)
+    Check("coop: no turn", Q.Z == 0 and Q.W == 1)
     Check("thousands", Core.Thousands(0) == "0" and Core.Thousands(999) == "999" and Core.Thousands(1000) == "1,000"
         and Core.Thousands(1234567) == "1,234,567" and Core.Thousands(-4500) == "-4,500" and Core.Thousands(nil) == "-",
         Core.Thousands(1234567))
