@@ -731,7 +731,7 @@ local function RuleRows(Ctx)
         Rows[#Rows + 1] = P
     end
     local S = type(C.seeds) == "table" and C.seeds or nil
-    local Layouts = Bool("seeds_enabled", "Fixed layouts", "Off: the seeds below stay in the set, and the game makes every layout.",
+    local Layouts = Bool("seeds_enabled", "Fixed layouts", "Off: the seeds below stay in the set, and the game makes every layout of the six biomes (the Tower's: Tower layouts, below).",
         S ~= nil and S.enabled ~= false, "off", "on")
     Layouts.section = "Layouts"
     Rows[#Rows + 1] = Layouts
@@ -782,13 +782,25 @@ local function RuleRows(Ctx)
     local Start = { id = "tower_start", label = "Start weapon",
         help = "The gun the Tower's door hands out, at every restart inside the Tower too; the game's own: the Modified Sidearm SD-M8.",
         values = Starts, index = StartIndex, rows = StartRows }
+    -- The Tower's fixed layouts (0.9.0): on, or the game's own with the seeds kept as the set has them. As
+    -- srk_seeds' TowerNormalize reads it: off once an enabled key is anything but true.
+    local Lists = Part and type(Part.layouts) == "table" and Part.layouts or nil
+    local ListsOn = true
+    for K, V in pairs(Lists or {}) do
+        if type(K) == "string" and Key(K) == "enabled" and V ~= true then ListsOn = false end
+    end
+    local TowerLayouts = Bool("tower_layouts", "Tower layouts",
+        "Fixed: each Tower section gets a seed of the set's list for its phase. The game's own: the seeds stay in the set, and the game makes every Tower layout.",
+        ListsOn, "the game's own", "fixed")
     if not Part then
         Only.values, Only.index = { "(no Tower part)" }, 1
         Start.values, Start.index = { "(no Tower part)" }, 1
     end
-    Only.section, Start.section = "Tower of Sisyphus", "Tower of Sisyphus"
+    if not Lists then TowerLayouts.values, TowerLayouts.index = { "(no Tower layouts)" }, 1 end
+    Only.section, Start.section, TowerLayouts.section = "Tower of Sisyphus", "Tower of Sisyphus", "Tower of Sisyphus"
     Rows[#Rows + 1] = Only
     Rows[#Rows + 1] = Start
+    Rows[#Rows + 1] = TowerLayouts
     return Section(Rows, "Rules of ui")
 end
 
@@ -900,6 +912,13 @@ function UI.Choose(Ctx, Id, Index)
         local Row = R.rows[Index]
         if Row == nil then return nil end -- the custom value: what the set has now
         C.tower.start_weapon = Row and Core.WeaponName(Row) or nil
+    elseif Id == "tower_layouts" then
+        local Lists = type(C.tower) == "table" and C.tower.layouts or nil
+        if type(Lists) ~= "table" then return nil end
+        for K in pairs(Lists) do
+            if type(K) == "string" and Key(K) == "enabled" then Lists[K] = nil end
+        end
+        if Index == 1 then Lists.enabled = false end
     else
         return nil
     end

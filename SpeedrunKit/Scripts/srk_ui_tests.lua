@@ -187,6 +187,20 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     Check("without a part the Tower rows have one value", #RowOf(UI.Rows(C), "tower_only").values == 1
         and #RowOf(UI.Rows(C), "tower_start").values == 1)
     Check("the page keeps its rows", #UI.Rows(C) == #UI.Rows(Ctx({ tower = { only = true } })))
+    -- The Tower's fixed layouts (0.9.0): their own row, which keeps the seeds.
+    local Lists = Ctx({ tower = { layouts = { phase1 = { 4183399820 }, later = 2929453093 } } })
+    Check("the Tower layouts row", #RowOf(UI.Rows(Lists), "tower_layouts").values == 2
+        and RowOf(UI.Rows(Lists), "tower_layouts").index == 2 and #RowOf(UI.Rows(C), "tower_layouts").values == 1
+        and #RowOf(UI.Rows(Ctx({ tower = {} })), "tower_layouts").values == 1)
+    local ListsOff = UI.Choose(Lists, "tower_layouts", 1)
+    Check("Tower layouts off", ListsOff and ListsOff.rules.tower.layouts.enabled == false
+        and ListsOff.rules.tower.layouts.phase1[1] == 4183399820 and ListsOff.rules.tower.layouts.later == 2929453093)
+    local Written = Ctx({ tower = { layouts = { Enabled = false, phase2 = 1951375291 } } })
+    Check("Tower layouts off as written", RowOf(UI.Rows(Written), "tower_layouts").index == 1)
+    local ListsOn = UI.Choose(Written, "tower_layouts", 2)
+    Check("Tower layouts on again", ListsOn and ListsOn.rules.tower.layouts.Enabled == nil
+        and ListsOn.rules.tower.layouts.enabled == nil and ListsOn.rules.tower.layouts.phase2 == 1951375291)
+    Check("no Tower layouts to switch", UI.Choose(Ctx({ tower = {} }), "tower_layouts", 2) == nil)
     Check("the set row", (UI.Choose(C, "set", IndexOf(UI.SetNames("ui"), "glitched")) or {}).set == "glitched")
     Check("practice 12", (UI.Choose(C, "practice", 14) or {}).level == 12)
     Check("practice off", (UI.Choose(Ctx({}, { practice = 3 }), "practice", 1) or {}).kind == "practice"

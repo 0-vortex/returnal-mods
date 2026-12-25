@@ -208,6 +208,41 @@ local function FileText(Path)
     return Text
 end
 
+-- What the console commands do, shared with the Settings page (srk_menu.lua). One table, so it costs one
+-- local of the main chunk, which is near Lua's limit of 200.
+local Actions = {}
+
+-- A file of the SpeedrunKit folder, written whole: to NAME.tmp, then moved over the old one. Where a move
+-- can't replace a file (Windows), the old one is moved aside first and put back if the move fails, so a
+-- failed write never loses it (the review, 25 Dec 2026). True, or false and why.
+function Actions.Write(Relative, Text)
+    local Folder, Sep = ModFolder()
+    if not Folder then return false, "could not find the SpeedrunKit folder" end
+    if type(io) ~= "table" or not io.open or type(os) ~= "table" or not os.rename then return false, "UE4SS gives no file access" end
+    local Path = Folder .. Sep .. (Relative:gsub("/", Sep))
+    local Tmp, Aside = Path .. ".tmp", Path .. ".old"
+    local F, Err = io.open(Tmp, "wb")
+    if not F then return false, "could not write " .. Tmp .. ": " .. tostring(Err) end
+    local Wrote, WriteErr = F:write(Text)
+    local Closed, CloseErr = F:close()
+    if not (Wrote and Closed) then
+        os.remove(Tmp)
+        return false, "could not write " .. Tmp .. ": " .. tostring(WriteErr or CloseErr)
+    end
+    if os.rename(Tmp, Path) then return true end
+    os.remove(Aside)
+    local Had = os.rename(Path, Aside)
+    local Moved, MoveErr = os.rename(Tmp, Path)
+    if Moved then
+        if Had then os.remove(Aside) end
+        return true
+    end
+    local Back = Had and os.rename(Aside, Path)
+    os.remove(Tmp)
+    return false, "could not move " .. Tmp .. " to " .. Path .. ": " .. tostring(MoveErr)
+        .. ((Had and not Back) and ("; the old file is kept as " .. Aside) or "")
+end
+
 -- The set named in settings.lua, or "default"; the Settings page's choice (state/page.lua) wins, unless
 -- settings.lua was changed by hand after it (srk_ui's Effective).
 local function StartSet()
@@ -836,9 +871,23 @@ local function WatchLayoutLoad(Mine, Try)
             local F = Layout.inFlight
             if Layout.watch ~= Mine or not F then return end
             local Text = LayoutStatus()
-            -- A Tower section ends with a status of its own only: from phase 2 on the biome stays 14, and may
-            -- be running all along (0.9.0).
-            local Now = (not F.biome.tower) and { biome = CurrentBiome(), state = CurrentBiomeState() } or nil
+            local Now = nil
+            if not F.biome.tower then
+                Now = { biome = CurrentBiome(), state = CurrentBiomeState() }
+            else
+                -- A Tower section ends with a status of its own: from phase 2 on the biome stays 14, and may be
+                -- running all along (0.9.0). One given the seed of the load before ends with that load's status,
+                -- so it is over once the watch has seen the load under way (a status in between, or the section's
+                -- biome out of Running) and then a finished status with the biome running; it isn't kept 60 s
+                -- with the seed forced and the fallback off (the review, 25 Dec 2026).
+                local Final = Seeds.ParseStatus(Text)
+                local BiomeState = CurrentBiome() == F.biome.ebiome and CurrentBiomeState() or nil
+                if (type(Text) == "string" and not Final) or (BiomeState ~= nil and BiomeState ~= 2) then
+                    F.loading = true
+                elseif F.loading and Final and not Final.error and BiomeState == 2 then
+                    Now = { biome = F.biome.ebiome, state = 2 }
+                end
+            end
             local Result = Seeds.Outcome(F, Text, F.before, Now)
             if Result then
                 local P = Seeds.ParseStatus(Text)
@@ -1051,21 +1100,16 @@ local function TimerPath()
     return Folder .. Sep .. "state" .. Sep .. "timer.lua"
 end
 
--- state/timer.lua, written at a fresh cycle and at each split.
+-- state/timer.lua, written at a fresh cycle and at each split, whole (Actions.Write): a crash while it is
+-- written leaves the timer saved before (the review, 25 Dec 2026).
 local function SaveTimerFile()
     if not Ov.timer then return end
-    local Path = TimerPath()
-    local F = nil
-    if Path and type(io) == "table" and io.open then F = io.open(Path, "w") end
-    if not F then
-        if not Ov.ioWarned then
-            Ov.ioWarned = true
-            Out(nil, "overlay: the run timer can't be saved to " .. tostring(Path) .. ", so after a relaunch it shows - until the next fresh cycle")
-        end
-        return
+    local Ok, Err = Actions.Write("state/timer.lua", Overlay.SaveTimer(Ov.timer))
+    if not Ok and not Ov.ioWarned then
+        Ov.ioWarned = true
+        Out(nil, "overlay: the run timer can't be saved to " .. tostring(TimerPath()) .. " (" .. tostring(Err)
+            .. "), so after a relaunch it shows - until the next fresh cycle")
     end
-    F:write(Overlay.SaveTimer(Ov.timer))
-    F:close()
 end
 
 local function LoadTimerFile()
@@ -2738,18 +2782,34 @@ function View.Family(Mode)
     return View.settings.stamp_alphabet == "split" and "split" or "stamp"
 end
 
+-- The viewport's size in pixels, or nil when it can't be read.
+function View.Viewport(PC)
+    local Width, Height = nil, nil
+    pcall(function()
+        local Size = StaticFindObject(LAYOUT_LIB):GetViewportSize(PC)
+        Width, Height = tonumber(Size.X), tonumber(Size.Y)
+    end)
+    if Width and Height and Width > 0 and Height > 0 then return Width, Height end
+    return nil
+end
+
 local function EnsureWidget(MayLook)
     local Family = View.Family(View.Shown and View.Shown() or View.mode)
     local function Alive(W) return Valid(W) and Attempt(function() return W:IsInViewport() end) == true end
-    if Alive(View.widget) and (Family ~= "split" or Alive(View.widget2)) then return View.widget end
+    if Alive(View.widget) and (Family ~= "split" or Alive(View.widget2)) then
+        -- Placed for the viewport's size then: a new size (the window mode, the resolution, a resized window)
+        -- places them again, checked on the slow ticks (the review, 25 Dec 2026).
+        if not MayLook then return View.widget end
+        local Width, Height = View.Viewport(PlayerController(false))
+        local Was = View.placedSize
+        if not Width or (Was and math.abs(Width - Was[1]) < 1 and math.abs(Height - Was[2]) < 1) then return View.widget end
+    end
     View.Drop()
     local PC = PlayerController(MayLook)
     if not PC then return nil end
-    local Width, Height = 1920, 1080
-    pcall(function()
-        local Size = StaticFindObject(LAYOUT_LIB):GetViewportSize(PC)
-        Width, Height = Size.X, Size.Y
-    end)
+    local Width, Height = View.Viewport(PC)
+    View.placedSize = Width and { Width, Height } or nil
+    Width, Height = Width or 1920, Height or 1080
     View.placed = Family
     if Family == "split" then
         local Small = View.settings.stamp_size
@@ -3463,10 +3523,6 @@ local function Command(Name, Action)
     end)
 end
 
--- What the console commands do, shared with the Settings page (srk_menu.lua). One table, so it costs one
--- local of the main chunk, which is near Lua's limit of 200.
-local Actions = {}
-
 -- srk_apply's and srk_off's: the set's rules again, or the game's own rolls until then.
 function Actions.Off(Off, Ar)
     if Off then
@@ -3517,27 +3573,6 @@ end
 -- The overlay's mode now, like its key.
 function Actions.Mode(Mode) SetMode(Mode) end
 
--- A file of the SpeedrunKit folder, written whole: to NAME.tmp, then moved over the old one. True, or
--- false and why.
-function Actions.Write(Relative, Text)
-    local Folder, Sep = ModFolder()
-    if not Folder then return false, "could not find the SpeedrunKit folder" end
-    if type(io) ~= "table" or not io.open or type(os) ~= "table" or not os.rename then return false, "UE4SS gives no file access" end
-    local Path = Folder .. Sep .. (Relative:gsub("/", Sep))
-    local Tmp = Path .. ".tmp"
-    local F, Err = io.open(Tmp, "wb")
-    if not F then return false, "could not write " .. Tmp .. ": " .. tostring(Err) end
-    local Wrote, WriteErr = F:write(Text)
-    F:close()
-    if not Wrote then
-        os.remove(Tmp)
-        return false, "could not write " .. Tmp .. ": " .. tostring(WriteErr)
-    end
-    os.remove(Path)
-    local Moved, MoveErr = os.rename(Tmp, Path)
-    if not Moved then return false, "could not move " .. Tmp .. " to " .. Path .. ": " .. tostring(MoveErr) end
-    return true
-end
 
 -- The settings in effect for the next start: settings.lua's with the Settings page's choices over them
 -- (srk_ui's Effective), and whether they are; state/page.lua's table; settings.lua's text.

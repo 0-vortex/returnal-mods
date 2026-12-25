@@ -275,7 +275,7 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
   - each Disgorger: allowed, or replaced by an allowed one (`disabled_consumables`);
   - a weapon, then its alt-fire, its four tiers and one trait it never rolls: the game's own, or one of the pool by name;
   - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` show as "103 seeds"), and the other story states;
-  - the Tower part, Tower only, and the Tower's start weapon.
+  - the Tower part, Tower only, the Tower's start weapon, and its fixed layouts on or off (0.9.0: the seeds stay as the set has them; "Fixed layouts" above covers the six biomes only).
 
   A rule the page can't show by itself, such as a pool with chances (`{ ["Leech Rounds"] = 1, ["Payload Rounds"] = 0.5 }`), shows as `custom: ...` and stays as it is until you pick another value.
 
