@@ -74,7 +74,7 @@ A press is refused, with nothing pressed, in each case below. The log says which
 - The daily challenge is running, or you are in the Tower of Sisyphus while the game is online. Both feed online leaderboards. In the Tower offline, the key works.
 - The game is paused, or a game screen is up: a menu, the map, photo mode and so on. The tutorial frame is the one exception, since play goes on under it.
 - The loading screen is up.
-- The game ignores movement input, as in a cinematic, or your character's control flags are set, as during a ledge vault. The game refuses the abilities there itself; the mod only says so first.
+- The game ignores movement input, as in a cinematic, or your character's control flags are set: during a ledge vault, a mist elevator ride (a Tower elevator and a rabbit hole too) and while you hold a door that needs several players. The game refuses the dash and the jump there itself; the mod only says so first (RE-P056).
 - The game took up the press more than 0.25 s late, as in a hitch.
 
 When one of these comes up while a press is under way, the later presses are skipped, and what was pressed is always let go.
