@@ -31,6 +31,8 @@ Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/r
 
 ## The score: the user's decision, and what it needs first
 
+**Settled (25 Dec): no score at all in co-op** (the user's choice; `coop_scoring = "none"`, 0.4.1). So the choices A, B and C below are moot: a co-op climb has no play mode from the moment it has a partner, and the panel shows both players' kills. When step 3 gives the guest its own start-elevator ride, the guest's PC would get a play mode of its own, and the same guard empties it there.
+
 **Built in 0.4.0** (RE-P054): `coop_scoring` "none" (no play mode in a climb begun in co-op) or "display" (the score shown, nothing sent); either way the play mode is emptied just before the end of a climb that had a partner. What follows is how it was decided.
 
 **Decided (25 Dec): a modded co-op climb stays off the Tower's leaderboard.** That means neither the host's score nor a guest play mode's, because the board is for solo climbs. So the first piece of 0.4.0 is a stop on the submission, as narrow as it can be. It must not zero a score, as Str4ng3's mod does, and must write nothing else. From RE-P029, the chain is:

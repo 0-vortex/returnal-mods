@@ -423,6 +423,11 @@ return function(Core, Print)
         Check("panel: no line from the host yet", Text:find("no line from the host's PC yet", 1, true) ~= nil, Text)
         Text = Core.PanelText(nil, nil, 0)
         Check("panel: nothing known", #Lines(Text) == 3 and Text:find("Partner", 1, true) ~= nil, Text)
+        -- No score at all in co-op (coop_scoring "none"): kills only.
+        Text = Core.PanelText({ kills = 3, score = 500, mult = 2 }, { kills = 4, none = true }, 0, "Guest", true)
+        L = Lines(Text)
+        Check("panel: kills only", #L == 3 and L[1]:find("KILLS", 1, true) and not Text:find("SCORE", 1, true)
+            and not Text:find("500", 1, true) and L[2]:find("^You%s+3$") and L[3]:find("^Guest%s+4$"), Text)
     end
 
     return Passed, Failed

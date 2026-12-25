@@ -19,17 +19,22 @@ if not Scenario then
     os.exit(#Failed == 0 and 0 or 1)
 end
 
-local Root = "/repo/TowerCoop"
-if Scenario == "gates" then
-    assert(os.execute("rm -rf /tmp/tc-gates && cp -r /repo/TowerCoop /tmp/tc-gates"))
-    local F = assert(io.open("/tmp/tc-gates/settings.lua", "rb"))
+-- Each scenario runs on its own copy of the folder, so a setting can be changed for it.
+local Root = "/tmp/tc-" .. Scenario
+assert(os.execute("rm -rf " .. Root .. " && cp -r /repo/TowerCoop " .. Root))
+local function EditSettings(From, To)
+    local F = assert(io.open(Root .. "/settings.lua", "rb"))
     local Text = F:read("a")
     F:close()
-    Text = Text:gsub('client_triggers = "door"', 'client_triggers = "all"'):gsub('coop_scoring = "none"', 'coop_scoring = "display"')
-    F = assert(io.open("/tmp/tc-gates/settings.lua", "wb"))
-    F:write(Text)
+    local New, N = Text:gsub(From, To)
+    assert(N == 1, "settings.lua has no " .. From)
+    F = assert(io.open(Root .. "/settings.lua", "wb"))
+    F:write(New)
     F:close()
-    Root = "/tmp/tc-gates"
+end
+if Scenario == "gates" then
+    EditSettings('client_triggers = "door"', 'client_triggers = "all"')
+    EditSettings('coop_scoring = "none"', 'coop_scoring = "display"')
 end
 package.path = "/repo/tools/lua/fake/?.lua;" .. Root .. "/Scripts/?.lua;" .. package.path
 local Fake = require("ue4ss")
@@ -451,18 +456,31 @@ if Scenario == "guest" then
     Fake.Run(2)
     Check("the guest's PC sends nothing", #W.signals == 0 and Logged("were not sent") == nil)
     local P = Panel()
-    Check("before the host's line: its kills counted here", P and P.__text and P.__text:find("Host", 1, true)
+    local function RowsOf(W2)
+        local Out2 = {}
+        for L in ((W2 and W2.__text) or ""):gmatch("[^\n]+") do Out2[#Out2 + 1] = L end
+        return Out2
+    end
+    local Rows = RowsOf(P)
+    -- No score at all in co-op (coop_scoring "none", the default): kills only, counted on this PC.
+    Check("the panel is up in the Tower", P ~= nil)
+    Check("no score: the panel shows kills only", Rows[1] and Rows[1]:find("KILLS", 1, true) and not (P.__text):find("SCORE", 1, true), P and P.__text)
+    Check("no score: the guest's kills and the host's, counted here", Rows[2] and Rows[2]:find("^You%s+2$") ~= nil
+        and Rows[3] and Rows[3]:find("^Host%s+1$") ~= nil, P and P.__text)
+    -- With coop_scoring "display": the host's line.
+    EditSettings('coop_scoring = "none"', 'coop_scoring = "display"')
+    Fake.Command("towercoop reload")
+    Fake.Run(0.6)
+    P = Panel()
+    Check("display: before the host's line, its kills counted here", P and P.__text and P.__text:find("Host", 1, true)
         and P.__text:find("no line from the host's PC yet", 1, true), P and P.__text)
-    -- The host's line arrives.
     Fire("/Script/Engine.PlayerController:ClientMessage", Param(PC), Param("TowerCoop1 n=3 k=4 s=900 m=1.20"), Param(FName("TowerCoop")))
     Fire("/Script/Engine.PlayerController:ClientMessage", Param(PC), Param("Some other console line"), Param(FName("None")))
     Fake.Run(0.6)
     P = Panel()
-    Check("the panel is up in the Tower", P ~= nil)
-    local Rows = {}
-    for L in ((P and P.__text) or ""):gmatch("[^\n]+") do Rows[#Rows + 1] = L end
-    Check("the guest's row: two kills, no score", Rows[2] and Rows[2]:find("^You%s+2%s+none") ~= nil, Rows[2])
-    Check("the host's row: its line", Rows[3] and Rows[3]:find("^Host%s+4%s+900%s+x1.2") ~= nil, Rows[3])
+    Rows = RowsOf(P)
+    Check("display: the guest's row: two kills, no score", Rows[2] and Rows[2]:find("^You%s+2%s+none") ~= nil, Rows[2])
+    Check("display: the host's row: its line", Rows[3] and Rows[3]:find("^Host%s+4%s+900%s+x1.2") ~= nil, Rows[3])
     Check("the panel sits upper left", P and P.__at and P.__at.X == 16 and math.abs(P.__at.Y - 216) < 1e-6 and P.__align.X == 0)
     -- Nothing is ever written to the play mode.
     Check("the play mode is only read", rawget(PlayMode, "TotalScore") == nil)
@@ -507,7 +525,20 @@ elseif Scenario == "host" then
     local GuestAdrenaline = Obj("AdrenalineComponent", nil, { GetOwner = function() return Other end })
     Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(Adrenaline))
     for _ = 1, 3 do Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(GuestAdrenaline)) end
+    -- No score at all in co-op (the default): a climb with a partner loses its play mode, sends no line.
     TowerManager.PlayMode, W.score, W.mult = PlayMode, 4200, 2
+    W.playModes[#W.playModes + 1] = PlayMode
+    Fake.Run(2)
+    Check("no score: a climb a partner is in loses its play mode", rawget(TowerManager, "PlayMode") == nil
+        and Logged("a partner in this climb: no score from here") ~= nil)
+    Check("no score: no line to the guest", #W.messages == 0, #W.messages)
+    local P0 = Panel()
+    Check("no score: kills only on the host's panel", P0 and P0.__text:find("^CO%-OP%s+KILLS\nYou%s+1\nGuest%s+3$") ~= nil, P0 and P0.__text)
+    -- With coop_scoring "display": the host's numbers go to the guest's controller.
+    EditSettings('coop_scoring = "none"', 'coop_scoring = "display"')
+    Fake.Command("towercoop reload")
+    rawset(PlayMode, "__alive", true)
+    TowerManager.PlayMode = PlayMode
     Fake.Run(2)
     local M = W.messages[#W.messages]
     Check("the host's line goes to the guest with ClientMessage", M and M.text:find("k=1 s=4200 m=2.00", 1, true) ~= nil, M and M.text)
@@ -601,6 +632,8 @@ elseif Scenario == "host" then
     Fake.Run(1.5)
     Check("a new play mode starts the kills again", Logged("the kills start again from 0") ~= nil)
     -- Off the leaderboard, coop_scoring "none": a climb begun in co-op has no play mode at all.
+    EditSettings('coop_scoring = "display"', 'coop_scoring = "none"')
+    Fake.Command("towercoop reload")
     Check("the leaderboard stop's hooks are in", Logged("hook /Script/Returnal.TimelessTowerManager:EndTimelessTower: true") ~= nil)
     local Mode = BeginClimb()
     Check("a climb begun in co-op has its play mode emptied", rawget(TowerManager, "PlayMode") == nil)
@@ -608,7 +641,7 @@ elseif Scenario == "host" then
     Check("and collected, so its handlers are gone", rawget(Mode, "__alive") == false and Logged("the play mode is gone") ~= nil)
     Fake.Run(2)
     local Panel3 = Panel()
-    Check("the panel shows no score for it", Panel3 and Panel3.__text:find("^CO%-OP.-\nYou%s+%d+%s+%-") ~= nil, Panel3 and Panel3.__text)
+    Check("the panel shows no score for it", Panel3 and not Panel3.__text:find("SCORE", 1, true), Panel3 and Panel3.__text)
     EndClimb()
     Check("its end sends nothing", W.submitted == false)
 elseif Scenario == "gates" then

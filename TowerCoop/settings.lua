@@ -68,6 +68,7 @@ return {
     --   multiplier on the HUD, no local best, none of the Tower's activity flags, nothing sent;
     -- "display": the score shows during the climb, and the local best and the Tower's flags are written as
     --   in a solo climb, but nothing is sent when it ends.
-    -- Either way a climb with a partner at any point sends nothing at its end.
+    -- Either way a climb with a partner at any point sends nothing at its end. "none" is the user's choice
+    -- (25 Dec): no score at all in co-op, and the panel shows kills only.
     coop_scoring = "none",
 }

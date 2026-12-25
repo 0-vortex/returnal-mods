@@ -1,4 +1,4 @@
--- TowerCoop 0.4.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.4.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -31,8 +31,9 @@
 --   back in after a partner dropped.
 -- The partner's loadout kept (0.3.1, host): maximum health, proficiency and modifiers given back at a rejoin.
 -- Off the leaderboard (0.4.0, both PCs): a climb that had a partner at any point sends no score when it ends,
---   since TimelessTowerManager.PlayMode is emptied just before the manager's end (RE-P054); with
---   coop_scoring "none" a climb started in co-op gets no play mode at all.
+--   since TimelessTowerManager.PlayMode is emptied just before the manager's end (RE-P054). With
+--   coop_scoring "none", the user's choice (no score at all in co-op), a climb has no play mode from the
+--   moment it has a partner, and the panel shows kills only.
 --
 -- Console: towercoop [status|go|coop|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no files written, no save data. Every game call is in pcall.
@@ -575,6 +576,7 @@ local function StatsTick(Now, PC, Other)
         mult = Mode and Attempt(function() return tonumber(Mode:GetCurrentScoreMultiplier()) end) or nil,
     }
     if G.role ~= "host" then return end -- the guest's PC has no score to send (RE-P050)
+    if Set.coop_scoring == "none" then return end -- no score in co-op: both PCs count both players' kills
     local Line = Core.StatsLine(Stats.mine)
     if not Core.ShouldSend(Stats.sent, Now, Line) then return end
     local Ok, Why = Send(Other, Core.Encode(Stats.mine, Stats.seq + 1))
@@ -648,7 +650,7 @@ local function PanelTick(Now, PC)
         Partner = Line and { kills = Line.kills or Stats.otherKills, score = Line.score, mult = Line.mult, at = Line.at }
             or { kills = Stats.otherKills, waiting = true }
     end
-    local Text = Core.PanelText(Mine, Partner, Now, G.role == "host" and "Guest" or "Host")
+    local Text = Core.PanelText(Mine, Partner, Now, G.role == "host" and "Guest" or "Host", Set.coop_scoring == "none")
     if Text ~= Panel.text and pcall(function() W:SetText(FText(Text)) end) then Panel.text = Text end
 end
 
@@ -1366,6 +1368,10 @@ local function Poll()
     if G.inTower and InCoopNow() then
         if not Board.coop and Valid(PlayMode(PC)) then Event("leaderboard: a partner in this climb: it will send nothing when it ends") end
         Board.coop = true
+        -- No score at all in co-op: a climb a partner joins half-way loses its play mode from then on too.
+        if Set.coop_scoring == "none" and Valid(PlayMode(PC)) then
+            EmptyPlayMode(TowerManager(PC), "a partner in this climb: no score from here")
+        end
         if not (Board.hooked["end"]) then Once("board-hooks", "the leaderboard stop is NOT in (its hook failed): this co-op climb may send its score") end
     end
     if G.inTower then StatsTick(Now, PC, Other) end

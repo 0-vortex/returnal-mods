@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.4.0"
+Core.VERSION = "0.4.1"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -537,7 +537,15 @@ end
 -- The panel's three lines. Mine and Partner: { kills, score, mult, none, at, waiting }: none says the
 -- game keeps no score for that player (the guest), at is when a line from the other PC came, waiting
 -- that none has come yet. PartnerLabel is "Host" or "Guest". Now is the clock the times are in.
-function Core.PanelText(Mine, Partner, Now, PartnerLabel)
+-- KillsOnly (coop_scoring "none", the user's choice: no score at all in co-op) leaves out the score and the
+-- multiplier.
+function Core.PanelText(Mine, Partner, Now, PartnerLabel, KillsOnly)
+    if KillsOnly then
+        local function Kills(P) return (P and P.kills ~= nil) and tostring(P.kills) or "-" end
+        return table.concat({ string.format("%-8s %6s", "CO-OP", "KILLS"),
+            string.format("%-8s %6s", "You", Kills(Mine)),
+            string.format("%-8s %6s", PartnerLabel or "Partner", Kills(Partner)) }, "\n")
+    end
     local function Row(Label, P)
         local Score, M = Core.Thousands(P.score), Mult(P.mult)
         if P.none then Score, M = "none", "-" end
