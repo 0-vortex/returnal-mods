@@ -871,9 +871,13 @@ end
 -- OnBiomeChanged, on every way into a biome, before its generator exists (RE-079): a biome that
 -- is not one of the six, a daily challenge, or the Tower gets no forced seed.
 local function OnBiomeChanged(Context, Id)
-    if Layout.norm == nil then return end
     local Biome = tonumber(Id)
     if Biome == nil or Biome == 0 then return end -- 0 (NoBiome) is sent when a biome is left
+    -- A new biome load: a watch still open is a load that is over, and its forced seed must not reach this
+    -- one. A Tower section given the seed of the section before keeps the same status, so its watch can stay
+    -- open up to 60 s, also with a set that fixes no other layout (0.9.0, the review).
+    if Layout.inFlight then CloseLayoutWatch("a new biome load") end
+    if Layout.norm == nil then return end
     if Seeds.BiomeOfId(Biome) == nil or LeaveLayoutsAlone(Context, Biome) then CloseLayoutWatch("a biome left to the game") end
 end
 
@@ -924,7 +928,12 @@ local function OnGenerator(Object)
     local ClassName = "?"
     pcall(function() ClassName = Object:GetClass():GetFName():ToString() end)
     if Layout.OnTower and Layout.OnTower(Object, ClassName) then return end
-    if Layout.norm == nil then return end
+    if Layout.norm == nil then
+        -- No seeds for biomes 1 to 6: this load gets the game's own switches, whatever a Tower section set
+        -- (0.9.0, the review). Only a set that ever forced a seed has anything to put back.
+        CloseLayoutWatch("left to the game")
+        return
+    end
     local Biome = Seeds.BiomeOfClass(ClassName)
     local Why = Biome == nil and ("not a generator of biomes 1 to 6: " .. ClassName) or LeaveLayoutsAlone(Object, nil)
     if Why then
