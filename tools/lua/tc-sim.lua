@@ -165,6 +165,7 @@ Obj("TouristGameplayStatics", nil, {
     GetLocalPlayerController = function() return PC end,
     GetOtherPlayerCharacter = function() return W.other end,
     IsRoomLoaded = function(_, _, Room) return W.loaded[Room] == true end,
+    IsParasite = function(_, Name) return Name:ToString():find("^Parasite") ~= nil end,
 }, "/Script/Returnal.Default__TouristGameplayStatics")
 Obj("TouristMultiplayerStatics", nil, {
     IsMultiplayer = function() return W.multi end,
@@ -261,9 +262,12 @@ end
 rawset(Key, "HOME", "HOME")
 local Devices = {}
 Fake.Class("BP_SocialLobbyDevice_C", "/Game/Social/Gameplay/Lobby/BP_SocialLobbyDevice.BP_SocialLobbyDevice_C", {
-    OnInteract = function(Self, Who) Self.__usedBy = Who end,
+    OnInteract = function(Self, Who) Self.__usedBy, Self.__uses = Who, (Self.__uses or 0) + 1 end,
     K2_DestroyActor = function(Self) rawset(Self, "__alive", false) end,
+    K2_SetActorLocationAndRotation = function(Self, L) Self.__at = { X = L.X, Y = L.Y, Z = L.Z } end,
 }, function(D) Devices[#Devices + 1] = D end)
+local LobbyScreen = Fake.Class("WBP_LobbyDeviceScreen_C", nil, { IsInViewport = function() return W.lobbyUp == true end }).Make(nil)
+rawset(LobbyScreen, "__alive", false) -- no screen until a test makes one
 Fake.Class("TouristSocialManager", nil, { GetActiveLobbyDevice = function() return W.activeDevice end }).Make(nil, "TouristSocialManager_0")
 
 local Panels = {}
@@ -499,6 +503,60 @@ elseif Scenario == "host" then
     KeyOf("F3").handler()
     Fake.Run(0.3)
     Check("the go key on the host says it is the guest's", W.notices[#W.notices]:find("only the guest", 1, true) ~= nil)
+    -- The partner's loadout: modifiers counted as the inventory reports them, max health and proficiency read.
+    local function Loadout(Who, Level, Max, Health)
+        Who.PlayerState = Fake.Class("TouristPlayerState", nil, { GetPlayerName = function() return "Partner" end }).Make(Who)
+        Who.HealthComponent = Fake.Class("HealthComponent", nil, {
+            SetMaxHealth = function(Self, V) Self.MaxHealth, Self.__set = V, V end,
+            GetMaxHealth = function(Self) return Self.MaxHealth end,
+        }).Make(Who)
+        Who.HealthComponent.MaxHealth = Health
+        Who.ProficiencyComponent = Fake.Class("ProficiencyComponent", nil, {
+            GetLevel = function(Self) return Self.__level end,
+            GetMaxLevel = function() return Max end,
+            SetLevel = function(Self, N) Self.__level, Self.__set = N, N end,
+        }).Make(Who)
+        Who.ProficiencyComponent.__level = Level
+        Who.Inventory = Fake.Class("Inventory", nil, {
+            GetOwner = function() return Who end,
+            ServerCollectArtefact = function(Self, Name) Self.__given = Self.__given or {}; table.insert(Self.__given, Name:ToString()) end,
+        }).Make(Who)
+    end
+    Loadout(Other, 15, 15, 4.5)
+    Fake.Run(2.5)
+    local function Added(Who, Name) Fire("/Script/Returnal.Inventory:HandleMetaModifierAdded", Param(Who.Inventory), Param(nil), Param(FName(Name))) end
+    for _, Name in ipairs({ "Artefact_A", "Artefact_B", "Artefact_B", "Parasite_1", "Parasite_2", "Parasite_3", "Parasite_4", "Parasite_5", "Curse_X" }) do
+        Added(Other, Name)
+    end
+    Fire("/Script/Returnal.Inventory:HandleMetaModifierRemoved", Param(Other.Inventory), Param(nil), Param(FName("Curse_X")))
+    Added(Me, "Artefact_Mine") -- the host's own: not the partner's
+    Fake.Run(2.5)
+    local Status = table.concat(Fake.Command("towercoop") or {}, "\n")
+    Check("the partner's loadout is kept", Status:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Status)
+    -- The partner drops (the engine destroys their character), and comes back as a new one with the
+    -- client loadout.
+    W.multi, W.other = false, nil
+    rawset(Other, "__alive", false)
+    Fake.Run(2.5)
+    local Back = Pawn("OtherAgain", { X = 2000, Y = 0, Z = 0 }, 3)
+    Loadout(Back, 0, 15, 3)
+    Back.Controller = GuestPC
+    W.multi, W.other = true, Back
+    Fake.Run(1.5)
+    Check("nothing given back in the first two seconds", Back.Inventory.__given == nil)
+    Fake.Run(3)
+    local Given = Back.Inventory.__given or {}
+    local Times = {}
+    for _, Name in ipairs(Given) do Times[Name] = (Times[Name] or 0) + 1 end
+    local Parasites = 0
+    for Name, N in pairs(Times) do if Name:find("^Parasite") then Parasites = Parasites + N end end
+    Check("its modifiers come back", Times.Artefact_A == 1 and Times.Artefact_B == 2 and Times.Curse_X == nil
+        and Times.Artefact_Mine == nil, table.concat(Given, ","))
+    Check("at most four parasites (a fifth reports a trophy)", Parasites == 4, Parasites)
+    Check("its maximum health comes back", Back.HealthComponent.__set == 4.5)
+    Check("its proficiency comes back one level under the maximum", Back.ProficiencyComponent.__set == 14)
+    Check("once", (function() local N = #Given; Fake.Run(5); return #(Back.Inventory.__given or {}) == N end)())
+    Other = Back
     -- A new climb (another play mode): kills start again.
     W.playMode = Obj("TimelessTowerPlayMode", nil, { GetCurrentScore = function() return 0 end, GetCurrentScoreMultiplier = function() return 1 end })
     Fake.Run(1.5)
@@ -578,21 +636,26 @@ else -- solo
     Check("not used before its tick has switched it on", D1 and D1.__usedBy == nil)
     Fake.Run(1)
     Check("then used with OnInteract by this PC's controller", D1 and D1.__usedBy == PC)
-    -- Pressed again while the game is in the first: the first stays, a second is put.
-    W.activeDevice = D1
-    KeyOf("HOME").handler()
-    Fake.Run(1.5)
-    Check("a Chronosis the game is in is never removed", #Devices == 2 and rawget(D1, "__alive") ~= false)
-    -- And again once the game is in none: the mod's older ones go.
-    W.activeDevice = nil
+    Check("its reuse grace period is raised, so the game clears its used mark at every partner's leave",
+        D1 and D1.ReuseGracePeriod == 1e9)
+    -- Pressed again elsewhere: the same Chronosis is moved to the player, never a second one.
+    Me.__pos = { X = 3000, Y = 0, Z = 0 }
     Fake.Command("towercoop coop")
     Fake.Run(1.5)
-    Check("the mod's Chronoses the game is not in are removed", #Devices == 3 and rawget(D1, "__alive") == false
-        and rawget(Devices[2], "__alive") == false and rawget(Devices[3], "__alive") ~= false)
-    -- A biome change takes the rest with it, when the game is not in them.
+    Check("one Chronosis, moved to the player", #Devices == 1 and D1.__at.X == 3000 and math.abs(D1.__at.Y - 600) < 1e-6
+        and D1.__uses == 2, D1 and string.format("%g %g %g", D1.__at.X, D1.__at.Y, D1.__at.Z))
+    -- With the lobby screen open, the key does nothing.
+    rawset(LobbyScreen, "__alive", true)
+    W.lobbyUp = true
+    KeyOf("HOME").handler()
+    Fake.Run(1.5)
+    Check("not while the lobby screen is open", D1.__uses == 2 and Logged("the lobby screen is open already") ~= nil)
+    rawset(LobbyScreen, "__alive", false)
+    W.lobbyUp = false
+    -- A biome change leaves it be: the end of any Chronosis clears the game's pointer to the one in use.
     W.biome = 2
     Fake.Run(0.6)
-    Check("a new biome removes the mod's Chronosis", rawget(Devices[3], "__alive") == false)
+    Check("a new biome leaves the Chronosis in place", rawget(D1, "__alive") ~= false)
     W.biome = 1
     Fake.Run(3)
     Check("alone: no panel", Panel() == nil)

@@ -1,4 +1,4 @@
--- TowerCoop 0.3.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.3.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -25,9 +25,10 @@
 --       guest beside the gate before the next section is entered (RE-P048, RE-P052). A gate that waits
 --       longer than gate_wait_s for its straggler is let go (OnPlayerTethered);
 --   client triggers (host): CanBeTriggeredByClient on the door room's load trigger, or on more.
--- The co-op key (0.3.0, either PC, alone): a Chronosis of the game's own spawned in front of the player and
---   used at once (RE-P051), so the lobby screen opens anywhere; the partner appears at that Chronosis. Each
---   press spawns a fresh one, since a used one stays off: also the way back in after a partner dropped.
+-- The co-op key (0.3.0, either PC, alone): a Chronosis of the game's own put in front of the player and
+--   used at once (RE-P051), so the lobby screen opens anywhere; the partner appears at that Chronosis. One
+--   per world, reused (RE-P053): also the way back in after a partner dropped.
+-- The partner's loadout kept (0.3.1, host): maximum health, proficiency and modifiers given back at a rejoin.
 --
 -- Console: towercoop [status|go|coop|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no files written, no save data. Every game call is in pcall.
@@ -991,45 +992,27 @@ local function GatesStatus(Ar)
     if Gates.landing then Out(Ar, "  the section ride ends at " .. Fmt(Gates.landing)) end
 end
 
--- The co-op key (0.3.0) -----------------------------------------------------------------------------
+-- The co-op key (0.3.0, 0.3.1) -----------------------------------------------------------------------
 -- A host's game lets a partner connect only while its player is "in" a Chronosis (the social manager's
 -- active lobby device, set from BeginInteraction to EndInteraction), puts the partner at that device and
 -- gives them its client loadout (RE-P051, RE-247). The lobby screen's choices are calls on the device and do
--- nothing without one. So the key spawns a real one, 6 m ahead on the floor, facing the player, and uses it
--- with its own OnInteract a second later, once its tick has switched it on (RE-247). A used one stays off,
--- so each press spawns a fresh one; the mod's older ones are removed when the game is not in them.
+-- nothing without one. So the key puts a real one 6 m ahead on the floor, facing the player, and uses it
+-- with its own OnInteract a second later. The game then puts the player 4 m in front of it and opens the
+-- lobby screen (RE-P053).
+-- One Chronosis per world, never destroyed: the EndPlay of any Chronosis clears the game's pointer to the
+-- one in use (RE-P053), so destroying even an idle one could break a join under way. Its ReuseGracePeriod
+-- is raised, so the game's own handler clears its "used" mark whenever the partner leaves, and the next
+-- press moves it to the player again.
 
 local CHRONOSIS = "/Game/Social/Gameplay/Lobby/BP_SocialLobbyDevice"
-local Coop = { devices = {}, last = "not used yet" }
+local REUSE_ALWAYS = 1e9 -- seconds: the used mark is cleared at every end of multiplayer (RE-P053)
+local Coop = { device = nil, last = "not used yet" }
 
-local function SocialManager()
-    if Valid(G.social) then return G.social end
-    G.social = Attempt(function() return FindFirstOf("TouristSocialManager") end)
-    return Valid(G.social) and G.social or nil
-end
-
--- The Chronosis the game is in now (nil for none), or false when that can't be read.
-local function ActiveDevice()
-    local M = SocialManager()
-    if not M then return false end
-    local Ok, D = pcall(function() return M:GetActiveLobbyDevice() end)
-    if not Ok then return false end
-    return Valid(D) and D or nil
-end
-
--- Removes the mod's own Chronoses the game is not in. When that can't be read, they are left in place: the
--- social manager keeps a plain pointer to the one in use (RE-P051), so removing that one could break it.
-local function ClearDevices()
-    local Active = ActiveDevice()
-    for i = #Coop.devices, 1, -1 do
-        local D = Coop.devices[i]
-        if not Valid(D) then
-            table.remove(Coop.devices, i)
-        elseif Active ~= false and not Same(D, Active) then
-            pcall(function() D:K2_DestroyActor() end)
-            table.remove(Coop.devices, i)
-        end
-    end
+-- The lobby screen is up (or a stale one is still drawn).
+local function LobbyScreenUp()
+    local W = Attempt(function() return FindFirstOf("WBP_LobbyDeviceScreen_C") end)
+    if not Valid(W) then return false end
+    return Attempt(function() return W:IsInViewport() end) == true
 end
 
 local function OpenCoop(Ar)
@@ -1044,12 +1027,10 @@ local function OpenCoop(Ar)
         Notify(PC, "you are in co-op already")
         return
     end
-    local Class, Why = ClassOf(CHRONOSIS)
-    if not Class then
-        Out(Ar, "coop: the Chronosis could not be loaded: " .. tostring(Why))
+    if LobbyScreenUp() then
+        Out(Ar, "coop: the lobby screen is open already")
         return
     end
-    ClearDevices()
     local Here = Location(Pawn)
     if not Here then
         Out(Ar, "coop: your position could not be read")
@@ -1059,33 +1040,158 @@ local function OpenCoop(Ar)
     local Yaw = Rot and tonumber(Attempt(function() return Rot.Yaw end)) or 0
     local Feet = Attempt(function() return tonumber(Pawn.CapsuleComponent:GetScaledCapsuleHalfHeight()) end) or 90
     local Spot = Core.SpotAhead(Here, Yaw, 600, Feet)
-    local Transform = { Rotation = Core.YawQuat(Yaw + 180), Translation = Spot, Scale3D = { X = 1, Y = 1, Z = 1 } }
-    local Statics = Cdo(PATH.engineStatics)
-    local Ok, Device = pcall(function() return Statics:BeginDeferredActorSpawnFromClass(PC, Class, Transform, 1, nil) end)
-    if not Ok or not Valid(Device) then
-        Out(Ar, "coop: the Chronosis could not be spawned: " .. tostring(Device))
-        return
+    local Device = Coop.device
+    if Valid(Device) then
+        local Moved = pcall(function()
+            Device:K2_SetActorLocationAndRotation(Spot, { Pitch = 0, Yaw = Yaw + 180, Roll = 0 }, false, {}, true)
+        end)
+        Coop.last = (Moved and "the Chronosis moved to " or "the Chronosis could NOT be moved, it stays; to ") .. Fmt(Spot)
+    else
+        local Class, Why = ClassOf(CHRONOSIS)
+        if not Class then
+            Out(Ar, "coop: the Chronosis could not be loaded: " .. tostring(Why))
+            return
+        end
+        local Transform = { Rotation = Core.YawQuat(Yaw + 180), Translation = Spot, Scale3D = { X = 1, Y = 1, Z = 1 } }
+        local Statics = Cdo(PATH.engineStatics)
+        local Ok, Made = pcall(function() return Statics:BeginDeferredActorSpawnFromClass(PC, Class, Transform, 1, nil) end)
+        if not Ok or not Valid(Made) then
+            Out(Ar, "coop: the Chronosis could not be spawned: " .. tostring(Made))
+            return
+        end
+        pcall(function() Made.ReuseGracePeriod = REUSE_ALWAYS end)
+        local Done, Err = pcall(function() Statics:FinishSpawningActor(Made, Transform) end)
+        if not Done or not Valid(Made) then
+            -- Not destroyed by the mod: one that should not be here destroys itself at begin play (RE-P053).
+            Out(Ar, "coop: the Chronosis did not stay (" .. tostring(Err or "it removed itself: multiplayer not unlocked?") .. ")")
+            return
+        end
+        pcall(function() Made.ReuseGracePeriod = REUSE_ALWAYS end)
+        Coop.device, Device = Made, Made
+        Coop.last = "a Chronosis put at " .. Fmt(Spot)
     end
-    local Done, Err = pcall(function() Statics:FinishSpawningActor(Device, Transform) end)
-    if not Done then
-        pcall(function() Device:K2_DestroyActor() end)
-        Out(Ar, "coop: finishing the Chronosis failed: " .. tostring(Err))
-        return
-    end
-    Coop.devices[#Coop.devices + 1] = Device
-    Coop.last = "a Chronosis put at " .. Fmt(Spot) .. ", used in a second"
-    Event("coop: " .. Coop.last)
+    Event("coop: " .. Coop.last .. ", used in a second")
     Out(Ar, "coop: a Chronosis is in front of you; its lobby screen opens in a second")
     ExecuteWithDelay(1000, function()
         ExecuteInGameThread(function()
             if not Valid(Device) then return end
             local Used, Problem = pcall(function() Device:OnInteract(PC) end)
             Coop.last = Used and "the Chronosis used: if no lobby screen opened, the game's own conditions do not hold (online, "
-                .. "multiplayer unlocked, not hurt, not in a challenge, not the first visit to the Swamp; RE-244)"
+                .. "multiplayer unlocked, not hurt, not in a challenge, not the first visit to the Swamp, not used: RE-244, RE-P053)"
                 or ("using the Chronosis FAILED: " .. tostring(Problem))
             Event("coop: " .. Coop.last)
         end)
     end)
+end
+
+-- The partner's loadout kept (0.3.1, host) ----------------------------------------------------------------
+-- A partner who comes back is a new character with the Chronosis's client loadout: maximum health 3,
+-- proficiency 0, one consumable slot (RE-P053). The host's PC keeps, per partner name, the partner's
+-- maximum health, proficiency level and modifiers (artifacts, parasites, malfunctions: each name as the
+-- inventory's own added and removed handlers report it), and gives them back 2 s after the same partner's
+-- new character appears. Every call is one RE-P053 found writing no flag and no statistic. Two trophies
+-- are steered around: proficiency comes back at most one level under the maximum (OnRep_Level reports
+-- MaxProficiency), and at most four parasites (a count of exactly 5 reports MaxParasites). Not given back:
+-- the weapon, consumables and obolites, whose other writes are not read yet.
+
+local MAX_PARASITES = 4
+local Keep = { snaps = {}, current = nil, arrived = {}, last = "nothing kept yet" }
+
+local function PlayerNameOf(Pawn)
+    local PS = Attempt(function() return Pawn.PlayerState end)
+    if not Valid(PS) then return nil end
+    local Name = TextOf(Attempt(function() return PS:GetPlayerName() end))
+    if Name == nil or Name == "" then return nil end
+    return Name
+end
+
+local function MaxHealthOf(Pawn)
+    local V = Attempt(function() return tonumber(Pawn.HealthComponent.MaxHealth) end)
+    if V == nil then V = Attempt(function() return tonumber(Pawn.HealthComponent:GetMaxHealth()) end) end
+    return V
+end
+
+-- A modifier added to or removed from a character's inventory: counted for the partner on the host.
+local function NoteModifier(Context, NameParam, Delta)
+    if not (Set.keep_loadout and G.role == "host" and Keep.current) then return end
+    local Owner = Attempt(function() return Context:get():GetOwner() end)
+    if not (Valid(G.other) and Same(Owner, G.other)) then return end
+    local Name = TextOf(NameParam)
+    local S = Keep.snaps[Keep.current]
+    if not (Name and S) then return end
+    local N = (S.mods[Name] or 0) + Delta
+    S.mods[Name] = N > 0 and N or nil
+end
+
+local function GiveBack(Other, S, Name)
+    local Old, Given, Skipped, Parasites = S.mods, 0, {}, 0
+    S.mods = {} -- the inventory's handlers count the given-back ones in again
+    local Statics = Cdo(PATH.statics)
+    for Mod, Count in pairs(Old) do
+        local Parasite = Statics and Attempt(function() return Statics:IsParasite(FName(Mod)) end)
+        for _ = 1, Count do
+            if Parasite == nil then
+                Skipped[#Skipped + 1] = Mod .. " (not known whether a parasite)"
+                break
+            elseif Parasite == true and Parasites >= MAX_PARASITES then
+                Skipped[#Skipped + 1] = Mod .. " (a fifth parasite reports a trophy)"
+                break
+            end
+            if pcall(function() Other.Inventory:ServerCollectArtefact(FName(Mod)) end) then
+                Given = Given + 1
+                if Parasite == true then Parasites = Parasites + 1 end
+            else
+                Skipped[#Skipped + 1] = Mod .. " (the call failed)"
+                break
+            end
+        end
+    end
+    local Health = S.maxHealth and pcall(function() Other.HealthComponent:SetMaxHealth(S.maxHealth) end)
+    local LevelText = "not kept"
+    if S.level and S.level > 0 then
+        local Max = Attempt(function() return tonumber(Other.ProficiencyComponent:GetMaxLevel()) end)
+        local Level = Max and math.min(S.level, Max - 1) or nil
+        if Level and Level > 0 and pcall(function() Other.ProficiencyComponent:SetLevel(Level) end) then
+            LevelText = tostring(Level) .. (Level < S.level and (" (it was " .. S.level .. "; the maximum would report a trophy)") or "")
+        else
+            LevelText = "NOT given back" .. (Max == nil and " (its maximum could not be read)" or "")
+        end
+    end
+    Keep.last = string.format("%s back: %d modifiers%s, maximum health %s, proficiency %s", Name, Given,
+        #Skipped > 0 and (" (left out: " .. table.concat(Skipped, ", ") .. ")") or "",
+        Health and tostring(S.maxHealth) or "NOT given back", LevelText)
+    Event("loadout: " .. Keep.last)
+end
+
+-- Every 2 s on the host: keep the partner's numbers; a new character of a partner kept before is a rejoin.
+local function KeepTick(Now, Other)
+    if not (Set.keep_loadout and G.role == "host" and Valid(Other)) then
+        Keep.current = nil
+        return
+    end
+    if Now - (Keep.checked or -1e9) < 2 then return end
+    Keep.checked = Now
+    local Name = PlayerNameOf(Other)
+    local Address = Attempt(function() return Other:GetAddress() end)
+    if not (Name and Address) then return end
+    local S = Keep.snaps[Name]
+    if S and S.pawn and S.pawn ~= Address then
+        Keep.current = nil -- not counted until given back
+        Keep.arrived[Address] = Keep.arrived[Address] or Now
+        if Now - Keep.arrived[Address] < 2 then return end
+        S.pawn = Address
+        Keep.current = Name
+        GiveBack(Other, S, Name)
+        return
+    end
+    if not S then
+        S = { mods = {} }
+        Keep.snaps[Name] = S
+    end
+    S.pawn = Address
+    S.maxHealth = MaxHealthOf(Other) or S.maxHealth
+    S.level = Attempt(function() return tonumber(Other.ProficiencyComponent:GetLevel()) end) or S.level
+    Keep.current = Name
 end
 
 -- The poll ------------------------------------------------------------------------------------------
@@ -1095,7 +1201,6 @@ local function Poll()
     local PC = LocalController()
     local Biome, BiomeState = ReadBiome(PC)
     local WasInTower = G.inTower
-    if Biome ~= nil and G.biome ~= nil and Biome ~= G.biome and #Coop.devices > 0 then ClearDevices() end
     G.biome, G.biomeState = Biome, BiomeState
     -- An unreadable biome keeps the last answer, so a load in the middle of the Tower changes nothing.
     if Biome ~= nil then G.inTower = Core.InTower(Biome) end
@@ -1123,6 +1228,7 @@ local function Poll()
     PanelTick(Now, PC)
     DownTick(PC, Other)
     GatesTick(Now, PC)
+    KeepTick(Now, Other)
 end
 
 -- F on the game thread at the start of an engine tick when UE4SS offers that, as SpeedrunKit does.
@@ -1181,6 +1287,9 @@ local function RegisterGameHooks()
             Stats.otherKills = Stats.otherKills + 1
         end
     end)
+    -- The partner's modifiers, as the inventory's own handlers report them (0.3.1).
+    Hook("/Script/Returnal.Inventory:HandleMetaModifierAdded", function(Context, _, Name) NoteModifier(Context, Name, 1) end)
+    Hook("/Script/Returnal.Inventory:HandleMetaModifierRemoved", function(Context, _, Name) NoteModifier(Context, Name, -1) end)
 end
 
 -- The engine's classes are there from the start; ClientMessage carries the host's line to the guest.
@@ -1236,8 +1345,15 @@ local function Status(Ar)
         (Armed and ("waiting (" .. Armed.reason .. "): " .. tostring(G.waiting or Armed.waiting or "...")) or "nothing waiting") ..
         string.format("; %d done, %d given up; last: %s", Follow.done, Follow.gaveUp, Follow.last))
     Out(Ar, string.format("black screen fix: %s, %d fade-ins; last %s", Set.fade_fix and "on" or "off", Fade.count, Fade.last))
-    Out(Ar, string.format("co-op key %s%s: %s (%d Chronoses of the mod's in the world)",
-        Set.coop_modifier ~= "none" and (Set.coop_modifier .. "+") or "", Set.coop_key, Coop.last, #Coop.devices))
+    Out(Ar, string.format("co-op key %s%s: %s", Set.coop_modifier ~= "none" and (Set.coop_modifier .. "+") or "", Set.coop_key, Coop.last))
+    local Kept = {}
+    for Name, S in pairs(Keep.snaps) do
+        local Mods = 0
+        for _, N in pairs(S.mods) do Mods = Mods + N end
+        Kept[#Kept + 1] = string.format("%s: max health %s, proficiency %s, %d modifiers", Name, tostring(S.maxHealth), tostring(S.level), Mods)
+    end
+    Out(Ar, "partner loadout: " .. (Set.keep_loadout and "kept" or "off") .. (#Kept > 0 and ("; " .. table.concat(Kept, "; ")) or "; nothing kept yet")
+        .. "; last: " .. Keep.last)
     local P = Stats.partner
     Out(Ar, string.format("panel: %s; kills: you %d, partner %d; your play mode: score %s, x%s; %s%s",
         Set.panel and "on" or "off", Stats.kills, Stats.otherKills, tostring(Stats.mine.score), tostring(Stats.mine.mult),

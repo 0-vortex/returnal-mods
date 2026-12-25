@@ -56,4 +56,9 @@ return {
     -- appears at that Chronosis. It is also the way back in after a partner dropped (README, "The co-op key").
     coop_key = "HOME",     -- any name of UE4SS's Key table
     coop_modifier = "none", -- "none", "shift", "control" or "alt", held with coop_key
+
+    -- 0.3.1, host's PC: a partner who comes back gets their maximum health, proficiency and modifiers
+    -- (artifacts, parasites, malfunctions) back, instead of the game's client loadout. At most four
+    -- parasites and one proficiency level under the maximum, so no trophy is reported (README).
+    keep_loadout = true,
 }

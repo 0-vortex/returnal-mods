@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.3.0. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.3.1. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -9,7 +9,8 @@ Version 0.3.0. **Untested: it has never run in game, and it ships switched off.*
 - **(e) a panel on both screens** with both players' kills, and the host's score and multiplier;
 - **the Tower's door opens in a session** (0.2.0), and both players can ride it;
 - **the game's own gates** (0.2.0): a tether trigger at each of the Tower's three gates, as the story's co-op exits have, so the game brings the guest beside the gate before the next section is entered;
-- **the co-op key** (0.3.0): HOME puts a Chronosis in front of you and opens its lobby screen, wherever you are. It is also the way back in for a partner who dropped.
+- **the co-op key** (0.3.0): HOME puts a Chronosis in front of you and opens its lobby screen, wherever you are. It is also the way back in for a partner who dropped;
+- **the partner's loadout kept** (0.3.1): a partner who comes back gets their maximum health, proficiency and modifiers back.
 
 **Both players install it.** It writes no score, no statistics and no save data.
 
@@ -29,7 +30,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.3.0 loaded`, and at the first spawn `[TowerCoop] started`.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.3.1 loaded`, and at the first spawn `[TowerCoop] started`.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -71,6 +72,7 @@ The output goes to the console and to `UE4SS.log`, prefixed `[TowerCoop]`.
 | `gate_margin` | `1000` | host | In cm: the tether trigger's boxes are the gate's grown by this on every side |
 | `gate_wait_s` | `15` | host | A gate still waiting for the guest after this long is let go, and the guest is moved after the switch |
 | `coop_key`, `coop_modifier` | `"HOME"`, `"none"` | either | The co-op key; a key equal to the go key leaves it off |
+| `keep_loadout` | `true` | host | A partner who comes back gets their maximum health, proficiency and modifiers back (below) |
 | `client_triggers` | `"door"` | host | Which Tower biome triggers count the guest: `"off"`, `"door"` (the door room's load trigger) or `"all"` (every load trigger, and the sections' enter triggers) |
 
 A value the mod can't use is named in `UE4SS.log`, and its default is used.
@@ -107,18 +109,47 @@ The story's co-op exits have three actors: a load trigger, an enter trigger, and
 
 The game lets a partner connect to a host only while the host's player is in a Chronosis, the co-op machine. The game puts the partner at that Chronosis and gives them its client loadout. The lobby screen's host, join and invite choices are calls on that Chronosis, and do nothing without one (RE-P051, RE-247). So a key alone can't open co-op, but a Chronosis anywhere can.
 
-- **What the key does:** it spawns the game's own Chronosis (`BP_SocialLobbyDevice`) 6 m in front of you, on the floor, facing you. A second later, once the Chronosis has switched itself on, it uses it with the Chronosis's own `OnInteract`. The lobby screen opens: host, join or invite as at any Chronosis. When the partner arrives, they appear at that Chronosis.
-- **When it works:** whenever a Chronosis would. You need to be online, have multiplayer unlocked, not be hurt badly, not be in a daily challenge, and not be on the first visit to the Swamp (RE-244). Inside the Tower too, since a running biome counts as a place one can join (RE-247); that is untried.
-- **Rejoining:** a partner who drops can't come back, because the host's game lets nobody in once its player has left the Chronosis, and a used Chronosis stays switched off. Press the key again on both PCs: each press spawns a fresh Chronosis.
+- **What the key does:** it puts the game's own Chronosis (`BP_SocialLobbyDevice`) 6 m in front of you, on the floor, facing you, and a second later uses it with the Chronosis's own `OnInteract`. The game then does what it does at any Chronosis (RE-P053):
+  - it steps you 4 m to the front of it;
+  - it cuts to its camera;
+  - 0.3 s later it opens the lobby screen: host, join or invite from there.
+
+  Closing the screen leaves you where you stand. When the partner arrives, the game puts both of you at the Chronosis's exit point, 2.5 m in front of it, and plays the arrival there.
+- **One Chronosis, reused:**
+  - The mod keeps one Chronosis per world and moves it to you at each press. It never destroys one: the end of any Chronosis clears the game's pointer to the one in use, which would break a join under way (RE-P053).
+  - It raises that Chronosis's `ReuseGracePeriod`, so the game's own handler clears its "used" mark whenever the partner leaves, and the next press can use it again.
+  - While its lobby screen is open, the key does nothing.
+- **When it works:** whenever a Chronosis would. You need to be online, have multiplayer unlocked, not be hurt badly, not be in a daily challenge, and not be on the first visit to the Swamp (RE-244, RE-P053). Inside the Tower too, since a running biome counts as a place one can join (RE-247); that is untried.
+- **Rejoining:** a partner who drops can't come back by the game's own means, because the host's game lets nobody in once its player has left the Chronosis. Press the key again on both PCs.
 - **Not in co-op:** in a running co-op game every Chronosis is off, so the key only says so.
-- **Cleaning up:** the mod's older Chronoses are removed when the game is no longer in them, and at a biome change. One the game is in is never removed, since the game keeps a plain pointer to it.
-- **The partner's loadout** after a rejoin is still the game's client loadout: maximum health 3, proficiency 0, one consumable slot (RE-244). Keeping the partner's own is the next item; it waits for priority RE.
+
+## The partner's loadout (0.3.1)
+
+A partner who comes back is a new character with the Chronosis's client loadout, whatever they had: maximum health 3, proficiency 0, one consumable slot. After a drop the host's game keeps nothing of the old character (RE-P053). With `keep_loadout`, the host's PC keeps what the game drops, per partner name:
+
+- **Kept while the partner plays:**
+  - their maximum health and proficiency level, read every 2 s;
+  - their modifiers (artifacts, parasites, malfunctions): each one by the name the inventory's own `HandleMetaModifierAdded` and `HandleMetaModifierRemoved` report.
+- **Given back** 2 s after the same partner's new character appears:
+  - each modifier with `Inventory:ServerCollectArtefact(Name)`;
+  - the maximum health with `HealthComponent:SetMaxHealth`;
+  - the proficiency with `ProficiencyComponent:SetLevel`.
+
+  RE-P053 found none of these writing a flag or a statistic.
+- **Two trophies steered around**, since the project never touches achievements:
+  - the proficiency comes back at most one level under its maximum, because `OnRep_Level` reports the trophy `MaxProficiency`;
+  - at most four parasites come back, because a count of exactly 5 reports `MaxParasites`;
+  - a modifier the game can't say is a parasite or not is left out.
+- **Not given back yet:**
+  - the weapon (its level and traits aren't read, and `CollectWeaponClass` hands out a pickup);
+  - consumables (their stacks' fields aren't read);
+  - obolites (what the partner's own game writes when the money arrives isn't read).
 
 ## Testing with two players
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees.
 
-1. **Start.** Both logs: `[TowerCoop] 0.3.0 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
+1. **Start.** Both logs: `[TowerCoop] 0.3.1 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -135,6 +166,8 @@ Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op s
     - Also type `towercoop gates` on the host in the door room and in each boot layer, and send the output: it shows each gate's box as the game has it.
 
 12. **The co-op key (0.3.0):** alone, press HOME. A Chronosis appears in front of you and its lobby screen opens. Host from there, and let the partner join with HOME on their PC (join, or accept the invite). Note where the partner appears. Then let the partner quit, press HOME on both PCs again, and check that they can rejoin. Also try once inside the Tower.
+
+13. **The partner's loadout (0.3.1):** let the partner collect a few artifacts and level their proficiency, quit, and rejoin with HOME. The host's log has `loadout: Partner back: … modifiers, maximum health …, proficiency …`, and the partner should have them again.
 
 What to send back: the `[TowerCoop]` lines of both `UE4SS.log` files, `towercoop` from both PCs at the end, and a screenshot of each panel (to see whether it sits well in each HUD).
 
@@ -154,6 +187,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.3.1** (25 Dec 2026): the co-op key keeps one Chronosis per world and reuses it (its `ReuseGracePeriod` raised), never destroying one (RE-P053), and does nothing while the lobby screen is open. The partner's loadout is kept: maximum health, proficiency and modifiers come back at a rejoin, steering around two trophies. Untested.
 - **0.3.0** (25 Dec 2026): the co-op key (HOME, `towercoop coop`): a spawned Chronosis, used at once, so co-op opens anywhere and a dropped partner can rejoin. Untested.
 - **0.2.1** (25 Dec 2026): step 2 settled by RE-P052. Gate tethers are on, with RE's landing spots and a watchdog (`gate_wait_s`). `client_triggers` is `"door"` (the door room's load trigger), and `"all"` never includes the door room's enter trigger. Untested.
 - **0.2.0** (25 Dec 2026): step 2, the Tower's own gates: the door opens in a session; gate tethers and client triggers, both off by default; `towercoop gates`; the guest's safe spot follows each move; the boss room's name compared without case. Untested.
