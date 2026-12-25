@@ -26,7 +26,7 @@ local TOP = { "disable_locked_traits", "trait_level", "one_kill_level_up", "rand
     "disabled_consumables", "weapons", "seeds", "tower" }
 local POOL_KEYS = { "altfire", "tier1", "tier2", "tier3", "tier4", "never" }
 local POOL_OF = { altfire = "AltFire", tier1 = "Tier1", tier2 = "Tier2", tier3 = "Tier3", tier4 = "Tier4" }
-local TOWER_KEYS = { "enabled", "only", "start_weapon" }
+local TOWER_KEYS = { "enabled", "only", "start_weapon", "layouts" } -- layouts: kept as written (0.9.0)
 -- A setting left at the game's own value is left out of the canonical form: it means the same as no setting.
 local TOP_DEFAULTS = { disable_locked_traits = false, trait_level = -1, one_kill_level_up = false, random_lockdowns = true }
 local TOWER_DEFAULTS = { enabled = true, only = false, start_weapon = "" }

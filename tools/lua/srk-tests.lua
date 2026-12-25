@@ -1,5 +1,5 @@
 -- SpeedrunKit's tests outside the game (compose.yaml: docker compose run --rm srk-tests), from the
--- SpeedrunKit folder: srk_tests with the shipped rules sets and the layout table, then srk_ui_tests (0.8.0),
+-- SpeedrunKit folder: srk_tests with the shipped rules sets and the layout tables, then srk_ui_tests (0.8.0),
 -- the set ui and the Settings page's rows. The same checks run in game with srk_selftest. Exits 1 if any
 -- test fails.
 
@@ -12,7 +12,7 @@ end
 
 local Core, Seeds, Overlay = require("srk_core"), require("srk_seeds"), require("srk_overlay")
 local Passed, Failed = require("srk_tests")(Core, print, Sets, Seeds, require("srk_layouts"), Overlay,
-    require("srk_lockdowns"), require("srk_nemesis"))
+    require("srk_lockdowns"), require("srk_nemesis"), require("srk_tower_layouts"))
 print(string.format("srk_tests: %d passed, %d failed", Passed, Failed))
 
 local HasUi = pcall(require, "srk_ui")

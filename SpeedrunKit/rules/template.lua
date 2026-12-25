@@ -161,5 +161,16 @@ return {
     --     enabled = true,                                  -- false keeps the part but leaves the Tower to the game
     --     only = false,                                    -- true: the main game is left to the game (the set tower)
     --     start_weapon = "Electropylon Driver",            -- an in-game name; "" keeps the game's own
+    --     -- Fixed layouts (0.9.0): a seed or a list for each phase, from the Tower layout viewer. A seed goes
+    --     -- to its folder (10 once the SuperWeapon room's orb was shot, 00 before), and a section whose
+    --     -- folder has none gets the game's own draw. A list hands out each seed once before any comes
+    --     -- again. The set tower has its picks (README, "Fixed Tower layouts").
+    --     layouts = {
+    --         enabled = true,                              -- false keeps the seeds but leaves the layouts to the game
+    --         phase1 = { 4183399820, 909153734 },          -- folder 10, folder 00
+    --         phase2 = 1951375291,
+    --         phase3 = { 3907283739 },
+    --         later = { 2929453093, 3062010274 },          -- every phase from 4 on
+    --     },
     -- },
 }

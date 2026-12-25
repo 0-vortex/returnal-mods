@@ -7,8 +7,9 @@
 -- shipped rules sets return, by name (default, glitched, glitchless, template, tower); their tests run only then.
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
 -- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, and Nemesis srk_nemesis, likewise.
+-- TowerLayouts is srk_tower_layouts, the Tower's layout table; the checks of the set tower's layouts run with it.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -392,6 +393,82 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
         -- The game compares flag names without regard to case (review, finding 7).
         Check("seeds: folder ignores case", Seeds.Folder({ "CitadelFirstplay" }, { CitadelFirstPlay = true }) == "1")
 
+        -- The Tower (0.9.0), on a small made-up table: phase 1 has folders 10 and 00, phase 3 folder 10.
+        local TL = { generators = {
+            TimelessTower_Phase1 = { order = { "TTPersistentStage1", "TT_Trailer_Run" }, folders = {
+                ["00"] = { count = 1, seeds = "00000005" }, ["10"] = { count = 2, seeds = "0000000a" .. "00000014" } } },
+            TimelessTower_Phase3 = { order = { "TTPersistentStage2", "TT_Trailer_Run" }, folders = {
+                ["10"] = { count = 3, seeds = "0000001e" .. "00000028" .. "00000032" } } } } }
+        Check("tower: generators by class", Seeds.TowerOfClass("BP_AngenLevelGen_TimelessTower_Phase2_C").generator == "TimelessTower_Phase2"
+            and Seeds.TowerOfClass("BP_AngenLevelGen_AlienForest_C") == nil and Seeds.TowerOfClass(nil) == nil)
+        Check("tower: generators by name", Seeds.TowerOfGenerator("TimelessTower_Phase3").ebiome == 14
+            and Seeds.TowerOfGenerator("TimelessTower_Phase1").ebiome == 13 and Seeds.TowerOfGenerator("Citadel") == nil)
+        local function Section(Last, Generator)
+            local Phase, List = Seeds.TowerSection(Last, Generator)
+            return tostring(Phase) .. " " .. List
+        end
+        Check("tower: phases 1 and 2 by their generators", Section(nil, "TimelessTower_Phase1") == "1 phase1"
+            and Section(7, "TimelessTower_Phase1") == "1 phase1" and Section(1, "TimelessTower_Phase2") == "2 phase2")
+        Check("tower: phase 3's generator after phase 2 is phase 3", Section(2, "TimelessTower_Phase3") == "3 phase3")
+        Check("tower: phase 3's generator after phase 3 or later is the next phase", Section(3, "TimelessTower_Phase3") == "4 later"
+            and Section(9, "TimelessTower_Phase3") == "10 later")
+        Check("tower: phase 3's generator with no phase before it is later", Section(nil, "TimelessTower_Phase3") == "nil later"
+            and Section(1, "TimelessTower_Phase3") == "nil later")
+        local TN, TW = Seeds.TowerNormalize({ phase1 = { 10, 5, 20 }, Later = 40 }, TL)
+        Check("tower: layouts by folder, in the set's order", TN ~= nil and TN.on and #TW == 0
+            and table.concat(TN.lists.phase1["10"], ",") == "10,20" and table.concat(TN.lists.phase1["00"], ",") == "5"
+            and table.concat(TN.lists.later["10"], ",") == "40" and TN.lists.phase2 == nil, TW[1])
+        TN, TW = Seeds.TowerNormalize({ phase1 = { 10, 10, 30, 99, 1.5, -1 }, phase3 = { 5 }, phase4 = { 30 }, phase2 = {} }, TL)
+        Check("tower: what the layouts ignore", TN ~= nil and table.concat(TN.lists.phase1["10"], ",") == "10"
+            and TN.lists.phase3["10"] == nil and #TW == 8
+            and AnyWarning(TW, "phase1: 10 is given twice") and AnyWarning(TW, "phase1: 30 is not a layout of Tower phase 1 (it is one of Tower phase 3+)")
+            and AnyWarning(TW, "phase1: 99 is not a layout of Tower phase 1; ignored") and AnyWarning(TW, "1.5 is not a whole number")
+            and AnyWarning(TW, "-1 is not between 1") and AnyWarning(TW, "phase3: 5 is not a layout of Tower phase 3+ (it is one of Tower phase 1)")
+            and AnyWarning(TW, "unknown key \"phase4\"") and AnyWarning(TW, "phase2 must be a seed or a list of seeds"), table.concat(TW, " | "))
+        TN, TW = Seeds.TowerNormalize({ enabled = false, phase1 = 10 }, TL)
+        Check("tower: layouts off", TN ~= nil and TN.on == false and #TW == 0 and table.concat(TN.lists.phase1["10"], ",") == "10")
+        TN, TW = Seeds.TowerNormalize({ enabled = "no" }, TL)
+        Check("tower: layouts off by a wrong switch", TN ~= nil and TN.on == false and AnyWarning(TW, "enabled must be true or false"))
+        TN, TW = Seeds.TowerNormalize(7, TL)
+        Check("tower: layouts that are no table", TN == nil and AnyWarning(TW, "tower.layouts must be a table"))
+        Check("tower: no layouts", Seeds.TowerNormalize(nil, TL) == nil)
+        Check("tower: a draw from one seed, none, or a missing list", Seeds.TowerDraw({ 7 }) == 7 and Seeds.TowerDraw({}) == nil
+            and Seeds.TowerDraw(nil, {}) == nil)
+        Check("tower: a draw by the random number", Seeds.TowerDraw({ 1, 2, 3 }, nil, function() return 3 end) == 3
+            and Seeds.TowerDraw({ 1, 2, 3 }, nil, function() return 9 end) == 1)
+        local Bag, Got = {}, {}
+        for i = 1, 6 do Got[i] = Seeds.TowerDraw({ 1, 2, 3 }, Bag, function(N) return N end) end
+        Check("tower: a bag hands out every seed once before any comes again", table.concat(Got, ",") == "3,2,1,3,2,1", table.concat(Got, ","))
+        local Many = {}
+        for i = 1, 48 do Many[i] = i end
+        local Once, Repeats = {}, 0
+        Bag = {}
+        for _ = 1, 48 do
+            local S = Seeds.TowerDraw(Many, Bag)
+            if Once[S] then Repeats = Repeats + 1 end
+            Once[S] = true
+        end
+        Check("tower: 48 seeds give 48 different layouts in a row", Repeats == 0 and #Bag == 0, Repeats)
+        -- Avoid: the section before's seed does not come twice in a row while the list has another.
+        Bag = { 1, 2, 3 }
+        Check("tower: a draw passes over the seed to avoid", Seeds.TowerDraw({ 1, 2, 3 }, Bag, function(N) return N end, 3) == 2
+            and table.concat(Bag, ",") == "1,3")
+        Bag = { 3 }
+        local Next = Seeds.TowerDraw({ 1, 2, 3 }, Bag, function() return 1 end, 3)
+        Check("tower: with only the seed to avoid left, the next round starts with it still in", Next == 1
+            and table.concat(Bag, ",") == "3,2", tostring(Next) .. " " .. table.concat(Bag, ","))
+        Check("tower: a one-seed list gives its seed even to avoid", Seeds.TowerDraw({ 7 }, {}, nil, 7) == 7
+            and Seeds.TowerDraw({ 7 }, nil, nil, 7) == 7)
+        Check("tower: no bag, the seed to avoid is passed over", Seeds.TowerDraw({ 4, 5 }, nil, function(N) return N end, 5) == 4)
+        Repeats, Bag = 0, {}
+        local Last = nil
+        for _ = 1, 200 do
+            local S = Seeds.TowerDraw({ 1, 2, 3, 4 }, Bag, nil, Last)
+            if S == Last then Repeats = Repeats + 1 end
+            Last = S
+        end
+        Check("tower: never the same seed twice in a row from a longer list", Repeats == 0, Repeats)
+
         -- Outcome: when a load is over, and its log line (review, findings 1 to 4).
         local AF = Seeds.BiomeOfId(1)
         local F = { biome = AF, folder = "000000000000", seed = 1011824799, source = "set" }
@@ -734,6 +811,21 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
             for _, Name in ipairs({ "default", "template" }) do
                 if Sets[Name] then Check(Name .. ": fixes no layout", Sets[Name].seeds == nil) end
             end
+            if TowerLayouts then
+                local Want = { TimelessTower_Phase1 = { ["10"] = 9000, ["00"] = 300 }, TimelessTower_Phase2 = { ["10"] = 6000, ["00"] = 600 },
+                    TimelessTower_Phase3 = { ["10"] = 9600, ["00"] = 2400 } }
+                for _, T in ipairs(Seeds.TOWER) do
+                    local G = TowerLayouts.generators[T.generator]
+                    local Stage = T.generator == "TimelessTower_Phase1" and "TTPersistentStage1" or "TTPersistentStage2"
+                    Check("the Tower's layout table: " .. T.generator .. "'s flags", G ~= nil
+                        and table.concat(G.order, ",") == Stage .. ",TT_Trailer_Run")
+                    for Folder, Count in pairs(Want[T.generator]) do
+                        local F = G and G.folders[Folder]
+                        Check("the Tower's layout table: " .. T.generator .. "/" .. Folder, F ~= nil and F.count == Count
+                            and #F.seeds == Count * 8, F and F.count)
+                    end
+                end
+            end
             Check("the forest's flag order matches the layout table",
                 table.concat(Seeds.FOREST_ORDER, ",") == table.concat(Layouts.generators.AlienForest.order, ","))
             Check("the tutorial's stages from the flags", Seeds.Stage({}) == "the tutorial"
@@ -839,6 +931,24 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
         local TS, TW = Core.Switches(Sets.tower)
         Check("tower set: levels by the weapon's level, nothing locked", TS.level_by_weapon == true and TS.force_trait_level == -1
             and TS.disable_locked_traits == true and TS.one_kill_level_up == false and #TW == 0, TW[1])
+        -- Its fixed Tower layouts (0.9.0): phases 1 to 3 one seed for each folder, later one of each of phase 3's 48 kinds.
+        if Seeds and TowerLayouts then
+            local LN, LW = Seeds.TowerNormalize(Part and Part.layouts, TowerLayouts)
+            Check("tower set: layouts without warnings", LN ~= nil and LN.on == true and #LW == 0, LW[1])
+            local Picks = { phase1 = { ["10"] = 4183399820, ["00"] = 909153734 }, phase2 = { ["10"] = 1951375291, ["00"] = 3631335892 },
+                phase3 = { ["10"] = 3907283739, ["00"] = 4049318425 } }
+            for _, Key in ipairs({ "phase1", "phase2", "phase3" }) do
+                for _, Folder in ipairs({ "10", "00" }) do
+                    local Pool = LN and LN.lists[Key] and LN.lists[Key][Folder] or {}
+                    Check("tower set: " .. Key .. "'s layout for folder " .. Folder, #Pool == 1 and Pool[1] == Picks[Key][Folder],
+                        table.concat(Pool, ","))
+                end
+            end
+            for _, Folder in ipairs({ "10", "00" }) do
+                local Pool = LN and LN.lists.later and LN.lists.later[Folder] or {}
+                Check("tower set: later's 48 layouts for folder " .. Folder, #Pool == 48, #Pool)
+            end
+        end
     end
     if Nemesis then
         -- Floor pieces with whoever listens to their end-play: one platform holder each, in no fixed order,

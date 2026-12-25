@@ -7,7 +7,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.8.1"
+Core.VERSION = "0.9.0"
 
 -- EGunTraitType: the value a trait has in the table and in saves, and its internal name.
 Core.TRAITS = {
@@ -472,7 +472,8 @@ end
 --   enabled: the set's rules apply in the Tower of Sisyphus while the game is offline (true unless false);
 --   only: the main game is left to the game (false unless true);
 --   start: the row of the weapon the Tower's door hands out instead of the pistol, or nil for the game's own.
-Core.TOWER_KEYS = { "enabled", "only", "start_weapon" }
+--   layouts: the set's fixed Tower layouts as written (tower.layouts), or nil; srk_seeds' TowerNormalize reads them.
+Core.TOWER_KEYS = { "enabled", "only", "start_weapon", "layouts" }
 function Core.TowerPart(Raw)
     local Warnings = {}
     local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
@@ -492,7 +493,7 @@ function Core.TowerPart(Raw)
             Given[Name] = Raw[K]
         end
     end
-    local Part = { enabled = true, only = false, start = nil }
+    local Part = { enabled = true, only = false, start = nil, layouts = Given.layouts }
     for _, Key in ipairs({ "enabled", "only" }) do
         local Value = Given[Key]
         if Value ~= nil and type(Value) ~= "boolean" then

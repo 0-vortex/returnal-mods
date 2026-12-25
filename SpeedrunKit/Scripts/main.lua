@@ -836,7 +836,10 @@ local function WatchLayoutLoad(Mine, Try)
             local F = Layout.inFlight
             if Layout.watch ~= Mine or not F then return end
             local Text = LayoutStatus()
-            local Result = Seeds.Outcome(F, Text, F.before, { biome = CurrentBiome(), state = CurrentBiomeState() })
+            -- A Tower section ends with a status of its own only: from phase 2 on the biome stays 14, and may
+            -- be running all along (0.9.0).
+            local Now = (not F.biome.tower) and { biome = CurrentBiome(), state = CurrentBiomeState() } or nil
+            local Result = Seeds.Outcome(F, Text, F.before, Now)
             if Result then
                 local P = Seeds.ParseStatus(Text)
                 if P and not P.error then Layout.lastFinal = Text end
@@ -845,8 +848,18 @@ local function WatchLayoutLoad(Mine, Try)
                 Out(nil, Result.line)
                 CloseLayoutWatch("after the load")
             elseif Try >= WATCH_TRIES then
-                Layout.counts.problems = Layout.counts.problems + 1
-                Out(nil, "layouts: " .. F.biome.name .. ": after 60 s, no new layout status and the biome is not running")
+                -- A Tower section that got the seed of the section before keeps the same status.
+                local Same = F.biome.tower and F.seed and Seeds.ParseStatus(Text)
+                if Same and not Same.error and Same.generator == F.biome.generator and Same.seed == F.seed then
+                    Layout.counts.forced = Layout.counts.forced + 1
+                    Layout.last = string.format("layout %s: %s/%s (forced, the same layout as the section before)",
+                        F.biome.name, Same.folder .. (Same.variant ~= "" and ("/" .. Same.variant) or ""), tostring(Same.seed))
+                    Out(nil, Layout.last)
+                else
+                    Layout.counts.problems = Layout.counts.problems + 1
+                    Out(nil, "layouts: " .. F.biome.name .. ": after 60 s, no new layout status"
+                        .. (F.biome.tower and "" or " and the biome is not running"))
+                end
                 CloseLayoutWatch("no end of the load seen")
             else
                 WatchLayoutLoad(Mine, Try + 1)
@@ -864,31 +877,10 @@ local function OnBiomeChanged(Context, Id)
     if Seeds.BiomeOfId(Biome) == nil or LeaveLayoutsAlone(Context, Biome) then CloseLayoutWatch("a biome left to the game") end
 end
 
--- A layout generator's construction: the story-state folder from the live flags, then its seed.
-local function OnGenerator(Object)
-    if Layout.norm == nil or not Valid(Object) then return end
-    if FullName(Object):find("Default__", 1, true) then return end -- class default objects, at start-up and class loads
-    local ClassName = "?"
-    pcall(function() ClassName = Object:GetClass():GetFName():ToString() end)
-    local Biome = Seeds.BiomeOfClass(ClassName)
-    local Why = Biome == nil and ("not a generator of biomes 1 to 6: " .. ClassName) or LeaveLayoutsAlone(Object, nil)
-    if Why then
-        CloseLayoutWatch("left to the game")
-        Layout.decision = { generator = Biome and Biome.generator, source = "left to the game" }
-        Layout.counts.left = Layout.counts.left + 1
-        Out(nil, "layouts: left to the game: " .. Why)
-        return
-    end
-    local Flags = ReadFlags(Object)
-    local Entry = Layout.layouts.generators[Biome.generator]
-    if not Flags or not Entry then
-        CloseLayoutWatch("no story state")
-        Layout.counts.problems = Layout.counts.problems + 1
-        Out(nil, "layouts: random for " .. Biome.name .. ": " .. (Flags and "no layout table entry" or "the profile's story flags could not be read"))
-        return
-    end
-    local Folder = Seeds.Folder(Entry.order, Flags)
-    local Seed, Source = Seeds.Pick(Layout.norm, Layout.layouts, Biome.generator, Folder)
+-- Forces Seed (nil: none, the game draws) for the load under way, with the flag fallback off, and
+-- watches the load (WatchLayoutLoad). Biome is { name, generator, ebiome }, Folder the folder the flags
+-- select, Source the seed's (Seeds.Pick). Used by the six biomes' generators and by the Tower's (0.9.0).
+function Layout.Start(Biome, Folder, Seed, Source)
     -- The status now, if it is a finished layout; a status in between ("Loading Generator") says
     -- nothing, so then the last one a load ended with.
     local Now = LayoutStatus()
@@ -919,9 +911,40 @@ local function OnGenerator(Object)
     Layout.watch = Layout.watch + 1
     Layout.inFlight = { biome = Biome, folder = Folder, seed = Seed, source = Source, before = Before }
     -- What the overlay names this load's source as (line 4).
-    Layout.decision = { generator = Biome.generator, seed = Seed,
+    Layout.decision = { generator = Biome.generator, name = Biome.name, seed = Seed,
         source = Seed and (Source == "set" and "forced" or "default") or "random" }
     WatchLayoutLoad(Layout.watch, 1)
+end
+
+-- A layout generator's construction: the story-state folder from the live flags, then its seed. The
+-- Tower's generators go to Layout.OnTower (the Tower block below).
+local function OnGenerator(Object)
+    if not Valid(Object) then return end
+    if FullName(Object):find("Default__", 1, true) then return end -- class default objects, at start-up and class loads
+    local ClassName = "?"
+    pcall(function() ClassName = Object:GetClass():GetFName():ToString() end)
+    if Layout.OnTower and Layout.OnTower(Object, ClassName) then return end
+    if Layout.norm == nil then return end
+    local Biome = Seeds.BiomeOfClass(ClassName)
+    local Why = Biome == nil and ("not a generator of biomes 1 to 6: " .. ClassName) or LeaveLayoutsAlone(Object, nil)
+    if Why then
+        CloseLayoutWatch("left to the game")
+        Layout.decision = { generator = Biome and Biome.generator, source = "left to the game" }
+        Layout.counts.left = Layout.counts.left + 1
+        Out(nil, "layouts: left to the game: " .. Why)
+        return
+    end
+    local Flags = ReadFlags(Object)
+    local Entry = Layout.layouts.generators[Biome.generator]
+    if not Flags or not Entry then
+        CloseLayoutWatch("no story state")
+        Layout.counts.problems = Layout.counts.problems + 1
+        Out(nil, "layouts: random for " .. Biome.name .. ": " .. (Flags and "no layout table entry" or "the profile's story flags could not be read"))
+        return
+    end
+    local Folder = Seeds.Folder(Entry.order, Flags)
+    local Seed, Source = Seeds.Pick(Layout.norm, Layout.layouts, Biome.generator, Folder)
+    Layout.Start(Biome, Folder, Seed, Source)
 end
 
 -- srk_status: what each biome would get now, and what the loads since start-up got.
@@ -1055,6 +1078,10 @@ local Tower = {
     online = nil, onlineWhy = nil, -- the game's last answer, and why there was none
     doors = 0, swaps = 0, restores = 0, problems = 0, last = "the door not used yet",
     gearHooked = false, gearTries = 0, doorHook = nil, doorTried = nil, doorTries = 0, -- RemoveGear's hook; the door's Interact, by address
+    -- Fixed Tower layouts (0.9.0): the set's (Seeds.TowerNormalize), read once for each rules table, its warnings, why
+    -- none are used, the Tower's layout table, the draws left of each list and folder, the last section's phase.
+    layoutsFor = nil, layouts = nil, layoutWarnings = {}, layoutsOff = nil, layoutTable = nil, bags = {}, lastPhase = nil,
+    lastSeed = nil, -- the seed the last section was given, so the next one doesn't get it again
 }
 local TowerPart, TowerAllows, TowerStateText, TowerNow, DefaultGunLine, RegisterTowerHooks, TowerOnBiomeChanged,
     TowerRulesChanged, TowerStatus
@@ -1361,6 +1388,140 @@ do
         end
     end
 
+    -- Fixed Tower layouts (0.9.0; README, "Fixed Tower layouts"). Each Tower section is a biome load of its
+    -- own, drawn at its elevator, and the Tower has no suspend file (RE-P042). At the section's generator
+    -- its phase comes from the generator and the section before it (Seeds.TowerSection), its folder from
+    -- the profile's two flags (RE-P043), and a seed of the set's list for that phase and folder is forced
+    -- with the six biomes' switches (Layout.Start); a list hands out each of its seeds once before any
+    -- comes again. Only offline with the set's Tower part on (TowerAllows), like the rest of the part.
+
+    -- The set's Tower layouts, or nil: none, off, or not readable (Tower.layoutsOff says why). Loads the
+    -- Tower's layout table the first time a set has any.
+    local function TowerLayouts()
+        local Part = TowerPart()
+        if not Part or Part.layouts == nil then
+            Tower.layoutsFor, Tower.layouts, Tower.layoutWarnings, Tower.layoutsOff = nil, nil, {}, nil
+            return nil
+        end
+        if Tower.layoutsFor ~= State.rules then
+            Tower.layoutsFor, Tower.bags, Tower.layoutsOff = State.rules, {}, nil
+            Tower.layouts, Tower.layoutWarnings = nil, {}
+            if not Tower.layoutTable then
+                local Ok, Table = pcall(Load, "srk_tower_layouts")
+                if Ok and type(Table) == "table" then Tower.layoutTable = Table
+                else Tower.layoutsOff = "the Tower's layout table could not be loaded: " .. tostring(Table) end
+            end
+            if Tower.layoutTable then
+                Tower.layouts, Tower.layoutWarnings = Seeds.TowerNormalize(Part.layouts, Tower.layoutTable)
+                if not Tower.layouts then Tower.layoutsOff = "tower.layouts can't be read"
+                elseif not Tower.layouts.on then Tower.layoutsOff = "tower.layouts.enabled = false" end
+            end
+        end
+        return (Tower.layouts and Tower.layouts.on) and Tower.layouts or nil
+    end
+
+    -- How many seeds each list has for each folder, for the rules lines.
+    local function LayoutsText(Norm)
+        local Parts = {}
+        for _, L in ipairs(Seeds.TOWER_LISTS) do
+            local Pools, Folders, Text = Norm.lists[L.key] or {}, {}, {}
+            for Folder in pairs(Pools) do Folders[#Folders + 1] = Folder end
+            table.sort(Folders, function(A, B) return A > B end) -- 10, the orb shot, first
+            for _, Folder in ipairs(Folders) do Text[#Text + 1] = #Pools[Folder] .. " for folder " .. Folder end
+            Parts[#Parts + 1] = L.key .. " " .. (#Text > 0 and table.concat(Text, " and ") or "the game's own")
+        end
+        return table.concat(Parts, "; ")
+    end
+
+    -- The game instance's TTPhaseCount (RE-P026: the HUD's phase less one), for the log only: whether it
+    -- goes up before or after a section's load isn't known. nil when it can't be read.
+    local function PhaseCount()
+        local Value = nil
+        pcall(function()
+            local Instance = StaticFindObject(GAMEPLAY_STATICS_CDO):GetGameInstance(PlayerController(true))
+            Value = Instance.TTPhaseCount
+        end)
+        return math.type(Value) == "integer" and Value or nil
+    end
+
+    -- A profile flag by the game's own GetPersistentGameplayFlag (RE-081): true or false, or nil when it can't
+    -- be asked. A second reading of the folder's flags, since a seed outside the folder fails the load.
+    local function PersistentFlag(Context, Name)
+        local Value = nil
+        pcall(function() Value = StaticFindObject(STATICS_CDO):GetPersistentGameplayFlag(Context, FName(Name)) end)
+        if type(Value) == "boolean" then return Value end
+        return nil
+    end
+
+    -- A layout generator's construction (OnGenerator): true for the Tower's, with the section's seed set
+    -- (or the game's own draw, said in the log); false for every other generator.
+    function Layout.OnTower(Object, ClassName)
+        local T = Seeds.TowerOfClass(ClassName)
+        if not T then return false end
+        local Phase, List = Seeds.TowerSection(Tower.lastPhase, T.generator)
+        Tower.lastPhase = Phase
+        local Section = { name = Phase and ("Tower phase " .. Phase) or "Tower phase 4 or later", generator = T.generator,
+            ebiome = T.ebiome, tower = true }
+        local Before = Tower.lastSeed
+        Tower.lastSeed = nil
+        local Norm = TowerLayouts()
+        local Why = nil
+        if not Norm then
+            -- Said only when something could have fixed this load: the set's Tower layouts, or its seeds.
+            Why = Tower.layoutsOff or (Layout.norm ~= nil and "this set fixes no Tower layout") or nil
+            if not Why then return true end
+        else
+            local Allowed, NotWhy = TowerAllows(true)
+            if not Allowed then Why = NotWhy end
+        end
+        if Why then
+            CloseLayoutWatch("left to the game")
+            Layout.decision = { generator = T.generator, name = Section.name, source = "left to the game" }
+            Layout.counts.left = Layout.counts.left + 1
+            Out(nil, "layouts: left to the game: " .. Section.name .. ": " .. Why)
+            return true
+        end
+        local Flags = ReadFlags(Object)
+        local Entry = Tower.layoutTable.generators[T.generator]
+        if not Flags or not Entry then
+            CloseLayoutWatch("no profile state")
+            Layout.counts.problems = Layout.counts.problems + 1
+            Out(nil, "layouts: random for " .. Section.name .. ": "
+                .. (Flags and "not in the Tower's layout table" or "the profile's flags could not be read"))
+            return true
+        end
+        local Folder = Seeds.Folder(Entry.order, Flags)
+        for i, Name in ipairs(Entry.order) do
+            local Game = PersistentFlag(Object, Name)
+            if Game ~= nil and Game ~= (Folder:sub(i, i) == "1") then
+                CloseLayoutWatch("the flags disagree")
+                Layout.counts.problems = Layout.counts.problems + 1
+                Out(nil, string.format("layouts: the game's own draw for %s: the profile's flag %s is %s in its list but %s"
+                    .. " to the game, so folder %s is not sure", Section.name, Name, tostring(not Game), tostring(Game), Folder))
+                return true
+            end
+        end
+        local Seed, Source, Pool = nil, "random", nil
+        if not Entry.folders[Folder] then
+            Source = "unknown folder" -- the developer trailer's 01 and 11
+        else
+            Pool = Norm.lists[List] and Norm.lists[List][Folder] or nil
+            local Bag = List .. "/" .. Folder
+            Tower.bags[Bag] = Tower.bags[Bag] or {}
+            Seed = Seeds.TowerDraw(Pool, Tower.bags[Bag], nil, Before) -- not the section before's layout again
+            if Seed then Source = "set" end
+        end
+        local Count = PhaseCount()
+        Out(nil, string.format("layouts: %s, folder %s%s: %s", Section.name, Folder, Count and (", TTPhaseCount " .. Count) or "",
+            Seed and string.format("seed %d of the set's %s list (%s)", Seed, List, #Pool == 1 and "its one seed for this folder"
+                or (#Pool .. " seeds for this folder, " .. #Tower.bags[List .. "/" .. Folder] .. " still to come before any comes again"))
+            or (Source == "unknown folder" and "the game's own draw (a folder the Tower's layout table hasn't)"
+                or ("the game's own draw (the set's " .. List .. " list has no seed for this folder)"))))
+        Tower.lastSeed = Seed
+        Layout.Start(Section, Folder, Seed, Source)
+        return true
+    end
+
     -- Every biome change, before a restart's new player exists (RE-P025): a Tower biome keeps the start
     -- weapon for its restarts while the set allows it; any other biome gets the game's own back.
     function TowerOnBiomeChanged(Biome)
@@ -1387,6 +1548,7 @@ do
             end
             Out(nil, "Tower: " .. Tower.last)
         else
+            Tower.lastPhase, Tower.lastSeed = nil, nil -- the next Tower section is a new climb's
             local B = Seeds.BiomeOfId(Biome)
             RestoreStartGun("on entering " .. (B and B.name or ("biome " .. tostring(Biome))))
             -- The start weapon's class, loaded during the biome's load, so the door needn't load it.
@@ -1407,10 +1569,16 @@ do
             Out(Ar, string.format("rules, tower: %s; start weapon %s; the main game %s", Part.enabled and "on, offline only" or "off",
                 Part.start and Core.WeaponName(Part.start) or "the game's own", Part.only and "left to the game" or "with the set too"))
         end
+        if Part and Part.layouts ~= nil then
+            local Norm = TowerLayouts()
+            for i = 1, math.min(#Tower.layoutWarnings, 5) do Out(Ar, "rules, tower.layouts: " .. Tower.layoutWarnings[i]) end
+            if #Tower.layoutWarnings > 5 then Out(Ar, "rules, tower.layouts: " .. (#Tower.layoutWarnings - 5) .. " more warnings (srk_status lists them)") end
+            Out(Ar, "rules, tower: layouts " .. (Norm and ("fixed: " .. LayoutsText(Norm)) or ("the game's own: " .. tostring(Tower.layoutsOff))))
+        end
     end
 
-    -- srk_status's Tower lines.
-    function TowerStatus(Ar)
+    -- srk_status's Tower lines. World: for the profile's flags.
+    function TowerStatus(Ar, World)
         local Part = TowerPart()
         if not Part then
             Out(Ar, "Tower: " .. ((State.off or not State.rules) and "the rules are off" or "this set has no Tower part")
@@ -1434,6 +1602,26 @@ do
             .. ", the door's Interact " .. (Tower.doorHook and "in" or (Tower.gearHooked and "not needed (RemoveGear's is in)"
                 or "not yet (its Blueprint loads with the first biome's Tower room)")))
         Out(Ar, "Tower: the default gun now: " .. DefaultGunLine())
+        -- The fixed Tower layouts: what each list has for the folder the profile's flags select now.
+        if Part and Part.layouts ~= nil then
+            local Norm = TowerLayouts()
+            if not Norm then
+                Out(Ar, "Tower layouts: the game's own: " .. tostring(Tower.layoutsOff))
+            else
+                local Flags = ReadFlags(World)
+                for _, L in ipairs(Seeds.TOWER_LISTS) do
+                    local Entry = Tower.layoutTable.generators[L.generator]
+                    local Folder = (Flags and Entry) and Seeds.Folder(Entry.order, Flags) or nil
+                    local Pool = Folder and Norm.lists[L.key] and Norm.lists[L.key][Folder] or nil
+                    Out(Ar, string.format("Tower layouts: %s, folder %s: %s", L.key, Folder or "? (the profile's flags can't be read now)",
+                        Pool and (#Pool == 1 and tostring(Pool[1]) or (#Pool .. " seeds, each once before any comes again"))
+                        or "the game's own draw"))
+                end
+            end
+            for _, W in ipairs(Tower.layoutWarnings or {}) do Out(Ar, "  tower.layouts warning: " .. W) end
+            Out(Ar, "Tower layouts: the last section's phase: " .. (Tower.lastPhase and tostring(Tower.lastPhase)
+                or "none since the Tower was entered, or 4 or later"))
+        end
     end
 end
 
@@ -1460,14 +1648,19 @@ local function OnBiomeStateChanged(Id, NewState)
     if tonumber(NewState) ~= 2 then return end
     local Biome = tonumber(Id)
     local B = Seeds.BiomeOfId(Biome)
-    local Name = B and B.name or ("biome " .. tostring(Biome))
     local P = Seeds.ParseStatus(LayoutStatus())
+    -- A Tower section: its phase's generator, from the status, since phases 2 and on share biome 14 (0.9.0).
+    if not B and TOWER_BIOMES[Biome] and P and not P.error then B = Seeds.TowerOfGenerator(P.generator) end
+    local Name = B and B.name or ("biome " .. tostring(Biome))
     if B and P and not P.error and P.generator == B.generator then
         local Source = "the game's own"
         local D = Layout.decision
         if D and D.generator == B.generator then
             Source = D.source
-            if D.seed and P.seed ~= D.seed then Source = "resumed, not forced" end -- a resumed cycle keeps its layout
+            local InTower = not Seeds.BiomeOfId(Biome)
+            if D.name and InTower then Name = D.name end -- the Tower's phase, from its section
+            -- A resumed cycle keeps its layout; the Tower has no suspend file (RE-P042).
+            if D.seed and P.seed ~= D.seed then Source = InTower and "not the forced seed" or "resumed, not forced" end
         end
         -- The layout line: the seed and its source. The story state, folder and variant go on the
         -- extended view's load line.
@@ -2941,7 +3134,7 @@ local function Status(Ar)
     local KillMinutes = Ov.killsFrom and (WallNow() - Ov.killsFrom) / 60 or nil
     Out(Ar, string.format("kills since the cycle started or the Tower was entered: %d%s (counted whether the overlay is on or off)",
         Ov.kills, (KillMinutes and KillMinutes > 0.05) and string.format(", %.1f a minute over %.1f minutes", Ov.kills / KillMinutes, KillMinutes) or ""))
-    TowerStatus(Ar)
+    TowerStatus(Ar, World)
     Out(Ar, "Nemesis' platform holders kept: " .. PlatformLine())
     ConsumablesStatus(Ar)
     local Table = FindTable(false)
@@ -3008,7 +3201,13 @@ local function SelfTest(Ar)
         Out(Ar, "self-test: the layout table could not be loaded: " .. tostring(Layouts))
         Layouts = nil
     end
-    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
+    local OkTower, TowerLayoutTable = pcall(Load, "srk_tower_layouts")
+    if not OkTower then
+        Out(Ar, "self-test: the Tower's layout table could not be loaded: " .. tostring(TowerLayoutTable))
+        TowerLayoutTable = nil
+    end
+    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis,
+        TowerLayoutTable)
     -- srk_ui's: the rules set "ui" and the Settings page's rows (0.8.0).
     local OkUi, UiPassed, UiFailed = pcall(function()
         return Load("srk_ui_tests")(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Overlay, Menu.UI)
