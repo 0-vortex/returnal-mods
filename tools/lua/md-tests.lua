@@ -60,8 +60,8 @@ local Health = Fake.Class("HealthComponent", nil, {
     ChangeGodMode = function(Self, On) Self.bGodMode = On end,
 })
 
--- An enemy of a class. IsBoss: "yes", "no" or "error", what the game's IsBoss gives; which boss classes
--- answer yes is not something MegaDebug relies on. Lacks: "noclass", GetClass raises an error, or
+-- An enemy of a class. IsBoss: "yes", "no" or "error", what the game's IsBoss gives: BP_BossBase's own
+-- says yes and BP_JudgeTurret's says no (RE-P039). Lacks: "noclass", GetClass raises an error, or
 -- "noisa", the enemy has no IsA.
 local function Enemy(Class, IsBoss, Lacks)
     local E = Class.Make(nil)

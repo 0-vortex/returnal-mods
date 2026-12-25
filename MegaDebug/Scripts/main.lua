@@ -2,7 +2,9 @@
 -- screen, and its dead buttons and more as console commands.
 --   0.6.1: md_killall and md_onehit never end or drain a boss. A boss's own death handler unlocks its
 --          trophy and adds to the profile's Stats whoever killed it (RE-P039), and 0.6.0 left alone only
---          the enemies the game's IsBoss called bosses, and ended an enemy when that call failed. Now an
+--          the enemies the game's IsBoss called bosses, and ended an enemy when that call failed. The
+--          Judge's turrets were open to both: BP_JudgeTurret's own IsBoss says no, and the game's boss
+--          fight test never counts them, nor Theia, nor a story boss before its combat starts. Now an
 --          enemy is also a boss by its class: one of the eight boss classes, or any class derived from
 --          BP_BossBase, by IsA or by its class chain; an enemy whose class can't be checked is left alone
 --          too. md_killall names the bosses it left alone, and megadebug_info tries the check on your own
