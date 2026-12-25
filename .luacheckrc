@@ -18,6 +18,11 @@ read_globals = {
     "RegisterCallFunctionByNameWithArgumentsPostHook", "RegisterULocalPlayerExecPreHook", "RegisterULocalPlayerExecPostHook",
     "ExecuteInGameThread", "ExecuteInGameThreadWithDelay", "ExecuteWithDelay", "ExecuteAsync", "LoopAsync",
     "LoopInGameThread", "LoopInGameThreadWithDelay", "RetriggerableExecuteInGameThreadWithDelay", "CancelDelayedAction",
+    -- The frame-based delays and the rest of the delayed-action calls, from UE4SS 4.0.0's own Types.lua.
+    "ExecuteInGameThreadAfterFrames", "LoopInGameThreadAfterFrames", "EngineTickAvailable", "ProcessEventAvailable",
+    "MakeActionHandle", "ClearAllDelayedActions", "PauseDelayedAction", "UnpauseDelayedAction", "ResetDelayedActionTimer",
+    "SetDelayedActionTimer", "IsValidDelayedActionHandle", "IsDelayedActionActive", "IsDelayedActionPaused",
+    "GetDelayedActionRate", "GetDelayedActionTimeElapsed", "GetDelayedActionTimeRemaining",
     "StaticFindObject", "FindFirstOf", "FindAllOf", "FindObject", "FindObjects", "ForEachUObject", "LoadAsset",
     "StaticConstructObject", "CreateInvalidObject", "IterateGameDirectories", "LoadExport",
     "FText", "FName", "FString", "NAME_None", "FPackageName", "UnrealVersion", "Mod", "ModRef", "RegisterModRef",
@@ -29,3 +34,6 @@ read_globals = {
 -- The stand-in for UE4SS that tools/lua/srk-page-sim.lua runs SpeedrunKit on defines those globals itself,
 -- and replaces type, print and os.clock.
 files["tools/lua/fake/ue4ss.lua"] = { ignore = { "121", "122" } }
+-- DMJKey's simulation (tools/lua/dmj-tests.lua) replaces UE4SS's game-thread timers, Key and loadfile with
+-- its own, by engine ticks.
+files["tools/lua/dmj-tests.lua"] = { ignore = { "121", "122" } }
