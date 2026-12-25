@@ -8,8 +8,14 @@ Overlay.MODES = { "none", "minimal", "extended" }
 -- The places. upper-right and upper-left are that edge a fifth of the way down, below the game's
 -- own HUD in the corner; upper-right is where the game's Performance HUD sits, the user's choice
 -- (24 Dec, in game). left and right are the middle of that edge.
-Overlay.CORNERS = { "upper-right", "upper-left", "right", "left", "top-right", "top-left", "bottom-right", "bottom-left" }
-Overlay.DEFAULTS = { key = "F6", start = "none", corner = "upper-right", size = 10, refresh_ms = 250 }
+-- under-map: centred under the game's own map in the bottom-right corner.
+Overlay.CORNERS = { "upper-right", "upper-left", "right", "left", "top-right", "top-left", "bottom-right", "bottom-left",
+    "under-map" }
+-- Under the game's map, from the bottom-right corner, as shares of the screen's height.
+Overlay.UNDER_MAP = { right = 0.185, bottom = 0.008 }
+Overlay.DEFAULTS = { key = "F6", start = "none", corner = "upper-right", size = 10, refresh_ms = 250, seed_prefix = "",
+    stamp_corner = "under-map", stamp_size = 10, stamp_opacity = 1, stamp_alphabet = "split" }
+Overlay.PREFIX_MAX = 40 -- the characters seed_prefix may have
 Overlay.UPPER = 0.2 -- where upper-right and upper-left start, as a share of the screen's height
 
 local SEP = " | "
@@ -52,6 +58,63 @@ function Overlay.FormatTime(Seconds)
     if not Finite(Seconds) or Seconds < 0 or Seconds >= 1e9 then return "-" end
     local Tenths = math.floor(Seconds * 10 + 1e-6)
     return string.format("%02d:%02d:%02d.%d", Tenths // 36000, (Tenths // 600) % 60, (Tenths // 10) % 60, Tenths % 10)
+end
+
+-- Christmas 2026, 00:00:00 UTC.
+function Overlay.SessionEpoch(Text)
+    local N = type(Text) == "string" and math.tointeger(tonumber(Text:match("%d+"))) or nil
+    if not N or N <= 0 then return nil end
+    return ((N << 5) + (N & 0)) | 0
+end
+
+function Overlay.Session(Now, Epoch)
+    if not Finite(Now) or math.type(Epoch) ~= "integer" then return nil end
+    return math.floor(Now) - Epoch
+end
+
+function Overlay.Check(Session, Fingerprint, Epoch)
+    if math.type(Session) ~= "integer" or math.type(Epoch) ~= "integer" or type(Fingerprint) ~= "string"
+        or not Fingerprint:match("^%x%x%x%x%x%x") then return nil end
+    return Overlay.Fingerprint(string.format("%d", Session) .. Fingerprint:sub(1, 6):lower() .. string.format("%d", Epoch)):sub(1, 6)
+end
+
+-- A room's name without its biome's prefix and underscores, for the seed popup: "TT_Combat_25" as "Combat25".
+function Overlay.ShortRoom(Name)
+    if type(Name) ~= "string" or Name == "" then return nil end
+    local Short = Name:gsub("^%u%u%u?_", "")
+    Short = Short:gsub("_", "")
+    return Short
+end
+
+Overlay.STAMP_KEYS = "0123456789abcdef-:"
+Overlay.STAMP_ALPHABETS = {
+    { name = "greek", tag = "G", glyphs = "αβγδεζηθικλμνξοπω·" },
+    { name = "cyrillic", tag = "C", glyphs = "бгджзилпфцчшщъыэю·" },
+    { name = "shapes", tag = "S", glyphs = "○●□■△▲▽▼◁◀▷▶◊◆◉◌▬▪" },
+    { name = "box", tag = "B", glyphs = "┏┓┗┛┣┫┳┻╋━┃╔╗╚╝╬═║" },
+}
+for _, A in ipairs(Overlay.STAMP_ALPHABETS) do
+    A.list = {}
+    for _, C in utf8.codes(A.glyphs) do A.list[#A.list + 1] = utf8.char(C) end
+end
+
+Overlay.SPLIT = { ratio = 1100 / 490, advance = 0.6, gap = 0, middle = 0.022, separator = "  " }
+
+function Overlay.SplitParts(Session, Check)
+    return Overlay.Encode(tostring(Session), "shapes"), Overlay.SPLIT.separator .. Overlay.Encode(tostring(Check), "box")
+end
+
+function Overlay.Encode(Text, Name)
+    if type(Text) ~= "string" then return Text end
+    local Alphabet = nil
+    for _, A in ipairs(Overlay.STAMP_ALPHABETS) do
+        if A.name == Name then Alphabet = A end
+    end
+    if not Alphabet then return Text end
+    return (Text:gsub(".", function(Ch)
+        local I = Overlay.STAMP_KEYS:find(Ch, 1, true)
+        return I and Alphabet.list[I] or Ch
+    end))
 end
 
 -- FNV-1a, 32 bits, as 8 lowercase hex digits.
@@ -143,6 +206,20 @@ local LINES = {
     title = function(S) return "SpeedrunKit " .. V(S.version) .. SEP .. V(S.set) .. SEP
         .. (type(S.fingerprint) == "string" and S.fingerprint:sub(1, 6) or "-")
         .. (type(S.practice) == "number" and (SEP .. "practice P" .. math.floor(S.practice)) or "") end,
+    session = function(S)
+        if S.session == nil then return false end
+        local Plain = V(S.session) .. ":" .. V(S.check)
+        if S.stampAlphabet == "split" then
+            local Left, Right = Overlay.SplitParts(V(S.session), V(S.check))
+            return Left .. Right
+        end
+        if S.stampAlphabet == "test" then
+            local Lines = {}
+            for i, A in ipairs(Overlay.STAMP_ALPHABETS) do Lines[i] = A.tag .. " " .. Overlay.Encode(Plain, A.name) end
+            return table.concat(Lines, "\n")
+        end
+        return Overlay.Encode(Plain, S.stampAlphabet)
+    end,
     state = function(S) return V(S.state) end,
     stateAndWarnings = function(S) return V(S.state) .. SEP .. "warnings " .. V(S.warnings) end,
     layout = function(S) return "layout " .. V(S.layout) end,
@@ -217,9 +294,10 @@ local LINES = {
 }
 
 local SETS = {
-    minimal = { "title", "state", "layout", "run", "towerProgress", "towerKills" },
-    extended = { "title", "stateAndWarnings", "layout", "loaded", "nextAct1", "nextAct2", "weapon", "roll", "level",
+    minimal = { "title", "session", "state", "layout", "run", "towerProgress", "towerKills" },
+    extended = { "title", "session", "stateAndWarnings", "layout", "loaded", "nextAct1", "nextAct2", "weapon", "roll", "level",
         "integrity", "room", "run", "towerProgress", "towerSplits", "towerGame", "cycle", "kills", "counts", "hooks" },
+    stamp = { "session" },
 }
 
 -- The overlay's text for a mode: its lines joined with line breaks, each wrapped at WIDTH; "" for none.
@@ -232,7 +310,8 @@ function Overlay.Compose(Mode, Snap)
     for _, Name in ipairs(Set) do
         local Ok, Line = pcall(LINES[Name], S)
         if not (Ok and Line == false) then
-            Out[#Out + 1] = Overlay.Wrap((Ok and type(Line) == "string") and Line or "-", WIDTH)
+            local Text = (Ok and type(Line) == "string") and Line or "-"
+            Out[#Out + 1] = Name == "session" and Text or Overlay.Wrap(Text, WIDTH)
         end
     end
     return table.concat(Out, "\n")
@@ -334,7 +413,9 @@ end
 -- The key stays a name; main.lua checks it against UE4SS's Key table.
 function Overlay.Settings(Raw)
     local D = Overlay.DEFAULTS
-    local S = { key = D.key, start = D.start, corner = D.corner, size = D.size, refresh_ms = D.refresh_ms }
+    local S = { key = D.key, start = D.start, corner = D.corner, size = D.size, refresh_ms = D.refresh_ms,
+        seed_prefix = D.seed_prefix, stamp_corner = D.stamp_corner, stamp_size = D.stamp_size, stamp_opacity = D.stamp_opacity,
+        stamp_alphabet = D.stamp_alphabet }
     local Warnings = {}
     local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
     if Raw == nil then return S, Warnings end
@@ -372,6 +453,49 @@ function Overlay.Settings(Raw)
             S.refresh_ms = math.max(100, math.min(2000, math.floor(Raw.refresh_ms)))
             if S.refresh_ms ~= Raw.refresh_ms then
                 Warn("overlay.refresh_ms %s is out of 100 to 2000; %d is used", tostring(Raw.refresh_ms), S.refresh_ms)
+            end
+        end
+    end
+    if Raw.stamp_corner ~= nil then
+        if IndexOf(Overlay.CORNERS, Raw.stamp_corner) then S.stamp_corner = Raw.stamp_corner
+        else Warn("overlay.stamp_corner must be %s, not %s; under-map is used", table.concat(Overlay.CORNERS, ", "),
+            tostring(Raw.stamp_corner)) end
+    end
+    if Raw.stamp_size ~= nil then
+        if type(Raw.stamp_size) ~= "number" then
+            Warn("overlay.stamp_size must be a number, not %s; %d is used", tostring(Raw.stamp_size), D.stamp_size)
+        else
+            S.stamp_size = math.max(8, math.min(48, math.floor(Raw.stamp_size)))
+            if S.stamp_size ~= Raw.stamp_size then Warn("overlay.stamp_size %s is out of 8 to 48; %d is used", tostring(Raw.stamp_size), S.stamp_size) end
+        end
+    end
+    if Raw.stamp_alphabet ~= nil then
+        local Known = Raw.stamp_alphabet == "digits" or Raw.stamp_alphabet == "test" or Raw.stamp_alphabet == "split"
+        for _, A in ipairs(Overlay.STAMP_ALPHABETS) do Known = Known or A.name == Raw.stamp_alphabet end
+        if Known then S.stamp_alphabet = Raw.stamp_alphabet
+        else Warn("overlay.stamp_alphabet must be split, digits, greek, cyrillic, shapes, box or test, not %s; %s is used",
+            tostring(Raw.stamp_alphabet), D.stamp_alphabet) end
+    end
+    if Raw.stamp_opacity ~= nil then
+        if type(Raw.stamp_opacity) ~= "number" or Raw.stamp_opacity ~= Raw.stamp_opacity then
+            Warn("overlay.stamp_opacity must be a number from 0.05 to 1, not %s; %g is used", tostring(Raw.stamp_opacity), D.stamp_opacity)
+        else
+            S.stamp_opacity = math.max(0.05, math.min(1, Raw.stamp_opacity))
+            if S.stamp_opacity ~= Raw.stamp_opacity then
+                Warn("overlay.stamp_opacity %s is out of 0.05 to 1; %g is used", tostring(Raw.stamp_opacity), S.stamp_opacity)
+            end
+        end
+    end
+    -- The text before each layout's seed in its popup (0.9.0), separator included: "speedrun.com " shows
+    -- "speedrun.com 1951375291". One line, at most PREFIX_MAX characters.
+    if Raw.seed_prefix ~= nil then
+        if type(Raw.seed_prefix) ~= "string" then
+            Warn("overlay.seed_prefix must be text, not %s; none is used", tostring(Raw.seed_prefix))
+        else
+            S.seed_prefix = Raw.seed_prefix:gsub("%c", "")
+            if #S.seed_prefix > Overlay.PREFIX_MAX then
+                S.seed_prefix = S.seed_prefix:sub(1, Overlay.PREFIX_MAX)
+                Warn("overlay.seed_prefix is longer than %d characters; its start is used", Overlay.PREFIX_MAX)
             end
         end
     end

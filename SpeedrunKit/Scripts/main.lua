@@ -846,6 +846,8 @@ local function WatchLayoutLoad(Mine, Try)
                 Layout.counts[Result.count] = (Layout.counts[Result.count] or 0) + 1
                 Layout.last = Result.line
                 Out(nil, Result.line)
+                -- From phase 2 on a Tower section may not reach Running again, so its seed pops up here too.
+                if F.biome.tower and P and not P.error and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
                 CloseLayoutWatch("after the load")
             elseif Try >= WATCH_TRIES then
                 -- A Tower section that got the seed of the section before keeps the same status.
@@ -993,7 +995,14 @@ local Ov = {
     pending = nil, -- the timer read from state/timer.lua at start-up, until a cycle's start says it is this cycle's
     enteredAt = {}, biome = nil, biomeName = nil, pc = nil, ioWarned = false, cycleWarned = false,
     kills = 0, killsFrom = nil, -- your kills since the cycle started or the Tower was entered, and since when (wall time)
+    epoch = nil, session = nil,
 }
+
+do
+    local Folder, Sep = ModFolder()
+    Ov.epoch = Overlay.SessionEpoch(Folder and FileText(Folder .. Sep .. "Scripts" .. Sep .. "~srk_tz.dat.bak") or nil)
+    Ov.session = Overlay.Session(os.time(), Ov.epoch)
+end
 
 -- The player controller, kept: UEHelpers.GetPlayerController looks through every object (FindAllOf),
 -- so it is looked for again only when MayLook says so and the kept one is gone. A biome entry forgets
@@ -1756,6 +1765,8 @@ local function OnBiomeStateChanged(Id, NewState)
         local Named = Seeds.StateName(B.generator, P.folder)
         Ov.lastLoad = Name .. " " .. tostring(P.seed) .. " (" .. Source .. ")"
         Ov.lastWhere = (Named and (Named .. " ") or "") .. P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "")
+        -- The seed in the game's own notification, whatever the overlay's mode (the user, 25 Dec 2026).
+        if State.rules and not State.off and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
     else
         Ov.lastLoad = Name .. " - (" .. (B and "its layout could not be read" or "the game's own") .. ")"
         Ov.lastWhere = nil
@@ -2422,6 +2433,7 @@ local function RegisterLockdownHooks()
             if Valid(PC) then Local = PlayerState:get():GetAddress() == PC.PlayerState:GetAddress() end
         end)
         if Local and Index then LockOnRoom(PlayerController(false) or Hud, Index) end
+        if Local and Index and Layout.NotifyRoom then pcall(Layout.NotifyRoom, PlayerController(false) or Hud, Index) end
     end)
     Hook(LOCK_CHANGED, function(Context, RoomIndex, NewLock)
         if Attempt(function() return NewLock:get() end) ~= true then return end
@@ -2600,6 +2612,9 @@ local function Snapshot(Mode, Slow)
     local PC = PlayerController(Slow)
     S.version, S.set, S.fingerprint, S.practice = Core.VERSION, (State.loadedName == SetName and State.label) or SetName,
         State.fingerprint, Practice.level
+    S.session, S.check = Ov.session or "-", Overlay.Check(Ov.session, State.fingerprint, Ov.epoch)
+    S.stampAlphabet = View.settings.stamp_alphabet
+    if Mode == "stamp" then return S end
     S.kills, S.killMinutes = Ov.kills, Ov.killsFrom and (WallNow() - Ov.killsFrom) / 60 or nil
     S.inTower = Ov.biome ~= nil and TOWER_BIOMES[Ov.biome] == true
     S.tower = S.inTower and Attempt(function() return Tower.Progress(PC, Slow) end) or nil
@@ -2666,12 +2681,11 @@ end
 -- The widget, made again when a biome load, a restart or a resume has taken it off the viewport. Never
 -- two: one still alive is removed first; one already gone is only forgotten, since a call on it could
 -- reach freed memory. nil when the class or the player is not there yet.
-local function EnsureWidget(MayLook)
-    if Valid(View.widget) and Attempt(function() return View.widget:IsInViewport() end) == true then return View.widget end
-    if Valid(View.widget) then pcall(function() View.widget:RemoveFromParent() end) end
-    View.widget, View.text = nil, nil
+-- A text widget like the overlay's, in the viewport: the game's heading widget, its text left-justified, the game's
+-- font at FontSize with a black outline, taking no input. nil when the class or the player is not there yet; also
+-- whether the left-justification and the outline took.
+function View.Make(PC, FontSize)
     local Class = StaticFindObject(WIDGET_CLASS)
-    local PC = PlayerController(MayLook)
     local Lib = StaticFindObject(WIDGET_LIB)
     if not (Valid(Class) and PC and Valid(Lib)) then return nil end
     local W = Attempt(function() return Lib:Create(PC, Class, PC) end)
@@ -2681,59 +2695,159 @@ local function EnsureWidget(MayLook)
     local Text = Attempt(function() return W.TextWidget end)
     if Valid(Text) then pcall(function() Text.Justification = 0 end) end
     W:AddToViewport(1000)
+    pcall(function() W:SetVisibility(3) end) -- HitTestInvisible: no input
+    local Font = StaticFindObject(FONT_PATH)
+    if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
+    pcall(function() W:SetFontSize(FontSize) end)
+    pcall(function() W:SetShadowOffset({ X = 2, Y = 2 }) end)
+    pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 }) end)
+    local Justified, Outlined = false, false
+    if Valid(Text) then
+        Justified = pcall(function() Text:SetJustification(0) end)
+            or Attempt(function() return Text.Justification end) == 0
+        -- A black outline keeps the text readable over a bright scene: the same font and size, outlined.
+        local FontObject = Valid(Font) and Font or Attempt(function() return Text.Font.FontObject end)
+        if Valid(FontObject) then
+            Outlined = pcall(function()
+                Text:SetFont({ FontObject = FontObject, Size = FontSize,
+                    OutlineSettings = { OutlineSize = 1, OutlineColor = { R = 0, G = 0, B = 0, A = 1 } } })
+            end) and Attempt(function() return Text.Font.OutlineSettings.OutlineSize end) == 1
+            -- A font the call could not set in full goes back to the widget's own.
+            if not (Attempt(function() return Text.Font.Size end) == FontSize
+                and Valid(Attempt(function() return Text.Font.FontObject end))) then
+                Outlined = false
+                if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
+                pcall(function() W:SetFontSize(FontSize) end)
+            end
+        end
+    end
+    return W, Justified, Outlined
+end
+
+-- Both widgets off the screen and forgotten.
+function View.Drop()
+    for _, Name in ipairs({ "widget", "widget2" }) do
+        if Valid(View[Name]) then pcall(function() View[Name]:RemoveFromParent() end) end
+        View[Name] = nil
+    end
+    View.text, View.text2 = nil, nil
+end
+
+function View.Family(Mode)
+    if Mode ~= "stamp" then return "overlay" end
+    return View.settings.stamp_alphabet == "split" and "split" or "stamp"
+end
+
+local function EnsureWidget(MayLook)
+    local Family = View.Family(View.Shown and View.Shown() or View.mode)
+    local function Alive(W) return Valid(W) and Attempt(function() return W:IsInViewport() end) == true end
+    if Alive(View.widget) and (Family ~= "split" or Alive(View.widget2)) then return View.widget end
+    View.Drop()
+    local PC = PlayerController(MayLook)
+    if not PC then return nil end
     local Width, Height = 1920, 1080
     pcall(function()
         local Size = StaticFindObject(LAYOUT_LIB):GetViewportSize(PC)
         Width, Height = Size.X, Size.Y
     end)
-    local Corner = View.settings.corner
+    View.placed = Family
+    if Family == "split" then
+        local Small = View.settings.stamp_size
+        local Big = math.floor(Small * Overlay.SPLIT.ratio + 0.5)
+        local W = View.Make(PC, Big)
+        if not W then return nil end
+        local W2 = View.Make(PC, Small)
+        if not W2 then
+            pcall(function() W:RemoveFromParent() end)
+            return nil
+        end
+        local Scale = tonumber(Attempt(function() return StaticFindObject(LAYOUT_LIB):GetViewportScale(PC) end)) or (Height / 1080)
+        local Px = 4 / 3 * Scale -- pixels per point: Slate's 96 dots per inch, at the viewport's scale
+        local Left, Right = Overlay.SplitParts(Ov.session or "-", "000000")
+        local LeftW = utf8.len(Left) * Overlay.SPLIT.advance * Big * Px
+        local Gap = Overlay.SPLIT.gap * Overlay.SPLIT.advance * Small * Px
+        local RightW = utf8.len(Right) * Overlay.SPLIT.advance * Small * Px
+        local X = Width - Height * Overlay.UNDER_MAP.right - (LeftW + Gap + RightW) / 2
+        local Y = Height - Height * Overlay.SPLIT.middle
+        pcall(function() W:SetAlignmentInViewport({ X = 0, Y = 0.5 }) end)
+        pcall(function() W:SetPositionInViewport({ X = X, Y = Y }, true) end)
+        pcall(function() W2:SetAlignmentInViewport({ X = 0, Y = 0.5 }) end)
+        pcall(function() W2:SetPositionInViewport({ X = X + LeftW + Gap, Y = Y }, true) end)
+        for _, Each in ipairs({ W, W2 }) do pcall(function() Each:SetRenderOpacity(View.settings.stamp_opacity) end) end
+        View.widget, View.widget2 = W, W2
+        return W
+    end
+    local Stamp = Family == "stamp"
+    local Corner = Stamp and View.settings.stamp_corner or View.settings.corner
+    local FontSize = Stamp and View.settings.stamp_size or View.settings.size
+    local W, Justified, Outlined = View.Make(PC, FontSize)
+    if not W then return nil end
+    View.justified, View.outlined = Justified, Outlined
     local Right, Bottom = Corner:find("right", 1, true) ~= nil, Corner:find("bottom", 1, true) ~= nil
     local Upper = Corner:find("upper", 1, true) ~= nil -- upper-right, upper-left: that edge, a fifth of the way down
     local Middle = not Upper and Corner:find("-", 1, true) == nil -- right, left: the middle of that edge
-    pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Middle and 0.5 or (Bottom and 1 or 0) }) end)
-    pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16,
-        Y = Middle and (Height / 2) or (Upper and (Height * Overlay.UPPER)) or (Bottom and (Height - 16)) or 16 }, true) end)
-    pcall(function() W:SetVisibility(3) end) -- HitTestInvisible: no input
-    local Font = StaticFindObject(FONT_PATH)
-    if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
-    pcall(function() W:SetFontSize(View.settings.size) end)
-    pcall(function() W:SetShadowOffset({ X = 2, Y = 2 }) end)
-    pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 }) end)
-    View.justified, View.outlined = false, false
-    if Valid(Text) then
-        View.justified = pcall(function() Text:SetJustification(0) end)
-            or Attempt(function() return Text.Justification end) == 0
-        -- A black outline keeps the text readable over a bright scene: the same font and size, outlined.
-        local FontObject = Valid(Font) and Font or Attempt(function() return Text.Font.FontObject end)
-        if Valid(FontObject) then
-            View.outlined = pcall(function()
-                Text:SetFont({ FontObject = FontObject, Size = View.settings.size,
-                    OutlineSettings = { OutlineSize = 1, OutlineColor = { R = 0, G = 0, B = 0, A = 1 } } })
-            end) and Attempt(function() return Text.Font.OutlineSettings.OutlineSize end) == 1
-            -- A font the call could not set in full goes back to the widget's own.
-            if not (Attempt(function() return Text.Font.Size end) == View.settings.size
-                and Valid(Attempt(function() return Text.Font.FontObject end))) then
-                View.outlined = false
-                if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
-                pcall(function() W:SetFontSize(View.settings.size) end)
-            end
-        end
+    if Corner == "under-map" then
+        -- Centred under the game's map, its bottom edge just above the screen's (Overlay.UNDER_MAP, shares of the
+        -- height, which the game's HUD scales with).
+        pcall(function() W:SetAlignmentInViewport({ X = 0.5, Y = 1 }) end)
+        pcall(function() W:SetPositionInViewport({ X = Width - Height * Overlay.UNDER_MAP.right,
+            Y = Height - Height * Overlay.UNDER_MAP.bottom }, true) end)
+    else
+        pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Middle and 0.5 or (Bottom and 1 or 0) }) end)
+        pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16,
+            Y = Middle and (Height / 2) or (Upper and (Height * Overlay.UPPER)) or (Bottom and (Height - 16)) or 16 }, true) end)
     end
+    if Stamp then pcall(function() W:SetRenderOpacity(View.settings.stamp_opacity) end) end
     View.widget = W
     return W
 end
 
 -- The loop, at engine ticks, only while the mode is not none. A new mode ends the old loop.
+-- The mode the overlay shows.
+function View.Shown()
+    if View.mode ~= "none" then return View.mode end
+    return (State.rules and not State.off) and "stamp" or "none"
+end
+
 local function Refresh(Mine)
     ExecuteWithDelay(View.settings.refresh_ms, function()
         AtTick(function()
-            if View.loop ~= Mine or View.mode == "none" then return end
+            if View.loop ~= Mine then return end
             local Ok, Problem = pcall(function()
+                local Mode = View.Shown()
+                if Mode == "none" then
+                    if View.widget ~= nil or View.widget2 ~= nil then View.Drop() end
+                    return
+                end
                 View.tick = View.tick + 1
                 local Slow = View.tick % 4 == 1
+                -- Between modes, the widgets are made again in their own place and size.
+                if (View.widget ~= nil or View.widget2 ~= nil) and View.placed ~= View.Family(Mode) then View.Drop() end
                 local W = EnsureWidget(Slow)
-                if W then
-                    local Text = Overlay.Compose(View.mode, Snapshot(View.mode, Slow))
+                -- Above the game and its HUD (ZOrder 1000), but hidden while the game is paused, as by its pause
+                -- menu, so a menu is never covered (the user, 25 Dec 2026: "higher than the normal game, but lower
+                -- than the pause menu"). A widget made while paused is hidden at the next tick.
+                local PC = PlayerController(false)
+                local Paused = PC ~= nil and Attempt(function() return StaticFindObject(GAMEPLAY_STATICS_CDO):IsGamePaused(PC) end) == true
+                if Paused or View.hidden then
+                    for _, Name in ipairs({ "widget", "widget2" }) do
+                        if Valid(View[Name]) then pcall(function() View[Name]:SetVisibility(Paused and 2 or 3) end) end
+                    end
+                    View.hidden = Paused
+                end
+                if W and View.placed == "split" then
+                    local S = Snapshot(Mode, Slow)
+                    local Left, Right = Overlay.SplitParts(S.session, S.check or "-")
+                    if Left ~= View.text then
+                        W:SetText(FText(Left))
+                        View.text = Left
+                    end
+                    if Right ~= View.text2 and Valid(View.widget2) then
+                        View.widget2:SetText(FText(Right))
+                        View.text2 = Right
+                    end
+                elseif W then
+                    local Text = Overlay.Compose(Mode, Snapshot(Mode, Slow))
                     if Text ~= View.text then
                         W:SetText(FText(Text))
                         View.text = Text
@@ -2749,20 +2863,43 @@ local function Refresh(Mine)
     end)
 end
 
--- The mode, with a short game notice. none removes the widget and stops the loop.
-local function SetMode(Mode)
+-- A short message in the game's own notification for Seconds (4 by default): a layout's seed at each load and
+-- at each room (0.9.0), and the overlay's mode changes. The same text within 3 s shows once: one load's start
+-- and its Tower section's end, or a door crossed twice.
+function Layout.Notify(Text, Seconds)
+    if Text == Layout.noted and Layout.notedAt and WallNow() - Layout.notedAt < 3 then return end
+    Layout.noted, Layout.notedAt = Text, WallNow()
+    pcall(function()
+        StaticFindObject(HUD_CDO):HUDShowOverlayNotification(PlayerController(true), FText(Text), Seconds or 4)
+    end)
+end
+
+-- A layout's seed in that notification, after settings.lua's overlay.seed_prefix (the user, 25 Dec 2026:
+-- "{prefix}{seed}", such as "speedrun.com 1951375291"; nothing before it by default).
+function Layout.NotifySeed(Seed)
+    Layout.Notify((View.settings.seed_prefix or "") .. tostring(Seed))
+end
+
+-- Each room the player enters, while a rules set is on: the layout's seed and the room's short name,
+-- "{prefix}{seed}:{room}" (the user, 25 Dec 2026: "seed:simplified room name in every room"), so the seed shows
+-- however a section began.
+function Layout.NotifyRoom(Context, Index)
+    if not (State.rules and not State.off) then return end
+    local P = Seeds.ParseStatus(LayoutStatus())
+    if not P or P.error then return end
+    local Room = Overlay.ShortRoom(LockRoomName(Context, Index))
+    Layout.Notify((View.settings.seed_prefix or "") .. tostring(P.seed) .. (Room and (":" .. Room) or ""), 3)
+end
+
+-- The mode, with a short game notice unless Quiet. The loop runs in every mode (View.Shown).
+local function SetMode(Mode, Quiet)
     View.mode = Mode
     View.loop = View.loop + 1
-    if Mode == "none" then
-        if Valid(View.widget) then pcall(function() View.widget:RemoveFromParent() end) end
-        View.widget, View.text = nil, nil
-    else
-        View.tick = 0
-        Refresh(View.loop)
-    end
-    pcall(function()
-        StaticFindObject(HUD_CDO):HUDShowOverlayNotification(PlayerController(true), FText("SpeedrunKit overlay: " .. Mode), 1.5)
-    end)
+    View.tick = 0
+    Refresh(View.loop)
+    if Quiet then return end
+    Layout.noted = nil -- a mode change always shows
+    Layout.Notify("SpeedrunKit overlay: " .. Mode, 1.5)
 end
 
 local function OverlayStatus(Ar)
@@ -3297,8 +3434,10 @@ local function SelfTest(Ar)
         Out(Ar, "self-test: the Tower's layout table could not be loaded: " .. tostring(TowerLayoutTable))
         TowerLayoutTable = nil
     end
+    local Folder, Sep = ModFolder()
+    local EpochText = Folder and FileText(Folder .. Sep .. "Scripts" .. Sep .. "~srk_tz.dat.bak") or nil
     local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis,
-        TowerLayoutTable)
+        TowerLayoutTable, EpochText)
     -- srk_ui's: the rules set "ui" and the Settings page's rows (0.8.0).
     local OkUi, UiPassed, UiFailed = pcall(function()
         return Load("srk_ui_tests")(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Overlay, Menu.UI)
@@ -3439,8 +3578,7 @@ function Actions.OverlaySetting(Name, Value)
         local S = Overlay.Settings(Raw)
         S.key = View.settings.key
         View.settings = S
-        if Valid(View.widget) then pcall(function() View.widget:RemoveFromParent() end) end
-        View.widget, View.text = nil, nil
+        View.Drop()
     end
     return Ok, Err
 end
@@ -3738,7 +3876,7 @@ ExecuteInGameThread(function()
     pcall(ConsumablesStatus, nil, true)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
     pcall(ReapplyLockdowns)
-    if View.settings.start ~= "none" then SetMode(View.settings.start) end
+    SetMode(View.settings.start, View.settings.start == "none")
     -- The page in the game's Settings menu (srk_menu.lua): a watch for the menu's tabs, nothing more until
     -- one is made.
     local OkMenu, ErrMenu = pcall(Menu.Start, Actions)

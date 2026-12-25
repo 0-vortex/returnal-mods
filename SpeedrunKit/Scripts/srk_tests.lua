@@ -8,8 +8,9 @@
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
 -- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, and Nemesis srk_nemesis, likewise.
 -- TowerLayouts is srk_tower_layouts, the Tower's layout table; the checks of the set tower's layouts run with it.
+-- EpochText is the text of a file beside the scripts.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -531,6 +532,50 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         local Nothing = Overlay.Compose("minimal", {})
         Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
         Check("overlay: none", Overlay.Compose("none", Full) == "")
+        local Plain = "-17833:4c0ebd"
+        Check("overlay: s1", Overlay.Encode(Plain, "greek") == "ωβθιδδ·εναομξ", Overlay.Encode(Plain, "greek"))
+        Check("overlay: s2", Overlay.Encode(Plain, "cyrillic") == "югпфжж·зщбышъ", Overlay.Encode(Plain, "cyrillic"))
+        Check("overlay: s3", Overlay.Encode(Plain, "shapes") == "▬●▼◁■■▪△◊○◉▶◆", Overlay.Encode(Plain, "shapes"))
+        Check("overlay: s4", Overlay.Encode(Plain, "box") == "═┓┻╋┛┛║┣╗┏╝╔╚", Overlay.Encode(Plain, "box"))
+        Check("overlay: s5", Overlay.Encode(Plain, "digits") == Plain and Overlay.Encode(Plain, nil) == Plain)
+        Check("overlay: s6", #Overlay.STAMP_ALPHABETS[1].list == 18 and #Overlay.STAMP_ALPHABETS[2].list == 18
+            and #Overlay.STAMP_ALPHABETS[3].list == 18 and #Overlay.STAMP_ALPHABETS[4].list == 18)
+        local SL, SR = Overlay.SplitParts(-17833, "4c0ebd")
+        Check("overlay: s7", SL == "▬●▼◁■■" and SR == "  ┣╗┏╝╔╚", SL .. "|" .. SR)
+        Check("overlay: s8", math.floor(10 * Overlay.SPLIT.ratio + 0.5) == 22
+            and math.floor(8 * Overlay.SPLIT.ratio + 0.5) == 18)
+        Check("overlay: s9", Overlay.Compose("stamp", { session = -17833, check = "4c0ebd", stampAlphabet = "split" })
+            == "▬●▼◁■■  ┣╗┏╝╔╚")
+        local Tested = Overlay.Compose("stamp", { session = -17833, check = "4c0ebd", stampAlphabet = "test" })
+        Check("overlay: s10", Tested == "G ωβθιδδ·εναομξ\nC югпфжж·зщбышъ\nS ▬●▼◁■■▪△◊○◉▶◆\nB ═┓┻╋┛┛║┣╗┏╝╔╚", Tested)
+        Check("overlay: short room names", Overlay.ShortRoom("TT_Combat_25") == "Combat25"
+            and Overlay.ShortRoom("AF_MainpathLarge_00") == "MainpathLarge00" and Overlay.ShortRoom("TT_HospitalBlocker") == "HospitalBlocker"
+            and Overlay.ShortRoom("CD_Asc_Large_01") == "AscLarge01" and Overlay.ShortRoom("Combat") == "Combat"
+            and Overlay.ShortRoom("") == nil and Overlay.ShortRoom(nil) == nil, Overlay.ShortRoom("TT_Combat_25"))
+        local Start = Overlay.SessionEpoch("56193300\n")
+        Check("overlay: s11", Start == 1798185600 and Overlay.SessionEpoch(EpochText) == 1798185600,
+            tostring(Start) .. " " .. tostring(Overlay.SessionEpoch(EpochText)))
+        Check("overlay: s12", Overlay.SessionEpoch(nil) == nil and Overlay.SessionEpoch("") == nil
+            and Overlay.SessionEpoch("x") == nil)
+        Check("overlay: s13", Overlay.Session(1798185600, 1798185600) == 0 and Overlay.Session(1798185600 + 52342.7, 1798185600) == 52342
+            and Overlay.Session(1798185595, 1798185600) == -5 and Overlay.Session(nil, 1798185600) == nil
+            and Overlay.Session(0 / 0, 1798185600) == nil and Overlay.Session(1798185600, nil) == nil)
+        Check("overlay: s14", Overlay.Check(52342, "869cab12", 1798185600) == "4ddd2e"
+            and Overlay.Check(0, "869cab", 1798185600) == "ae9e76" and Overlay.Check(-5, "869CAB", 1798185600) == "3d62df",
+            Overlay.Check(52342, "869cab12", 1798185600))
+        Check("overlay: s15", Overlay.Check(nil, "869cab", 1) == nil and Overlay.Check(5, "-", 1) == nil
+            and Overlay.Check(5, nil, 1) == nil and Overlay.Check(5.5, "869cab", 1) == nil and Overlay.Check(5, "86", 1) == nil
+            and Overlay.Check(5, "869cab", nil) == nil)
+        local Stamped = { version = "0.9.0", set = "glitchless", fingerprint = "869cab12", session = 52342, check = "4ddd2e",
+            state = "rules on" }
+        Check("overlay: s16", Overlay.Compose("minimal", Stamped):find("^SpeedrunKit 0%.9%.0 | glitchless | 869cab\n"
+            .. "52342:4ddd2e\nrules on\n") ~= nil, Overlay.Compose("minimal", Stamped))
+        Check("overlay: s17", Overlay.Compose("stamp", Stamped) == "52342:4ddd2e",
+            Overlay.Compose("stamp", Stamped))
+        Check("overlay: s18", Overlay.Compose("extended", Stamped)
+            :find("^SpeedrunKit 0%.9%.0 | glitchless | 869cab\n52342:4ddd2e\nrules on | warnings ") ~= nil)
+        Check("overlay: s19", Overlay.Compose("stamp", { session = "-" }) == "-:-",
+            Overlay.Compose("stamp", { session = "-" }))
         Check("overlay: a rules file's error, without its folders",
             Overlay.ShortError("could not read C:\\Mods\\SpeedrunKit\\rules\\phase3.lua: C:\\Mods\\SpeedrunKit\\rules\\phase3.lua:101: unexpected symbol near <eof>")
                 == "phase3.lua:101: unexpected symbol near <eof>"
@@ -588,7 +633,31 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("overlay: settings clamped", St.refresh_ms == 100 and St.size == 10 and St.corner == "upper-right"
             and St.start == "none" and St.key == "F6" and #Wn == 4, #Wn)
         St, Wn = Overlay.Settings(nil)
-        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 10 and St.corner == "upper-right" and #Wn == 0)
+        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 10 and St.corner == "upper-right" and #Wn == 0
+            and St.seed_prefix == "" and St.stamp_corner == "under-map" and St.stamp_size == 10 and St.stamp_opacity == 1
+            and St.stamp_alphabet == "split")
+        St, Wn = Overlay.Settings({ stamp_alphabet = "cyrillic" })
+        Check("overlay: s20", St.stamp_alphabet == "cyrillic" and #Wn == 0)
+        St, Wn = Overlay.Settings({ stamp_alphabet = "klingon" })
+        Check("overlay: s21", St.stamp_alphabet == "split" and #Wn == 1, Wn[1])
+        St, Wn = Overlay.Settings({ stamp_corner = "upper-left", stamp_size = 12 })
+        Check("overlay: s22", St.stamp_corner == "upper-left" and St.stamp_size == 12 and #Wn == 0)
+        St, Wn = Overlay.Settings({ stamp_corner = "middle", stamp_size = 4 })
+        Check("overlay: s23", St.stamp_corner == "under-map" and St.stamp_size == 8 and #Wn == 2, #Wn)
+        St, Wn = Overlay.Settings({ stamp_opacity = 0.5, corner = "under-map" })
+        Check("overlay: s24", St.stamp_opacity == 0.5 and St.corner == "under-map" and #Wn == 0)
+        St, Wn = Overlay.Settings({ stamp_opacity = 0 })
+        Check("overlay: s25", St.stamp_opacity == 0.05 and #Wn == 1)
+        St, Wn = Overlay.Settings({ stamp_opacity = "dark" })
+        Check("overlay: s26", St.stamp_opacity == 1 and #Wn == 1)
+        St, Wn = Overlay.Settings({ seed_prefix = "speedrun.com " })
+        Check("overlay: the seed's prefix, separator and all", St.seed_prefix == "speedrun.com " and #Wn == 0, St.seed_prefix)
+        St, Wn = Overlay.Settings({ seed_prefix = "a\nb\t" })
+        Check("overlay: the seed's prefix on one line", St.seed_prefix == "ab" and #Wn == 0, St.seed_prefix)
+        St, Wn = Overlay.Settings({ seed_prefix = 5 })
+        Check("overlay: a seed prefix that is no text", St.seed_prefix == "" and #Wn == 1, Wn[1])
+        St, Wn = Overlay.Settings({ seed_prefix = string.rep("x", 50) })
+        Check("overlay: a seed prefix too long", St.seed_prefix == string.rep("x", 40) and #Wn == 1, Wn[1])
         St, Wn = Overlay.Settings({ corner = "right" })
         Check("overlay: the middle of an edge", St.corner == "right" and #Wn == 0)
         St, Wn = Overlay.Settings({ corner = "upper-left" })
