@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.6.5"
+Core.VERSION = "0.6.4"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -60,7 +60,7 @@ Core.DEFAULTS = {
     gate_margin = 1000,
     gate_wait_s = 15,
     client_triggers = "door",
-    coop_key = "F1",
+    coop_key = "F7",
     coop_modifier = "none",
     keep_loadout = true,
     coop_scoring = "none",
@@ -71,7 +71,7 @@ Core.DEFAULTS = {
     share_log = true,
     log_file = true,
     snapshot_s = 15,
-    mark_key = "F4",
+    mark_key = "F8",
     mark_modifier = "none",
 }
 

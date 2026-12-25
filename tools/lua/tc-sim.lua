@@ -474,8 +474,8 @@ local function KeyOf(Name)
     return nil
 end
 Check("the go key", KeyOf("F3") ~= nil and Logged("go key F3: true") ~= nil)
-Check("the co-op key", KeyOf("F1") ~= nil and Logged("co-op key F1: true") ~= nil)
-Check("the mark key", KeyOf("F4") ~= nil and Logged("mark key F4: true") ~= nil)
+Check("the co-op key", KeyOf("F7") ~= nil and Logged("co-op key F7: true") ~= nil)
+Check("the mark key", KeyOf("F8") ~= nil and Logged("mark key F8: true") ~= nil)
 Check("its own log file, in logs/", #LogFiles() == 1 and FileText(LogFiles()[1]):find("TowerCoop " .. Version .. " log, ", 1, true) ~= nil,
     #LogFiles())
 Check("ClientMessage hooked at load", Fake.hooks["/Script/Engine.PlayerController:ClientMessage"] ~= nil)
@@ -755,7 +755,7 @@ if Scenario == "guest" then
     for _, N in ipairs(W.notices) do if N:find("your partner set MARK 1", 1, true) then MarkNote = true end end
     Check("the host's mark, logged and shown", Logged("partner mark 21:00:05: MARK 1: the boss") ~= nil and MarkNote)
     -- The mark key, then a mark with a note.
-    KeyOf("F4").handler()
+    KeyOf("F8").handler()
     Fake.Run(0.6)
     Fake.Command("towercoop mark the guest fell through the floor")
     Fake.Run(1)
@@ -849,7 +849,7 @@ elseif Scenario == "host" then
     Fake.Run(2)
     Check("once", #W.notices == Notices)
     -- The co-op key while in co-op: the game keeps every Chronosis off then.
-    KeyOf("F1").handler()
+    KeyOf("F7").handler()
     Fake.Run(1.5)
     Check("the co-op key in co-op only says so", #Devices == 0 and W.notices[#W.notices]:find("in co-op already", 1, true) ~= nil,
         W.notices[#W.notices])
@@ -1234,7 +1234,7 @@ else -- solo
     W.biome = 1
     Fake.Run(0.6)
     -- The co-op key: a Chronosis 6 m ahead, on the floor, its front (+Y) to the player, used a second later.
-    KeyOf("F1").handler()
+    KeyOf("F7").handler()
     Fake.Run(0.5)
     local D1 = Devices[1]
     Check("the co-op key puts a Chronosis 6 m ahead at the feet", D1 ~= nil and math.abs(D1.__at.X - 500) < 1e-6
@@ -1249,7 +1249,7 @@ else -- solo
     Fake.Run(2.5)
     Check("and seen in use", Logged("the Chronosis is in use (state 3)") ~= nil)
     -- While a Chronosis is in use, the key does nothing: removing any Chronosis would clear the game's pointer.
-    KeyOf("F1").handler()
+    KeyOf("F7").handler()
     Fake.Run(1.5)
     Check("nothing while a Chronosis is in use", #Devices == 1 and Logged("a Chronosis is in use (state 3)") ~= nil)
     -- Once none is in use: the previous one goes, a fresh one comes.
@@ -1263,7 +1263,7 @@ else -- solo
     -- Offline: OnInteract only starts connecting, so it is called again until the Chronosis is in use.
     D2.CurrentState = 2
     W.offline = true
-    KeyOf("F1").handler()
+    KeyOf("F7").handler()
     Fake.Run(5.5)
     local D3 = Devices[3]
     Check("offline it keeps trying", D3 and D3.CurrentState == 2 and (D3.__uses or 0) >= 2, D3 and D3.__uses)
@@ -1273,7 +1273,7 @@ else -- solo
     -- Multiplayer locked: refused before any Chronosis is put (one would destroy itself and clear the pointer).
     D3.CurrentState = 2
     W.unlocked = false
-    KeyOf("F1").handler()
+    KeyOf("F7").handler()
     Fake.Run(1.5)
     Check("refused when multiplayer is not unlocked", #Devices == 3 and rawget(D3, "__alive") ~= false
         and W.notices[#W.notices]:find("not unlocked", 1, true) ~= nil, W.notices[#W.notices])
