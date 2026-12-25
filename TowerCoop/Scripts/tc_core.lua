@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.7.0"
+Core.VERSION = "0.8.0"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -63,6 +63,7 @@ Core.DEFAULTS = {
     coop_key = "F7",
     coop_modifier = "none",
     keep_loadout = true,
+    keep_weapon = true,
     coop_scoring = "none",
     ride_along = true,
     ride_near = 1000,
@@ -100,6 +101,7 @@ local SPECS = {
     coop_key = { kind = "key" },
     coop_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
     keep_loadout = { kind = "boolean" },
+    keep_weapon = { kind = "boolean" },
     coop_scoring = { kind = "choice", choices = { "none", "display" } },
     ride_along = { kind = "boolean" },
     ride_near = { kind = "number", min = 100, max = 10000 },
@@ -345,9 +347,9 @@ local function OnOff(B) return B and "on" or "off" end
 -- The settings that matter for reading a log, on one line.
 function Core.SettingsDigest(S)
     return string.format("follow=%s ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
-        .. "scoring=%s keep_loadout=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_held), OnOff(S.hold_rooms),
+        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_held), OnOff(S.hold_rooms),
         OnOff(S.tether_off), OnOff(S.fade_fix), OnOff(S.gate_tether), tostring(S.client_triggers), OnOff(S.door),
-        tostring(S.coop_scoring), OnOff(S.keep_loadout), tostring(S.method))
+        tostring(S.coop_scoring), OnOff(S.keep_loadout), OnOff(S.keep_weapon), tostring(S.method))
 end
 
 local MODE_NAMES = { [0] = "none", [1] = "walking", [2] = "navwalking", [3] = "falling", [4] = "swimming", [5] = "flying", [6] = "custom" }
@@ -710,6 +712,126 @@ function Core.PanelText(Mine, Partner, Now, PartnerLabel, KillsOnly)
     end
     return table.concat({ string.format("%-8s %6s %11s %6s", "CO-OP", "KILLS", "SCORE", "MULT"), Row("You", Mine or {}),
         Row(PartnerLabel or "Partner", Partner or {}) }, "\n")
+end
+
+-- The partner's gun, pockets and obolites (0.8.0, host) ---------------------------------------------------
+-- RE-P060: the gun goes back by the game's own save and restore (SerializeWeaponData, as a resume does), the
+-- consumables by one Server_CollectItem per item in rising pocket order, the obolites by AddMoney once the
+-- partner's save data has reached the host. These are the plain-data side of it.
+
+Core.TRAIT_FIELDS = { "Type", "Slot", "Level", "UnlockGoal", "UnlockProgress" }
+Core.STAT_FIELDS = { "Type", "Level" }
+Core.ALT_FIRE_SLOT = 2
+Core.CURRENCY = 5                -- EInventoryKeyType Currency, the obolites (RE-P039)
+Core.SAVE_DATA_WAIT_SECONDS = 30 -- the obolites wait this long for the partner's save data, then go anyway
+
+local function Field(X, Key)
+    local Ok, V = pcall(function() return X[Key] end)
+    if Ok then return V end
+    return nil
+end
+
+-- The elements of a TArray as UE4SS gives it (1-based, GetArrayNum), or of a plain Lua list, as a Lua list.
+function Core.ListOf(A)
+    local Out = {}
+    if A == nil then return Out end
+    local Ok, N = pcall(function() return A:GetArrayNum() end)
+    if Ok and type(N) == "number" then
+        for i = 1, N do Out[i] = Field(A, i) end
+        return Out
+    end
+    if type(A) == "table" then
+        for i, V in ipairs(A) do Out[i] = V end
+    end
+    return Out
+end
+
+-- A plain copy of an FSerializedWeaponData as SerializeWeaponData(T, true) hands it back, taken at once,
+-- since what UE4SS gives may point into the call's own memory. The fields come from T itself, or from
+-- T.WeaponData when they come nested under the parameter's name. Nil and the reason when they don't hold.
+function Core.CopyWeaponData(T)
+    if T == nil then return nil, "nothing came back" end
+    local D = T
+    if Field(T, "WeaponClass") == nil and Field(T, "WeaponData") ~= nil then D = Field(T, "WeaponData") end
+    local Class, Level = Field(D, "WeaponClass"), tonumber(Field(D, "WeaponLevel"))
+    if Class == nil then return nil, "no weapon class came back" end
+    if Level == nil then return nil, "no weapon level came back" end
+    local W = { class = Class, level = Level, traits = {}, stats = {} }
+    for i, E in ipairs(Core.ListOf(Field(D, "Traits"))) do
+        local Trait = {}
+        for _, F in ipairs(Core.TRAIT_FIELDS) do Trait[F] = tonumber(Field(E, F)) end
+        if Trait.Type == nil then return nil, "trait " .. i .. " came back without its type" end
+        W.traits[i] = Trait
+    end
+    for i, E in ipairs(Core.ListOf(Field(D, "StatBlocks"))) do
+        local Block = {}
+        for _, F in ipairs(Core.STAT_FIELDS) do Block[F] = tonumber(Field(E, F)) end
+        if Block.Type == nil then return nil, "stat block " .. i .. " came back without its type" end
+        W.stats[i] = Block
+    end
+    return W
+end
+
+-- The table SerializeWeaponData(T, false) restores a gun from: a fresh copy, so the kept one stays as it is.
+function Core.WeaponDataTable(W)
+    local T = { WeaponClass = W.class, WeaponLevel = W.level, Traits = {}, StatBlocks = {} }
+    for i, Trait in ipairs(W.traits) do
+        local C = {}
+        for _, F in ipairs(Core.TRAIT_FIELDS) do C[F] = Trait[F] or 0 end
+        T.Traits[i] = C
+    end
+    for i, Block in ipairs(W.stats) do
+        local C = {}
+        for _, F in ipairs(Core.STAT_FIELDS) do C[F] = Block[F] or 0 end
+        T.StatBlocks[i] = C
+    end
+    return T
+end
+
+-- "level 12, 4 traits with an alt-fire": a kept gun for the log; main.lua puts its class name first.
+function Core.WeaponText(W)
+    if not W then return "none kept" end
+    local Alt = false
+    for _, Trait in ipairs(W.traits) do
+        if Trait.Slot == Core.ALT_FIRE_SLOT then Alt = true end
+    end
+    return string.format("level %d, %d trait%s%s", W.level, #W.traits, #W.traits == 1 and "" or "s", Alt and " with an alt-fire" or "")
+end
+
+-- Whether a restored gun took the kept data, by its level and number of traits, read back before it is
+-- given: a restore that didn't take leaves a blank gun, whose set-up would roll a fresh one.
+function Core.WeaponTook(W, Level, TraitCount)
+    return W ~= nil and tonumber(Level) == W.level and tonumber(TraitCount) == #W.traits
+end
+
+-- The stacks to give back, in rising pocket order, to a character with Pockets pockets. A kind already
+-- given stacks onto its pocket. A new kind needs a pocket of its own, and one that finds none makes the game
+-- drop the selected pocket's item as a pickup (RE-P060), so kinds past the pocket count stay out. A stack
+-- is { index = pocket, key = the item class's name, count = items, ... }. Returns the plan and the left-out.
+function Core.PocketPlan(Stacks, Pockets)
+    local Sorted = {}
+    for i, St in ipairs(Stacks or {}) do Sorted[i] = St end
+    table.sort(Sorted, function(A, B) return A.index < B.index end)
+    local Plan, Left, Kinds, Used = {}, {}, {}, 0
+    for _, St in ipairs(Sorted) do
+        if Kinds[St.key] then
+            Plan[#Plan + 1] = St
+        elseif Used < (tonumber(Pockets) or 0) then
+            Kinds[St.key], Used = true, Used + 1
+            Plan[#Plan + 1] = St
+        else
+            Left[#Left + 1] = St
+        end
+    end
+    return Plan, Left
+end
+
+-- The obolites to add so the partner has what was kept: never negative.
+function Core.MoneyToGive(Kept, Now)
+    Kept = tonumber(Kept)
+    if not Kept or Kept <= 0 then return 0 end
+    local N = math.floor(Kept - math.max(tonumber(Now) or 0, 0))
+    return N > 0 and N or 0
 end
 
 return Core

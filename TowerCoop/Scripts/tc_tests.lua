@@ -489,5 +489,63 @@ return function(Core, Print)
             and not Text:find("500", 1, true) and L[2]:find("^You%s+3$") and L[3]:find("^Guest%s+4$"), Text)
     end
 
+    -- The partner's gun, pockets and obolites (0.8.0) ----------------------------------------------------
+    do
+        local Arr = { GetArrayNum = function() return 2 end }
+        Arr[1], Arr[2] = "a", "b"
+        local L = Core.ListOf(Arr)
+        Check("list: a TArray as UE4SS gives it", #L == 2 and L[1] == "a" and L[2] == "b")
+        L = Core.ListOf({ "x", "y", "z" })
+        Check("list: a plain Lua list", #L == 3 and L[3] == "z")
+        Check("list: nothing", #Core.ListOf(nil) == 0)
+
+        local Gun = { WeaponClass = "BP_Gun_C", WeaponLevel = 12,
+            Traits = { { Type = 7, Slot = 0, Level = 2, UnlockGoal = 0, UnlockProgress = 0 },
+                { Type = 40, Slot = 2, Level = 1, UnlockGoal = 300, UnlockProgress = 120.5 } },
+            StatBlocks = { { Type = 3, Level = 1 } } }
+        local W, Why = Core.CopyWeaponData(Gun)
+        Check("gun: copied", W and W.class == "BP_Gun_C" and W.level == 12 and #W.traits == 2 and #W.stats == 1
+            and W.traits[2].Slot == 2 and W.traits[2].UnlockProgress == 120.5, Why)
+        Gun.Traits[1].Level = 9
+        Check("gun: the copy is its own", W and W.traits[1].Level == 2)
+        local Nested = Core.CopyWeaponData({ WeaponData = { WeaponClass = "BP_Gun_C", WeaponLevel = 3, Traits = {}, StatBlocks = {} } })
+        Check("gun: fields nested under the parameter's name", Nested and Nested.level == 3 and #Nested.traits == 0)
+        Check("gun: no class came back", Core.CopyWeaponData({ WeaponLevel = 3 }) == nil
+            and select(2, Core.CopyWeaponData({ WeaponLevel = 3 })) == "no weapon class came back")
+        Check("gun: a trait without its type", Core.CopyWeaponData({ WeaponClass = "C", WeaponLevel = 1, Traits = { { Slot = 0 } } }) == nil)
+        Check("gun: nothing came back", Core.CopyWeaponData(nil) == nil)
+        local T = Core.WeaponDataTable(W)
+        T.Traits[1].Level = 5
+        Check("gun: the restore table is a fresh copy", W.traits[1].Level == 2 and T.WeaponClass == "BP_Gun_C" and T.WeaponLevel == 12
+            and #T.Traits == 2 and T.StatBlocks[1].Type == 3)
+        local Sparse = Core.WeaponDataTable({ class = "C", level = 1, traits = { { Type = 4, Slot = 0, Level = 1 } }, stats = {} })
+        Check("gun: missing goal and progress go as 0", Sparse.Traits[1].UnlockGoal == 0 and Sparse.Traits[1].UnlockProgress == 0)
+        Check("gun: text", Core.WeaponText(W) == "level 12, 2 traits with an alt-fire" and Core.WeaponText(nil) == "none kept",
+            Core.WeaponText(W))
+        Check("gun: the restore took", Core.WeaponTook(W, 12, 2) and not Core.WeaponTook(W, 0, 0) and not Core.WeaponTook(W, 12, 0)
+            and not Core.WeaponTook(nil, 12, 2))
+
+        local Stacks = { { index = 2, key = "Syringe", count = 1 }, { index = 0, key = "Resin", count = 3 },
+            { index = 1, key = "Astronaut", count = 1 } }
+        local Plan, Left = Core.PocketPlan(Stacks, 2)
+        Check("pockets: rising order, no more kinds than pockets", #Plan == 2 and Plan[1].key == "Resin" and Plan[2].key == "Astronaut"
+            and #Left == 1 and Left[1].key == "Syringe")
+        Plan, Left = Core.PocketPlan({ { index = 0, key = "Resin", count = 2 }, { index = 1, key = "Resin", count = 1 },
+            { index = 2, key = "Syringe", count = 1 } }, 2)
+        Check("pockets: a kind given before stacks without a pocket of its own", #Plan == 3 and #Left == 0)
+        Plan, Left = Core.PocketPlan({}, 3)
+        Check("pockets: nothing kept", #Plan == 0 and #Left == 0)
+        Plan, Left = Core.PocketPlan({ { index = 0, key = "Resin", count = 1 } }, nil)
+        Check("pockets: no pocket count read, nothing given", #Plan == 0 and #Left == 1)
+
+        Check("obolites: what is missing", Core.MoneyToGive(350, 0) == 350 and Core.MoneyToGive(350, 100) == 250)
+        Check("obolites: never negative", Core.MoneyToGive(100, 350) == 0 and Core.MoneyToGive(nil, 0) == 0
+            and Core.MoneyToGive(0, 0) == 0 and Core.MoneyToGive(350, nil) == 350)
+
+        local S = Core.Settings({ keep_weapon = false })
+        Check("settings: keep_weapon", S.keep_weapon == false and Core.Settings(nil).keep_weapon == true)
+        Check("settings: keep_weapon in the digest", Core.SettingsDigest(Core.Settings(nil)):find("keep_weapon=on", 1, true) ~= nil)
+    end
+
     return Passed, Failed
 end
