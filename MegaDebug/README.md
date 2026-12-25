@@ -2,7 +2,7 @@
 
 Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. Since 0.6.0 the mod opens it the way the game opens its own menus: it asks the game's screen stack to push the debug screen the menu lives in, and to pop it again. The menu's dead buttons come back as console commands, with more besides: god mode, demigod, kill all and slow motion (0.2.0), spawning (0.3.0), and items, money, abilities and switches for enemies (0.6.0).
 
-**Status: 0.7.0 (25 Dec 2026) adds class paths to `md_spawn`**, for the enemies `md_spawnlist` doesn't have, among them the seventeen classes the game never spawns ([By class path](#by-class-path-070)). Checked on the stand-in for UE4SS only (`docker compose run --rm md-tests`); none of the seventeen has been spawned in game yet.
+**Status: 0.7.0 (25 Dec 2026) adds class paths to `md_spawn`**, for the enemies `md_spawnlist` doesn't have, among them the seventeen classes the game never spawns ([By class path](#by-class-path-070)). **Ran in game once** (25 Dec 2026, Steam build, UE4SS 4.0.0): all seventeen were spawned by path; two crashed the game, which two wasn't recorded (the game writes no crash report, and each launch overwrites `UE4SS.log`). The last launch's log has `BP_NewIceSentinel`, `BP_IceSentinel` and `BP_IceDroneLarge_Ground` spawned and caught, with no crash.
 
 **0.6.1 (25 Dec 2026) changes only `md_killall`, `md_onehit` and `megadebug_info`.** `md_killall` and `md_onehit` now never end or drain a boss, whatever the game's own `IsBoss` answers (0.6.0 could end the Judge's turrets, whose `IsBoss` says no), and `md_killall` names the bosses it left alone ([Bosses are never ended](#bosses-are-never-ended-061)). The check ran on a stand-in for UE4SS (`docker compose run --rm md-tests`), not in game yet: `megadebug_info` tries it on your own character, so one launch shows whether this UE4SS answers it, with no boss in reach. The rest is 0.6.0's.
 
@@ -119,7 +119,9 @@ The list is `Scripts/megadebug_spawnlist.lua`, derived from the returnal-save-ed
   | `BP_IceSentinel` | a mesh; its controller starts no behaviour tree | `/Game/Gameplay/Enemies/IceComplex/IceSentinel/BP_IceSentinel.BP_IceSentinel_C` |
   | `BP_NewIceSentinel` | the same | `/Game/Gameplay/Enemies/IceComplex/IceSentinel/BP_NewIceSentinel.BP_NewIceSentinel_C` |
 
-  The last five are not usable as they stand: the large flyers spawn with no settings, which the game skips rather than reads (RE-P059), and the sentinels have no behaviour to run. Whether any of the seventeen crashes the game, and how one acts outside its own biome, is what a spawn shows. `UE4SS.log` has a line for each class path spawned and how many of it were made.
+  The last five are not usable as they stand: the large flyers spawn with no settings, which the game skips rather than reads (RE-P059), and the sentinels have no behaviour to run. `UE4SS.log` has a line for each class path, written before the spawn, and how many of it were made.
+
+  **First run** (25 Dec 2026): two of the seventeen crashed the game, both among the first fourteen rows; which two wasn't recorded. A crash leaves the class's line last in `UE4SS.log`, so copy the log before you start the game again. `BP_NewIceSentinel`, `BP_IceSentinel` and `BP_IceDroneLarge_Ground` spawned without a crash.
 
 ## Relays and stronger enemies (0.4.0, fixed in 0.4.1, 0.4.2 and 0.6.0)
 
@@ -178,7 +180,7 @@ To uninstall, delete the folder.
 
 - What each control does in practice, one by one.
 - Whether this UE4SS answers 0.6.1's boss check (`IsA` and the class chain): `megadebug_info` says. On the stand-in both answer; in game they were never run.
-- Whether the seventeen classes 0.7.0 can spawn by path work at all, crash, or act oddly outside their biomes (RE-P059), and whether `GetSuperStruct` reads their class chains in this UE4SS (the stand-in has it; a path spawn says "can't be checked" if not).
+- Which two of the seventeen crash the game, and how the others act (RE-P059). `GetSuperStruct` does read their class chains in this UE4SS: the path spawns passed the check in game.
 - What the log can't show from 0.6.0's run: what you saw (the menu, moving after a close, the slow motion, the obolites in the HUD and a purchase, the silphium, the grapple), and the commands not run yet (Status, above).
 - Whether md_money's direct write keeps the HUD and the shops in step with the count (a reading, not tried), and whether md_give's and md_spawn's cleared switch keeps the statistic out (the switch reads cleared; the profile wasn't read).
 
