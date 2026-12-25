@@ -29,9 +29,24 @@ Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/r
 4. **The score: the user's call** (below).
 5. **A C++ plugin is not needed for this plan.** Every call above is reflected, so Lua reaches it. A UE4SS C++ mod is for hooking native code that isn't reflected: the exported functions of RE-P049 #14, such as the tether's block test, should the Lua route fail. The Tower elevator's own functions are Blueprint bytecode, with no native code to hook.
 
-## The score: a decision for the user
+## The score: the user's decision, and what it needs first
 
-The project's rule is "never write or change a score". A shared score breaks it, so three choices:
+**Decided (25 Dec): a modded co-op climb stays off the Tower's leaderboard.** That means neither the host's score nor a guest play mode's, because the board is for solo climbs. So the first piece of 0.4.0 is a stop on the submission, as narrow as it can be. It must not zero a score, as Str4ng3's mod does, and must write nothing else. From RE-P029, the chain is:
+
+- the play mode's end (`0x1800cfe30`, slot `+0x268`, on any end of the climb) calls `CalculateScore(true)`, then the manager's submit (`0x1800fed40`);
+- that calls `UTouristSocialManager::SubmitTimelessTowerScore` (`0x1804e2ef0`), which queues `SubmitArcadeScore`;
+- the queued task calls Sony's `FLeaderboardInterface::SubmitScore`.
+
+The profile's local best is written on every tick of the play mode (`0x1800ebef0`). A climb with no play mode has no score, no submission and no best, as a booted climb doesn't. Two ways are being weighed with priority RE:
+
+1. **Unscored by the game's own state:** a co-op climb without a play mode, if Lua can leave the manager without one right after `BeginTimelessTower` (a UE4SS post-hook). It would cost the HUD's score, phase and room counters and the multiplier's decay for that climb.
+2. **The submission alone stopped:** a native UE4SS hook on the narrowest exported function of the chain, if skipping it leaves nothing half-done. The climb keeps its play mode, its HUD and its local best.
+
+Open with the user: whether a co-op climb should also leave the profile's local Tower best alone. Way 1 does that by itself; way 2 needs more.
+
+The choices below were written before the decision. With the submission stopped, B becomes display-only: each player's own play mode counts for the panel, and nothing goes to the board. A stays against the rule. C remains the simple fallback.
+
+Before the decision, the project's rule "never write or change a score" left three choices:
 
 - **A. Feed the guest's events into the host's play mode** (RE-P049's route). One score for both, the multiplier still from the host's adrenaline, and the host's leaderboard submission then includes the guest's kills. This changes a score: against the rule.
 - **B. Each player's own play mode, the game's.** The guest's ride of the start elevator, step 1 of the plan, would broadcast `OnElevatorTransitionComplete` on the guest's PC. `TT_Bottom_00`'s script then calls `BeginTimelessTower()` there too, as it does on the host's (RE-P050). The guest gets a play mode of its own, bound to the guest's character, counted and submitted by the game. The mod writes no score, but a co-op climb then sends two solo-looking submissions.

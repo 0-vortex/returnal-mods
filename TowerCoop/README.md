@@ -20,7 +20,7 @@ Version 0.3.0. **Untested: it has never run in game, and it ships switched off.*
 - **Revive a downed partner before you ride.** The host gets a notice when the guest goes down. TowerCoop does not move a downed guest.
 - **The guest has no score in the game.** The Tower's score is kept by a play mode that only the host's PC starts, for the host's character (RE-P050). The panel shows the guest's kills and "none" for the guest's score.
 - **A section change still drops the guest for a moment.** The host's PC changes the section, the old one unloads under the guest, and the guest is moved to the host once the new section runs. The guest may take a fall's damage once.
-- **Leaderboards:** a scored climb submits the host's score when it ends, as a solo climb does (RE-P029), and co-op needs the game online. TowerCoop does not change that: it never writes or hides a score.
+- **Leaderboards: co-op climbs are to stay off the board** (the user's decision, 25 Dec). The board is for solo climbs. Today a scored climb still submits the host's score when it ends, however it ends, as a solo climb does (RE-P029), and co-op needs the game online. **TowerCoop doesn't stop that yet**: the stop comes first in 0.4.0 ([PLAN-0.4.0.md](PLAN-0.4.0.md)), worked out with priority RE. Until it ships, don't start a scored co-op climb: the scored run begins with the bottom room's start elevator (RE-P026). The door, the door room and the co-op key can be tried before that.
 
 ## Install
 
