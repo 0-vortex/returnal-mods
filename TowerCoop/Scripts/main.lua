@@ -864,8 +864,9 @@ end
 -- began play before a hook went in are found then, by one search of its base class (the elevators and door,
 -- or the triggers); a boss missed so is looked for once in his room (Lifts.BossTick). The door's condition is read from the
 -- door itself. Noting twice is harmless. The construction watches (NotifyOnNewObject) of 0.2.0 to 0.9.5 are
--- gone: a streamed room is built on the loading thread, still empty (RE-P069), and they ran Lua there. Each
--- note keeps the object's full name, and an object is used only while it still has it (0.6.4).
+-- gone: by the game's settings a streamed room's objects are built on the loading thread, still empty
+-- (RE-P069), so their callbacks could run Lua off the game thread, and in the second run one missed the
+-- Tower's door. Each note keeps the object's full name, and an object is used only while it still has it (0.6.4).
 
 local BEGIN = {
     node = { path = "/Game/Gameplay/LevelDesign/BP_MistElevatorNode.BP_MistElevatorNode_C:ReceiveBeginPlay", search = "BP_MistElevatorNode_C" },
