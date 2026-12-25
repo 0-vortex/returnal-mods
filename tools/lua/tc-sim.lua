@@ -475,6 +475,12 @@ local Ok, RunErr = pcall(Chunk)
 Check("main.lua runs", Ok, RunErr)
 Check("loaded line", Logged("[TowerCoop] " .. Version .. " loaded, untested") ~= nil, Fake.log[#Fake.log])
 Check("settings.lua read without a warning", Logged("settings.lua:") == nil and Logged("the defaults are used") == nil)
+Check("riding along is off by default (0.9.5)", Logged("ride=off") ~= nil)
+-- The guest's scenes ride along: switched on for them.
+if Scenario == "guest" then
+    EditSettings("ride_along = false", "ride_along = true")
+    Fake.Command("redux_coop reload")
+end
 local function KeyOf(Name)
     for _, K in ipairs(Fake.keybinds) do if K.key == Name then return K end end
     return nil
@@ -653,7 +659,8 @@ if Scenario == "guest" then
     Fake.Run(0.5)
     Check("a go-key move on a clear screen fades nothing", Distance(Me.__pos, Other.__pos) < 200 and #W.fades == 3, #W.fades)
 
-    -- Riding together (0.5.0): the host's ride starts in the guest's room, so the guest's PC rides its copy.
+    -- Riding together (0.5.0, switched on for this scenario above): the host's ride starts in the guest's room, so
+    -- the guest's PC rides its copy.
     W.loaded[2], W.loaded[3], W.loaded[5], W.loaded[7] = true, true, true, true
     local E2 = Elevator(2, { X = 25600, Y = 0, Z = 0 })
     Other.__pos, Other.CharacterMovement.MovementMode = { X = 25000, Y = 0, Z = 0 }, 1
@@ -701,9 +708,9 @@ if Scenario == "guest" then
     Fake.Run(2.5)
     Check("once", Boss.__shown == 1)
     BossHealth.bIsAlive = false
+    Fake.Run(2.5)
+    Check("the doors wait a moment, as the host's do", RoomScript.__opened == nil)
     Fake.Run(6)
-    Check("the doors wait for the game's own death animation", RoomScript.__opened == nil)
-    Fake.Run(8)
     Check("then open on the guest's PC, once", RoomScript.__opened == 1 and Logged("boss: the room's doors opened on this PC") ~= nil)
     Fake.Run(4)
     Check("and only once", RoomScript.__opened == 1)

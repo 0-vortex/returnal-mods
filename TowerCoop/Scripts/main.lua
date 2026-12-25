@@ -1,4 +1,4 @@
--- TowerCoop 0.9.4 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.9.5 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -1948,8 +1948,9 @@ end
 -- Algos on the guest's PC (0.9.4, RE-P068): every PC hides the boss at its begin play, and only its intro, which
 -- plays for whoever walks through the room's trigger, or the host's behaviour tree shows it. The guest, moved in
 -- by the follow, gets neither, so his PC shows its copy once the fight has started on the host (its replicated
--- state changed, or its health dropped). The doors open on each PC from its own copy's death animation, so 12 s
--- after the death his PC opens them with the room's own OpenLevelDoor. Both are local and write nothing.
+-- state changed, or its health dropped). The doors open on each PC from its own copy's death animation, which
+-- his never-started copy doesn't play (RE-P068 1b), so 5 s after the death, about when the host's open, his PC
+-- opens them with the room's own OpenLevelDoor. Both are local and write nothing.
 function Lifts.BossTick(Now)
     for _, B in ipairs(Attempt(function() return FindAllOf("BP_TTBoss_C") end) or {}) do
         local Name = Valid(B) and NameOf(B) or nil
@@ -1969,13 +1970,13 @@ function Lifts.BossTick(Now)
                 end
             elseif Alive == false then
                 Rec.deadAt = Rec.deadAt or Now
-                if not Rec.doors and Now - Rec.deadAt >= 12 then
+                if not Rec.doors and Now - Rec.deadAt >= 5 then
                     Rec.doors = true
                     local Opened = 0
                     for _, L in ipairs(Attempt(function() return FindAllOf("TT_Boss_06_C") end) or {}) do
                         if pcall(function() L:OpenLevelDoor() end) then Opened = Opened + 1 end
                     end
-                    Event("boss: the room's doors opened on this PC (" .. Opened .. " room script(s)), 12 s after the death")
+                    Event("boss: the room's doors opened on this PC (" .. Opened .. " room script(s)), 5 s after the death")
                 end
             end
         end
