@@ -68,7 +68,9 @@ end
 local Meta = getmetatable(Fake.PC)
 local OldIndex = Meta.__index
 Meta.__index = function(Object, Key)
-    if Key == "GetAddress" then return function(Self) return tostring(rawget(Self, "__name")) .. "@" .. string.format("%p", Self) end end
+    if Key == "GetAddress" then
+        return function(Self) return rawget(Self, "__address") or (tostring(rawget(Self, "__name")) .. "@" .. string.format("%p", Self)) end
+    end
     return OldIndex(Object, Key)
 end
 
@@ -831,7 +833,15 @@ elseif Scenario == "host" then
     Again.PlayerState, Again.Controller = Other.PlayerState, GuestPC
     rawset(Other, "__alive", false)
     W.other = Again
+    -- The game gives the new character its loadout: before the mod took it in, and in the moments after;
+    -- neither is counted on top (0.6.2).
+    Fake.Run(0.3)
+    Added(Again, "Artefact_A")
+    Fake.Run(2)
+    Added(Again, "Artefact_B")
     Fake.Run(5)
+    local Kept = table.concat(Fake.Command("towercoop") or {}, "\n")
+    Check("the game's own giving to a new character is not counted again", Kept:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Kept)
     Check("a respawn on the same connection gets nothing given back", Again.Inventory.__given == nil
         and Logged("Partner has a new character on the same connection (a respawn or a level load): nothing given back") ~= nil)
     Check("and is seen as a new character of the same player", Logged("seen: the partner has a new character") ~= nil)
@@ -839,7 +849,9 @@ elseif Scenario == "host" then
     -- client loadout.
     W.multi, W.other = false, nil
     rawset(Again, "__alive", false)
+    rawset(GuestPC, "__alive", false) -- the connection ends: the engine destroys the guest's controller
     Fake.Run(2.5)
+    Check("the partner's controller gone: they left", Logged("loadout: Partner left the session") ~= nil)
     local Back = Pawn("OtherAgain", { X = 2000, Y = 0, Z = 0 }, 3)
     Loadout(Back, 0, 15, 3)
     -- A rejoin is a new connection: a new controller.
@@ -847,6 +859,9 @@ elseif Scenario == "host" then
         IsLocalController = function() return false end,
         ClientMessage = function(_, Text, Type) W.messages[#W.messages + 1] = { text = Text, type = Type } end,
     })
+    -- After a garbage collection the engine may put the new ones at the old addresses (0.6.2).
+    rawset(Back, "__address", Again:GetAddress())
+    rawset(Back.Controller, "__address", GuestPC:GetAddress())
     W.multi, W.other = true, Back
     -- The guest's TowerCoop sees a new host too, and says hello again; its numbers go on.
     FromGuest(3, "hello", CoreSim.HelloText("0.5.9", "guest", "follow=on"))
@@ -942,6 +957,20 @@ elseif Scenario == "host" then
     W.biome = 13
     Me.CharacterMovement.MovementMode = 1
     Fake.Run(1)
+    -- Holding stops while rooms are held (hold_rooms off here; the guest leaving the session does the same):
+    -- they are let go at once (0.6.2).
+    Me.CharacterMovement.MovementMode = 5
+    Fake.Run(1.5)
+    local HeldNow = #W.holds
+    EditSettings("hold_rooms = true", "hold_rooms = false")
+    Fake.Command("towercoop reload")
+    Fake.Run(0.5)
+    Check("holding stops: what is held is let go at once", HeldNow >= 2 and #W.holds == HeldNow + 2 and W.holds[#W.holds].on == false
+        and Logged("let go of the held rooms (no longer holding: hold_rooms is off)") ~= nil, #W.holds - HeldNow)
+    EditSettings("hold_rooms = false", "hold_rooms = true")
+    Fake.Command("towercoop reload")
+    Me.CharacterMovement.MovementMode = 1
+    Fake.Run(1)
     -- A burst of lines goes out a few at a poll, all of them, in order.
     Fake.Run(0.1)
     local Sent0 = #LogLines(W.messages)
@@ -957,6 +986,18 @@ elseif Scenario == "host" then
     Check("the host's lines are numbered with no gap", Numbered(All))
     Check("a partner that said hello gets no warning", Logged("the partner shows no TowerCoop") == nil)
     Check("the host's snapshots", Logged("snapshot: biome 13 state 2, host; me: room ") ~= nil)
+    -- A flood of partner lines: at most 10 written a poll, at most 100 waiting, the rest counted (0.6.2).
+    local function Flood(Seq, Text)
+        Fire("/Script/Returnal.ServerRelay:ServerSendGenericSignalFromClient", Param(Relay), Param(nil),
+            Param(CoreSim.EncodeLog(Seq, "event", "21:00:09", Text)))
+    end
+    for i = 1, 150 do Flood(3 + i, "flood " .. i) end
+    Fake.Run(0.25)
+    local OnePoll = Count("partner event 21:00:09: flood ")
+    Fake.Run(5)
+    Check("a flood of partner lines: at most 10 written a poll", OnePoll >= 1 and OnePoll <= 10, OnePoll)
+    Check("at most 100 kept, the rest counted as dropped", Count("partner event 21:00:09: flood ") == 100
+        and Logged("50 partner lines dropped: more than 100 were waiting at once") ~= nil, Count("partner event 21:00:09: flood "))
 elseif Scenario == "gates" then
     -- The host in the boss room: the section ride's end is read off the exit elevator.
     local Exit = ElevatorClass.Make(nil)
@@ -980,8 +1021,13 @@ elseif Scenario == "gates" then
         and math.abs(P1.Y + 200) < 1e-6 and math.abs(P1.Z + 200) < 1e-6, P1 and string.format("%g %g %g", P1.X, P1.Y, P1.Z))
     Check("or 2 m on its other side", P2 and math.abs(P2.X) < 1e-6 and math.abs(P2.Y - 200) < 1e-6, P2 and string.format("%g %g %g", P2.X, P2.Y, P2.Z))
     Check("section 2's enter trigger counts the guest (client_triggers all)", Gate2.CanBeTriggeredByClient == true)
-    -- The gate waits on a straggler who can't be moved: let go after gate_wait_s.
+    -- A busy tether whose gate has not fired: never let go, which would start the section at once (0.6.2).
     T.IsTetheringPlayer = true
+    Fake.Run(18)
+    Check("a busy tether whose gate has not fired is not let go", (Gate2.__released or 0) == 0)
+    -- The gate fires and waits on a straggler who can't be moved: let go after gate_wait_s.
+    Fire(GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C" .. ":FinalizeBiomeTransition_Internal", Param(Gate2))
+    Check("the gate's wait is seen", Logged("gate TT2: the gate fired and waits for its tether trigger") ~= nil)
     Fake.Run(10)
     Check("a waiting gate is not let go early", (Gate2.__released or 0) == 0)
     Fake.Run(8)
@@ -993,6 +1039,7 @@ elseif Scenario == "gates" then
     local Load1 = MakeTrigger(LoadClass, "TT", "BC_TimelessTower_p1", { X = -27000, Y = -6000, Z = 107000 }, { X = 26000, Y = 6000, Z = 12000 }, 0)
     local Gate1 = MakeTrigger(EnterClass, "TT", "BC_TimelessTower_p1", { X = -27500, Y = -6000, Z = 107100 }, { X = 1000, Y = 4000, Z = 4000 }, 0)
     local Story = MakeTrigger(EnterClass, "AF2", "BC_Desert", { X = 0, Y = 0, Z = 0 }, { X = 100, Y = 100, Z = 100 }, 0)
+    local Gate3 = MakeTrigger(EnterClass, "TT3", "BC_TimelessTower_p3", { X = 80000, Y = 0, Z = 5200 }, { X = 500, Y = 2000, Z = 2000 }, 90)
     Fake.Run(2.5)
     Check("the door room's load trigger counts the guest, its enter trigger never", Load1.CanBeTriggeredByClient == true
         and Gate1.CanBeTriggeredByClient == false)
@@ -1023,9 +1070,18 @@ elseif Scenario == "gates" then
     Check("display: its end sends nothing", W.submitted == false)
     Fake.Run(1)
     Check("display: the play mode goes at the end", rawget(Shown, "__alive") == false)
+    -- The session ends while the door room's gate waits on its busy tether, and section 3's tether is busy
+    -- before its gate fired (0.6.2).
+    local T3 = Gate3.BiomeTransitionTetherTrigger
+    Door.IsTetheringPlayer, T3.IsTetheringPlayer = true, true
+    Fire(GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C" .. ":FinalizeBiomeTransition_Internal", Param(Gate1))
     -- The session ends: everything the mod set is put back.
     W.multi = false
     Fake.Run(2.5)
+    Check("a gate that waits when its tether goes is let go first", Gate1.__released == 1 and rawget(Door, "__alive") == false
+        and Logged("gate TT: its tether trigger goes while the gate waits, let go") ~= nil, Gate1.__released)
+    Check("one that has not fired is not, and finds no tether when it does", (Gate3.__released or 0) == 0
+        and Gate3.BiomeTransitionTetherTrigger == nil and rawget(T3, "__alive") == false)
     Check("alone again: the door is the game's", Condition.RequiresMultiplayer == false and DoorNode.AllowMultiplePlayers == false)
     Check("alone again: the door room's triggers are host-only", Load1.CanBeTriggeredByClient == false and Gate1.CanBeTriggeredByClient == false)
     Check("alone again: no tether trigger", Gate1.BiomeTransitionTetherTrigger == nil)

@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.6.1"
+Core.VERSION = "0.6.2"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -341,12 +341,22 @@ function Core.PlayerText(P)
     return table.concat(Parts, " ")
 end
 
--- The snapshot line (V: { biome, state, role, me, partner, distance, follow, ride, holds, coop, emptied }).
+Core.SNAP_NOTE_MAX = 50 -- each free-text note in a snapshot; the whole line has to fit LOG_TEXT_MAX
+
+local function Cut(Text, Max)
+    Text = tostring(Text)
+    if #Text <= Max then return Text end
+    return Text:sub(1, Max - 3) .. "..."
+end
+
+-- The snapshot line (V: { biome, state, role, me, partner, distance, follow, ride, holds, coop }). The fixed
+-- fields come first and the two notes last, each cut to SNAP_NOTE_MAX, so the copy sent to the partner
+-- (cut at LOG_TEXT_MAX) keeps every field; the notes' full text is in the events and the status.
 function Core.SnapshotText(V)
-    return string.format("biome %s state %s, %s; me: %s; partner: %s; apart %s m; follow: %s; ride: %s; holds %s; climb %s",
+    return string.format("biome %s state %s, %s; me: %s; partner: %s; apart %s m; holds %s; climb %s; follow: %s; ride: %s",
         tostring(V.biome or "-"), tostring(V.state or "-"), tostring(V.role or "role ?"), Core.PlayerText(V.me), Core.PlayerText(V.partner),
-        V.distance and string.format("%.0f", V.distance / 100) or "-", tostring(V.follow or "-"), tostring(V.ride or "-"),
-        tostring(V.holds or 0), V.coop and "co-op (off the board)" or "solo so far")
+        V.distance and string.format("%.0f", V.distance / 100) or "-", tostring(V.holds or 0), V.coop and "co-op" or "solo so far",
+        Cut(V.follow or "-", Core.SNAP_NOTE_MAX), Cut(V.ride or "-", Core.SNAP_NOTE_MAX))
 end
 
 -- The co-op key (0.3.0) ------------------------------------------------------------------------------

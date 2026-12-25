@@ -119,7 +119,16 @@ return function(Core, Print)
         partner = { room = 4, mode = 5, health = 3, maxHealth = 3, downed = 5 }, distance = 12345, follow = "waiting (room)", holds = 0, coop = true })
     Check("log: the snapshot", Snap:find("me: room 3 walking hp 2.50/3.00 up tether Normal", 1, true)
         and Snap:find("partner: room 4 flying hp 3.00/3.00 DOWN 5", 1, true) and Snap:find("apart 123 m", 1, true)
-        and Snap:find("co-op (off the board)", 1, true), Snap)
+        and Snap:find("holds 0; climb co-op;", 1, true), Snap)
+    -- 0.6.2: long notes are cut, and every field still fits the line sent to the partner.
+    local LongSnap = Core.SnapshotText({ biome = 13, state = 2, role = "guest",
+        me = { room = 11, mode = 1, health = 2.5, maxHealth = 3, downed = 0, tether = "TeleportTriggered" },
+        partner = { room = 12, mode = 1, health = 3, maxHealth = 3, downed = 5 }, distance = 1234567,
+        follow = "waiting (room): the host's room is not loaded here yet, and more words to make it long",
+        ride = string.rep("the host may be riding from room 1, but no elevator of that room is here ", 3), holds = 2, coop = true })
+    local Sent = Core.DecodeLog(Core.EncodeLog(9, "snap", "21:00:00", LongSnap))
+    Check("a long snapshot fits, its fields whole", #LongSnap <= Core.LOG_TEXT_MAX and Sent and Sent.text == LongSnap
+        and LongSnap:find("holds 2; climb co-op;", 1, true) ~= nil, #LongSnap)
     Check("log: no partner", Core.SnapshotText({}):find("partner: absent", 1, true) ~= nil)
     -- 0.6.1: a riding movement is a ride only at an elevator, with the rider up.
     Check("ride start: near the elevator", Core.RideAtElevator(600, 0, 1000) == true)
