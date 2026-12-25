@@ -1,6 +1,6 @@
 # DMJKey
 
-Version 0.1.0. **Untested: it has never run in game.** **Private for now:** it lives on a local branch only. It is not on Nexus, not in this repo's mod table, and nothing about it has been pushed.
+Version 0.1.0. **Untested: it has never run in game.** It is in this repo, but not on Nexus.
 
 One key for Returnal's DMJ: dash, melee, jump. The timing is exact, so you don't have to press the three keys in a row yourself. It's for a speedrun category where combat-heavy play meets easy mobility.
 
