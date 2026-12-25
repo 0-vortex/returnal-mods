@@ -1280,7 +1280,7 @@ end
 -- new character appears. Every call is one RE-P053 found writing no flag and no statistic. Two trophies
 -- are steered around: proficiency comes back at most one level under the maximum (OnRep_Level reports
 -- MaxProficiency), and at most four parasites (a count of exactly 5 reports MaxParasites). Since 0.8.0 also
--- the gun, the consumables and the obolites (below).
+-- the consumables and the obolites (below). Not the gun: UE4SS 4.0.0 can't hand its traits back.
 
 local MAX_PARASITES = 4
 local Keep = { snaps = {}, current = nil, last = "nothing kept yet" }
@@ -1300,16 +1300,15 @@ local function MaxHealthOf(Pawn)
     return V
 end
 
--- The partner's gun, consumables and obolites (0.8.0) ------------------------------------------------------
--- RE-P060. The gun is read with the game's own save, SerializeWeaponData(T, true), and given back by the
--- resume's own sequence: its class spawned with the character as owner and instigator, restored with
--- SerializeWeaponData(T, false), then CollectWeaponObject(Gun, true, nil), which destroys the default gun
--- instead of dropping it. The restore marks the traits found and none new, so the set-up rolls nothing,
--- sends no analytics event and registers no trait. A consumable is one Server_CollectItem(PickupClass,
--- ItemClass, nil) per item, the pickup class read from the item's HMQInventoryItemComponent.SpawnerClass,
--- given in rising pocket order. The obolites are AddMoney, once the partner's save data has reached the
--- host, since it overwrites the keys when it comes. None of these writes a statistic, a flag, an unlock or a
--- trophy on either PC.
+-- The partner's consumables and obolites (0.8.0) ------------------------------------------------------------
+-- RE-P060. A consumable is one Server_CollectItem(PickupClass, ItemClass, nil) per item, the pickup class
+-- read from the item's HMQInventoryItemComponent.SpawnerClass, given in rising pocket order. The obolites
+-- are AddMoney, once the partner's save data has reached the host, since it overwrites the keys when it
+-- comes. Neither writes a statistic, a flag, an unlock or a trophy on either PC.
+-- Not the gun. RE-P060's path is the game's own restore, SerializeWeaponData(Data, false), whose struct holds
+-- the traits in a list. UE4SS 4.0.0 turns a Lua table into a list inside a struct wrongly: the list stays
+-- empty and the Lua stack is left one value short, so the call crashes or runs as a save (UE4SS fixed it
+-- after 4.0.0, in 8a586eae30). So the gun is left to the game until a path without that is found.
 
 local ITEM_COMPONENT = "/Script/HMQGameEx.HMQInventoryItemComponent"
 local POCKETS_COMPONENT = "/Script/Returnal.PocketsComponent"
@@ -1317,20 +1316,6 @@ local POCKETS_COMPONENT = "/Script/Returnal.PocketsComponent"
 local function ShortClassName(Class)
     local Name = Attempt(function() return Class:GetFName():ToString() end) or NameOf(Class) or "?"
     return (Name:gsub("^.*[%./]", ""):gsub("_C$", ""))
-end
-
--- The gun in the partner's hand as plain data, or nil and why.
-local function ReadGun(Pawn)
-    local Gun = Attempt(function() return Pawn.CurrentGun end)
-    if not Valid(Gun) then return nil, "no gun in hand" end
-    local T = {}
-    local Ok, R = pcall(function() return Gun:SerializeWeaponData(T, true) end)
-    if not Ok then return nil, "SerializeWeaponData: " .. tostring(R) end
-    local W, Why = Core.CopyWeaponData(T)
-    if not W and R ~= nil then W, Why = Core.CopyWeaponData(R) end
-    if not W then return nil, Why end
-    W.className = ShortClassName(W.class)
-    return W
 end
 
 local function PocketsOf(Pawn)
@@ -1394,39 +1379,6 @@ end
 local function SaveDataIn(Pawn)
     local N = Attempt(function() return tonumber(Pawn.Inventory.SaveData.UnlockedItems:GetArrayNum()) end)
     return N ~= nil and N > 0
-end
-
--- The kept gun into the partner's hand; the text says how it went.
-local function GiveGun(Other, W)
-    local Statics = Cdo(PATH.engineStatics)
-    local At = Attempt(function() return Other:K2_GetActorLocation() end)
-    if not (Statics and At) then return "NOT given back (no place to put it)" end
-    local Transform = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = At.X, Y = At.Y, Z = At.Z },
-        Scale3D = { X = 1, Y = 1, Z = 1 } }
-    local Ok, Gun = pcall(function() return Statics:BeginDeferredActorSpawnFromClass(Other, W.class, Transform, 1, Other) end)
-    if not Ok or not Valid(Gun) then return "NOT given back (the spawn failed: " .. tostring(Gun) .. ")" end
-    pcall(function() Gun.Instigator = Other end)
-    local Done, Err = pcall(function() Statics:FinishSpawningActor(Gun, Transform) end)
-    if not Done then
-        pcall(function() Gun:K2_DestroyActor() end)
-        return "NOT given back (finishing the spawn failed: " .. tostring(Err) .. ")"
-    end
-    local Restored, RestoreErr = pcall(function() Gun:SerializeWeaponData(Core.WeaponDataTable(W), false) end)
-    local Level = Attempt(function() return Gun.WeaponProficiencyLevel end)
-    local Traits = Attempt(function() return Gun.TraitsRuntime:GetArrayNum() end)
-    if not (Restored and Core.WeaponTook(W, Level, Traits)) then
-        -- A gun the restore didn't reach would roll a fresh one at its set-up: it is not given.
-        pcall(function() Gun:K2_DestroyActor() end)
-        return string.format("NOT given back (the restore didn't take: level %s, %s traits%s)", tostring(Level), tostring(Traits),
-            Restored and "" or (", " .. tostring(RestoreErr)))
-    end
-    local Given, GiveErr = pcall(function() Other:CollectWeaponObject(Gun, true, nil) end)
-    if not Given then
-        pcall(function() Gun:K2_DestroyActor() end)
-        return "NOT given back (CollectWeaponObject: " .. tostring(GiveErr) .. ")"
-    end
-    local InHand = Attempt(function() return Other.CurrentGun end)
-    return W.className .. ", " .. Core.WeaponText(W) .. (Same(InHand, Gun) and "" or " (given, but not in hand yet)")
 end
 
 -- The kept consumables into the partner's pockets, in rising pocket order; the text says how it went.
@@ -1529,13 +1481,7 @@ local function GiveBack(Other, S, Name, Now)
             LevelText = "NOT given back" .. (Max == nil and " (its maximum could not be read)" or "")
         end
     end
-    -- RE-P060's order: the modifiers first (they can add pockets), then the gun, then the consumables.
-    local GunText = "none kept"
-    if not Set.keep_weapon then
-        GunText = "left out (keep_weapon off)"
-    elseif S.gun then
-        GunText = GiveGun(Other, S.gun)
-    end
+    -- RE-P060's order: the modifiers first (they can add pockets), then the consumables.
     local Pockets = S.pockets
     local PocketText = "none kept"
     if Pockets and #Pockets.stacks > 0 then
@@ -1558,9 +1504,9 @@ local function GiveBack(Other, S, Name, Now)
         Keep.money = { name = Name, pawnObj = Other, pawnName = NameOf(Other), amount = S.money, since = Now }
         MoneyText = S.money .. " when their save data is in"
     end
-    Keep.last = string.format("%s back: %d modifiers%s, maximum health %s, proficiency %s, gun %s, consumables %s, obolites %s",
+    Keep.last = string.format("%s back: %d modifiers%s, maximum health %s, proficiency %s, consumables %s, obolites %s",
         Name, Given, #Skipped > 0 and (" (left out: " .. table.concat(Skipped, ", ") .. ")") or "",
-        Health and tostring(S.maxHealth) or "NOT given back", LevelText, GunText, PocketText, MoneyText)
+        Health and tostring(S.maxHealth) or "NOT given back", LevelText, PocketText, MoneyText)
     Event("loadout: " .. Keep.last)
 end
 
@@ -1642,14 +1588,6 @@ local function KeepTick(Now, Pawn, Other)
     S.settle = nil
     S.maxHealth = MaxHealthOf(Other) or S.maxHealth
     S.level = Attempt(function() return tonumber(Other.ProficiencyComponent:GetLevel()) end) or S.level
-    if Set.keep_weapon then
-        local W, Why = ReadGun(Other)
-        if W then
-            S.gun = W
-        elseif Why ~= "no gun in hand" then
-            Once("gun-read:" .. tostring(Why):sub(1, 60), "loadout: the partner's gun can't be kept: " .. tostring(Why))
-        end
-    end
     local Pockets, Why = ReadPockets(Other)
     if Pockets then
         S.pockets = Pockets
@@ -2500,8 +2438,8 @@ local function Status(Ar)
     for Name, S in pairs(Keep.snaps) do
         local Mods = 0
         for _, N in pairs(S.mods) do Mods = Mods + N end
-        Kept[#Kept + 1] = string.format("%s: max health %s, proficiency %s, %d modifiers, gun %s, %s, obolites %s", Name,
-            tostring(S.maxHealth), tostring(S.level), Mods, S.gun and (S.gun.className .. " " .. Core.WeaponText(S.gun)) or "none kept",
+        Kept[#Kept + 1] = string.format("%s: max health %s, proficiency %s, %d modifiers, %s, obolites %s", Name,
+            tostring(S.maxHealth), tostring(S.level), Mods,
             S.pockets and (ItemCount(S.pockets) .. " consumables in " .. S.pockets.pockets .. " pockets") or "consumables not kept",
             tostring(S.money))
     end

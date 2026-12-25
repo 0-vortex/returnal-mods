@@ -60,11 +60,10 @@ return {
     coop_modifier = "none", -- "none", "shift", "control" or "alt", held with coop_key
 
     -- 0.3.1 and 0.8.0, host's PC: a partner who comes back gets their maximum health, proficiency, modifiers
-    -- (artifacts, parasites, malfunctions), gun, consumables and obolites back, instead of the game's client
+    -- (artifacts, parasites, malfunctions), consumables and obolites back, instead of the game's client
     -- loadout. At most four parasites and one proficiency level under the maximum, so no trophy is reported
-    -- (README). keep_weapon = false leaves the gun out and keeps the rest.
+    -- (README). Not the gun yet: UE4SS 4.0.0 can't hand its traits back to the game (README).
     keep_loadout = true,
-    keep_weapon = true,
 
     -- 0.4.0, both PCs: a co-op climb never reaches the Tower's leaderboard, which is for solo climbs.
     -- How it is kept off (README, "Off the leaderboard"):

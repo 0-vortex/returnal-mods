@@ -352,9 +352,9 @@ local Engine = Fake.paths["/Script/Engine.Default__GameplayStatics"]
 -- The game's state (EGameState, RE-P054): Game 2, GameOver 3, Restarting 4.
 local GameState = Obj("BP_GameState_C", { CurrentGameState = 2 })
 rawget(Engine, "__methods").GetGameState = function() return GameState end
-rawget(Engine, "__methods").BeginDeferredActorSpawnFromClass = function(_, _, Class, Transform, _, Owner)
+rawget(Engine, "__methods").BeginDeferredActorSpawnFromClass = function(_, _, Class, Transform)
     local A = Class.Make(nil)
-    A.__at, A.__rot, A.__spawnOwner = Transform.Translation, Transform.Rotation, Owner
+    A.__at, A.__rot = Transform.Translation, Transform.Rotation
     A.__deferred = true
     return A
 end
@@ -857,39 +857,9 @@ elseif Scenario == "host" then
     KeyOf("F3").handler()
     Fake.Run(0.3)
     Check("the go key on the host says it is the guest's", W.notices[#W.notices]:find("only the guest", 1, true) ~= nil)
-    -- The partner's gun, pockets and obolites (0.8.0), as RE-P060 read them. The gun's own save and restore:
-    -- SerializeWeaponData(T, true) writes the struct into the table it is given, its arrays as TArrays;
-    -- with false it restores the level and the traits from T, unless W.restoreBroken (a restore that doesn't
-    -- take). A consumable is an item actor with a pocket item component and the HMQ item component that
-    -- keeps its pickup class; Server_CollectItem places it by RE-P060's rule. The obolites are key type 5.
-    local function GunClass(Name)
-        return Fake.Class(Name, nil, {
-            SerializeWeaponData = function(Self, T, Save)
-                if Save then
-                    T.WeaponClass, T.WeaponLevel = Self:GetClass(), Self.WeaponProficiencyLevel
-                    local Traits = {}
-                    for i, Tr in ipairs(rawget(Self.TraitsRuntime, "items")) do
-                        Traits[i] = { Type = Tr.Type, Slot = Tr.Slot, Level = Tr.Level, UnlockGoal = Tr.UnlockGoal, UnlockProgress = Tr.UnlockProgress }
-                    end
-                    T.Traits, T.StatBlocks = Fake.Array(Traits), Fake.Array({ { Type = 3, Level = 1 } })
-                elseif not W.restoreBroken then
-                    local Traits = {}
-                    for i, Tr in ipairs(T.Traits) do Traits[i] = Tr end
-                    Self.WeaponProficiencyLevel, Self.TraitsRuntime, Self.__restoredFrom = T.WeaponLevel, Fake.Array(Traits), T
-                end
-            end,
-        })
-    end
-    local Hollowseeker, Pistol = GunClass("BP_Gun_Hollowseeker_C"), GunClass("BP_Gun_Pistol_C")
-    local function Gun(Class, Level, Traits)
-        local G = Class.Make(nil)
-        G.WeaponProficiencyLevel, G.TraitsRuntime = Level, Fake.Array(Traits)
-        return G
-    end
-    rawget(Other, "__methods").CollectWeaponObject = function(Self, G, Destroy)
-        if Destroy and Self.CurrentGun then rawset(Self.CurrentGun, "__alive", false) end
-        Self.CurrentGun, Self.__gunGiven = G, (Self.__gunGiven or 0) + 1
-    end
+    -- The partner's pockets and obolites (0.8.0), as RE-P060 read them. A consumable is an item actor with a
+    -- pocket item component and the HMQ item component that keeps its pickup class; Server_CollectItem
+    -- places it by RE-P060's rule. The obolites are key type 5.
     local ItemComponent = Fake.Class("HMQInventoryItemComponent", "/Script/HMQGameEx.HMQInventoryItemComponent", {})
     local PocketItem = Fake.Class("PocketItemComponent", nil, { GetOwner = function(Self) return Self.__owner end })
     local function ItemClass(Name)
@@ -969,8 +939,6 @@ elseif Scenario == "host" then
         Who.Inventory.SaveData = { UnlockedItems = Fake.Array({ "BP_Gun_Pistol_C" }) }
     end
     Loadout(Other, 15, 15, 4.5)
-    Other.CurrentGun = Gun(Hollowseeker, 12, { { Type = 7, Slot = 0, Level = 2, UnlockGoal = 0, UnlockProgress = 0 },
-        { Type = 40, Slot = 2, Level = 1, UnlockGoal = 300, UnlockProgress = 120 } })
     Pockets(Other, 3, { { Resin, 3 }, { Syringe, 1 }, { Cube, 1 } })
     Other.Inventory.__money = 350
     Fake.Run(2.5)
@@ -983,12 +951,10 @@ elseif Scenario == "host" then
     Fake.Run(2.5)
     local Status = table.concat(Fake.Command("redux_coop") or {}, "\n")
     Check("the partner's loadout is kept", Status:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Status)
-    Check("their gun, consumables and obolites are kept (0.8.0)", Status:find("gun BP_Gun_Hollowseeker level 12, 2 traits with an alt-fire, "
-        .. "5 consumables in 3 pockets, obolites 350", 1, true) ~= nil, Status)
+    Check("their consumables and obolites are kept (0.8.0)", Status:find("8 modifiers, 5 consumables in 3 pockets, obolites 350", 1, true) ~= nil, Status)
     -- A respawn or a level load (0.6.1): a new character, the same player and connection; nothing is given.
     local Again = Pawn("OtherRespawned", { X = 2000, Y = 0, Z = 0 }, 3)
     Loadout(Again, 15, 15, 4.5)
-    Again.CurrentGun = Gun(Hollowseeker, 12, rawget(Other.CurrentGun.TraitsRuntime, "items"))
     Pockets(Again, 3, { { Resin, 3 }, { Syringe, 1 }, { Cube, 1 } })
     Again.Inventory.__money = 350
     Again.PlayerState, Again.Controller = Other.PlayerState, GuestPC
@@ -1015,8 +981,6 @@ elseif Scenario == "host" then
     Check("the partner's controller gone: they left", Logged("loadout: Partner left the session") ~= nil)
     local Back = Pawn("OtherAgain", { X = 2000, Y = 0, Z = 0 }, 3)
     Loadout(Back, 0, 15, 3)
-    local DefaultGun = Gun(Pistol, 0, {})
-    Back.CurrentGun = DefaultGun
     Pockets(Back, 2)
     Back.Inventory.__money = 0
     Back.Inventory.SaveData.UnlockedItems = Fake.Array({})
@@ -1046,14 +1010,7 @@ elseif Scenario == "host" then
     Check("its maximum health comes back", Back.HealthComponent.__set == 4.5)
     Check("its proficiency comes back one level under the maximum", Back.ProficiencyComponent.__set == 14)
     Check("once", (function() local N = #Given; Fake.Run(5); return #(Back.Inventory.__given or {}) == N end)())
-    -- The gun, the consumables and the obolites (0.8.0).
-    local NewGun = Back.CurrentGun
-    Check("its gun comes back, restored by the game's own restore", NewGun ~= DefaultGun and NewGun:GetClass() == Hollowseeker
-        and NewGun.WeaponProficiencyLevel == 12 and NewGun.TraitsRuntime:GetArrayNum() == 2 and Back.__gunGiven == 1)
-    Check("spawned as the partner's, the default gun destroyed", NewGun.__spawnOwner == Back and NewGun.Instigator == Back
-        and DefaultGun:IsValid() == false)
-    Check("restored from the kept traits", NewGun.__restoredFrom and NewGun.__restoredFrom.Traits[2].Slot == 2
-        and NewGun.__restoredFrom.Traits[2].UnlockProgress == 120 and NewGun.__restoredFrom.StatBlocks[1].Type == 3)
+    -- The consumables and the obolites (0.8.0).
     Check("its consumables come back in their pockets, no more kinds than pockets", PocketText(Back) == "BP_Consumable_Resin_C x3, BP_Consumable_Syringe_C x1"
         and (Back.__dropped or 0) == 0, PocketText(Back))
     Check("the kind with no pocket is named", Logged("consumables back: 4 of 5 items into 2 pockets (no pocket left for: BP_Consumable_Cube x1)") ~= nil)
@@ -1064,7 +1021,7 @@ elseif Scenario == "host" then
     Fake.Run(2.5)
     Check("then the obolites come back", Back.Inventory.__added == 350 and Back.Inventory.__money == 350
         and Logged("Partner's obolites back: 350 added (kept 350, had 0)") ~= nil)
-    Check("once each", (function() Fake.Run(5); return Back.Inventory.__added == 350 and Back.__gunGiven == 1 and Back.Inventory.__items == 4 end)())
+    Check("once each", (function() Fake.Run(5); return Back.Inventory.__added == 350 and Back.Inventory.__items == 4 end)())
     Other = Back
     -- A new climb (another play mode): kills start again.
     TowerManager.PlayMode = Obj("TimelessTowerPlayMode", nil, { GetCurrentScore = function() return 0 end, GetCurrentScoreMultiplier = function() return 1 end })
