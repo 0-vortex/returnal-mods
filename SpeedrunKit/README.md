@@ -137,22 +137,19 @@ A rules set can fix a biome's layout: which rooms there are and how they connect
 New in 0.10.0. Some rooms come in versions, and the game draws one with `rand()` as the room first loads, so no seed or fixed layout decides it (RE-082). A set's `rooms` names the versions a room may load:
 
 ```lua
+seeds = { ["Echoing Ruins"] = { 2570108076 } },
 rooms = {
-    SW_Boss_Tower_05 = "fastest",     -- Echoing Ruins' boss tower, the room before Hyperion: E or H
-    -- SW_Boss_Tower_05 = { "E" },    -- or versions by letter, alone or with types
+    SW_Boss_Tower_05 = "H",              -- Echoing Ruins' boss tower, the room before Hyperion: version H
+    -- SW_Boss_Tower_05 = { "E", "H" },  -- or one of a list, drawn as the game would, half each here
 },
 ```
 
-- **The room so far:** `SW_Boss_Tower_05`, Echoing Ruins' boss tower. Six versions are live, A, C, E, F, G and H, in three types by the tower's bottom, in the speedrunners' words (25 Dec 2026); its top doesn't matter for speed:
-  - `fastest`: E and H, two ledge hooks, the runners' optimal route;
-  - `parasite skip`: C and F, the floating hook over the parasite harvester, which skips the spiral climb;
-  - `teleporter`: A and G, the mist elevator.
-
-  C, E, F and H have been seen in game (RE-P062). A type picks between its versions as the game would, half each.
+- **Which version is the runner's choice:** SpeedrunKit knows no route. The layout viewer names each room's versions by letter, and its "Copy SpeedrunKit line" gives a layout's seed for `seeds` and its rooms' letters for `rooms`.
+- **The room so far:** `SW_Boss_Tower_05`, Echoing Ruins' boss tower. Its live versions are A, C, E, F, G and H; B, D and I are in the game's files but never drawn. C, E, F and H have been seen in game (RE-P062).
 - **How:** just before the room's pick, the other versions get weight 0 on the room's own copy of its selector, and just after they get their weights back (RE-P063). A suspend then saves what a natural pick of that version saves, and nothing is written to your profile. The draw makes the same calls whatever the weights, so other rooms' draws are not shifted.
 - **When:** once per biome load, as the player nears the room. A set changed after the room has loaded counts from the next biome load. A resumed cycle keeps the version it was suspended with. In co-op the host's pick counts.
 - **Left to the game:** with the rules off, with a Tower-only set (`only = true`), with `enabled = false` in `rooms`, and after a daily challenge in the same game session, whose draw is seeded the same for every player.
-- **The log:** at each pick, `rooms: Echoing Ruins' boss tower: H (the set's fastest (E or H))`, with the versions and their weights; `srk_status` has the same. The Settings page has a row for the room, in its Layouts section: the game's own, or one of its types.
+- **The log:** at each pick, `rooms: Echoing Ruins' boss tower: H (the set's H)`, with the versions and their weights; `srk_status` has the same. The Settings page has a row for the room, in its Layouts section: the game's own, or one version by letter; a list shows as `custom`.
 - **Not tried in game yet:** whether UE4SS's hook sees the pick, and whether the weights can be written in place. The log line says what happened.
 
 ## Forced lockdowns only
@@ -297,7 +294,7 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
   - each alt-fire: allowed, or never on any weapon (`disabled_altfires`);
   - each Disgorger: allowed, or replaced by an allowed one (`disabled_consumables`);
   - a weapon, then its alt-fire, its four tiers and one trait it never rolls: the game's own, or one of the pool by name;
-  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` show as "103 seeds"), the other story states, and since 0.10.0 each room's version (the game's own, or one of its types);
+  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` show as "103 seeds"), the other story states, and since 0.10.0 each room's version (the game's own, or one by letter);
   - the Tower part, Tower only, the Tower's start weapon, and its fixed layouts on or off (0.9.0: the seeds stay as the set has them; "Fixed layouts" above covers the six biomes only).
 
   A rule the page can't show by itself, such as a pool with chances (`{ ["Leech Rounds"] = 1, ["Payload Rounds"] = 0.5 }`), shows as `custom: ...` and stays as it is until you pick another value.

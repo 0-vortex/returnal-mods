@@ -201,16 +201,17 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     Check("Tower layouts on again", ListsOn and ListsOn.rules.tower.layouts.Enabled == nil
         and ListsOn.rules.tower.layouts.enabled == nil and ListsOn.rules.tower.layouts.phase2 == 1951375291)
     Check("no Tower layouts to switch", UI.Choose(Ctx({ tower = {} }), "tower_layouts", 2) == nil)
-    -- Room versions (0.10.0): a row for the boss tower, the game's own or one of its three types.
+    -- Room versions (0.10.0): a row for the boss tower, the game's own or one version by letter.
     local Room = RowOf(UI.Rows(C), "room:SW_Boss_Tower_05")
-    Check("the boss tower's row", Room ~= nil and #Room.values == 4 and Room.index == 1 and Room.values[2] == "fastest")
-    local Fastest = UI.Choose(C, "room:SW_Boss_Tower_05", 2)
-    Check("the boss tower's fastest", Fastest and Fastest.rules.rooms and Fastest.rules.rooms.SW_Boss_Tower_05 == "fastest")
-    Check("a type shows as itself", RowOf(UI.Rows(Ctx(Fastest.rules)), "room:SW_Boss_Tower_05").index == 2)
-    local Unset = Fastest and UI.Choose(Ctx(Fastest.rules), "room:SW_Boss_Tower_05", 1)
+    Check("the boss tower's row", Room ~= nil and #Room.values == 7 and Room.index == 1 and Room.values[7] == "H")
+    local H = UI.Choose(C, "room:SW_Boss_Tower_05", 7)
+    Check("the boss tower's H", H and H.rules.rooms and H.rules.rooms.SW_Boss_Tower_05 == "H")
+    Check("a letter shows as itself", RowOf(UI.Rows(Ctx(H.rules)), "room:SW_Boss_Tower_05").index == 7
+        and RowOf(UI.Rows(Ctx({ rooms = { SW_Boss_Tower_05 = { "e" } } })), "room:SW_Boss_Tower_05").index == 4)
+    local Unset = H and UI.Choose(Ctx(H.rules), "room:SW_Boss_Tower_05", 1)
     Check("the boss tower back to the game's own", Unset and Unset.rules.rooms == nil)
-    local Custom = RowOf(UI.Rows(Ctx({ rooms = { SW_Boss_Tower_05 = { "C", "E" } } })), "room:SW_Boss_Tower_05")
-    Check("a list of versions is custom", Custom ~= nil and #Custom.values == 5 and Custom.index == 5, Custom and Custom.values[5])
+    local Custom = RowOf(UI.Rows(Ctx({ rooms = { SW_Boss_Tower_05 = { "E", "H" } } })), "room:SW_Boss_Tower_05")
+    Check("two versions are custom", Custom ~= nil and #Custom.values == 8 and Custom.index == 8, Custom and Custom.values[8])
     -- The switch in one form: tower's own enabled = true is no key, so off and on again gives its copy back.
     local Shipped = Ctx({ tower = { only = true, layouts = { enabled = true, phase1 = { 4183399820, 909153734 } } } })
     Check("Tower layouts on is no key", Shipped.rules.tower.layouts.enabled == nil and Shipped.rules.tower.layouts.phase1 ~= nil)

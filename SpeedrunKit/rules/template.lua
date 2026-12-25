@@ -154,12 +154,12 @@ return {
     -- disabled_consumables = { "Quad-Swarm Disgorger", "Blight-Wave Disgorger" },
 
     -- Room versions (0.10.0): rooms whose version the game draws as they first load, so no seed fixes it. A
-    -- room takes one of its types by name, a version letter, or a list of them; it is steered as the room first
-    -- loads, and left to the game after a daily challenge (README, "Room versions").
+    -- room takes the letter of the version to load, or a list of letters to draw one from, as the layout viewer
+    -- names them; it is steered as the room first loads, and left to the game after a daily challenge (README,
+    -- "Room versions").
     -- rooms = {
-    --     SW_Boss_Tower_05 = "fastest",                    -- Echoing Ruins' boss tower: E or H, two ledge hooks
-    --     -- SW_Boss_Tower_05 = "parasite skip",          -- C or F; "teleporter" is A or G
-    --     -- SW_Boss_Tower_05 = { "E" },                  -- or versions by letter
+    --     SW_Boss_Tower_05 = "H",                          -- Echoing Ruins' boss tower: version H
+    --     -- SW_Boss_Tower_05 = { "E", "H" },             -- or E or H, half each
     -- },
 
     -- The Tower of Sisyphus (0.6.0). Left out, the Tower is left to the game. With it, while the game says

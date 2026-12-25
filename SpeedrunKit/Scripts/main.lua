@@ -2528,7 +2528,7 @@ function Layout.PrepareRooms(Ar)
     R.norm = Rooms
     for _, Room in ipairs(Seeds.ROOMS) do
         local Versions = Rooms.rooms[Room.room]
-        if Versions then Out(Ar, string.format("rooms: %s (%s) loads %s", Room.name, Room.room, Seeds.RoomLabel(Room, Versions))) end
+        if Versions then Out(Ar, string.format("rooms: %s (%s) loads %s", Room.name, Room.room, table.concat(Versions, " or "))) end
     end
     Layout.RegisterRoomHook()
 end
@@ -2594,7 +2594,7 @@ function Layout.AfterRoomPick(Selector)
     local Picked = Attempt(function() return Selector.SelectedSingleVariationSublevelDressing.LevelName:ToString() end)
     local How = (not S.versions) and "the game's own: the set names no version"
         or (S.why and ("the game's own: " .. S.why))
-        or (S.written and ("the set's " .. Seeds.RoomLabel(S.room, S.versions)))
+        or (S.written and ("the set's " .. table.concat(S.versions, " or ")))
         or "the game's own: the weights could not be written"
     local Line = string.format("%s: %s (%s)", S.room.name, Layout.RoomVersion(S.room, Picked), How)
     if R.picks[S.room.room] ~= Line then Out(nil, "rooms: " .. Line .. "; versions and weights: " .. S.seen) end
@@ -2625,7 +2625,7 @@ function Layout.RoomLines(Ar)
         local Versions = R.norm and R.norm.rooms[Room.room] or nil
         if Versions then
             Out(Ar, string.format("rooms: %s (%s): loads %s; this biome: %s", Room.name, Room.room,
-                Seeds.RoomLabel(Room, Versions), R.picks[Room.room] or "not loaded yet"))
+                table.concat(Versions, " or "), R.picks[Room.room] or "not loaded yet"))
         end
     end
 end
