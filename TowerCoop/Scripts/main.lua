@@ -1,4 +1,4 @@
--- TowerCoop 0.2.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.2.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -18,13 +18,13 @@
 --   (e) a panel on both screens with both players' kills, score and multiplier. Each PC counts both
 --       players' kills; only the host's PC has a play mode, so the host's score and multiplier go to the
 --       guest's PC as a line of text (the engine's ClientMessage). Read only: no score is ever written.
--- Step 2 (0.2.0), the Tower's own gates:
+-- Step 2 (0.2.0, 0.2.1), the Tower's own gates:
 --   the door: in a session its "only one scout" condition is lifted and both can ride it (RE-P049);
---   gate tethers (host, off by default): a BP_BiomeTransitionTetherTrigger of the game's own spawned at
---       each of the three gates and linked to its enter trigger, as the story's co-op exits have one: the
---       game brings the guest beside the gate before the next section is entered (RE-P048);
---   client triggers (host, off by default): CanBeTriggeredByClient on the door room's or all the Tower's
---       biome triggers.
+--   gate tethers (host): a BP_BiomeTransitionTetherTrigger of the game's own spawned at each of the three
+--       gates and linked to its enter trigger, as the story's co-op exits have one: the game brings the
+--       guest beside the gate before the next section is entered (RE-P048, RE-P052). A gate that waits
+--       longer than gate_wait_s for its straggler is let go (OnPlayerTethered);
+--   client triggers (host): CanBeTriggeredByClient on the door room's load trigger, or on more.
 --
 -- Console: towercoop [status|go|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no files written, no save data. Every game call is in pcall.
@@ -727,13 +727,13 @@ local function WatchAll()
 end
 
 -- Sets Object's Field to Value, keeping the original the first time, and says once whether it took.
-local function SetKept(Object, Field, Value, What, Gate)
+local function SetKept(Object, Field, Value, What, Gate, Kind)
     local Address = Attempt(function() return Object:GetAddress() end)
     if not Address then return false end
     local Now = Attempt(function() return Object[Field] end)
     if Now == Value then return true end
     local Key = Address .. ":" .. Field
-    if Gates.changed[Key] == nil then Gates.changed[Key] = { object = Object, field = Field, original = Now, gate = Gate } end
+    if Gates.changed[Key] == nil then Gates.changed[Key] = { object = Object, field = Field, original = Now, gate = Gate, kind = Kind } end
     pcall(function() Object[Field] = Value end)
     local Back = Attempt(function() return Object[Field] end)
     Event(string.format("%s: %s %s -> %s%s", What, Field, tostring(Now), tostring(Value),
@@ -807,21 +807,31 @@ local function NoteLanding(PC, Pawn)
     end
 end
 
+-- Where a straggler lands at a gate, in the world: two spots 2 m either side of a floor point (RE-P052).
+-- A section gate's point is the section ride's end, which is on the landing floor inside the gate. The door
+-- room's is the host's own safe spot, a floor spot the game trusts, kept up to date until the gate fires.
+-- Without either, the bottom of the gate's box.
+local function GateLanding(Gate, B, Pawn)
+    local Point = nil
+    if Gate == "TT" then
+        Point = Vector(Attempt(function() return Pawn.SafeLocationComponent:GetSafeLocation() end))
+    elseif Gates.landing and Core.Distance(Gates.landing, B.center) < 20000 then
+        Point = Gates.landing
+    end
+    if not Point then Point = { X = B.center.X, Y = B.center.Y, Z = B.center.Z - B.extent.Z + 100 } end
+    return { X = Point.X + 200, Y = Point.Y, Z = Point.Z }, { X = Point.X - 200, Y = Point.Y, Z = Point.Z }, Point
+end
+
 -- Spawns the game's tether trigger at an enter trigger and links it, as the story's co-op exits have one
--- placed (RE-P048): its two boxes are the gate's grown by gate_margin, and a straggler lands at the
--- section ride's end (or, for the door room or when that is not known, at the bottom of the gate's box),
--- or 2 m beside it.
+-- placed (RE-P048): its two boxes are the gate's grown by gate_margin, so the host's ride, which comes up
+-- from below, is in them before it reaches the gate (RE-P052).
 local function SpawnGateTether(PC, Enter, Gate)
     local Class, Why = ClassOf(CLASS.tether)
     if not Class then return nil, Why end
     local B = BoxOf(Enter)
     if not B then return nil, "the gate's box could not be read" end
-    local Landing = Gates.landing
-    if Gate == "TT" or not Landing or Core.Distance(Landing, B.center) > 20000 then
-        Landing = { X = B.center.X, Y = B.center.Y, Z = B.center.Z - B.extent.Z + 100 }
-    end
-    local Side = { X = Landing.X - 200 * math.sin(math.rad(B.yaw)), Y = Landing.Y + 200 * math.cos(math.rad(B.yaw)), Z = Landing.Z }
-    local First, Second = Core.ToLocal(B.center, B.yaw, Landing), Core.ToLocal(B.center, B.yaw, Side)
+    local A, Z, Landing = GateLanding(Gate, B, Attempt(function() return PC.Pawn end))
+    local First, Second = Core.ToLocal(B.center, B.yaw, A), Core.ToLocal(B.center, B.yaw, Z)
     local Half = math.rad(B.yaw) / 2
     local Transform = { Rotation = { X = 0, Y = 0, Z = math.sin(Half), W = math.cos(Half) }, Translation = B.center,
         Scale3D = { X = 1, Y = 1, Z = 1 } }
@@ -847,7 +857,7 @@ local function SpawnGateTether(PC, Enter, Gate)
     end
     pcall(function() Actor.TetherTeleportLocation = First end) -- again, in case its BeginPlay set them
     pcall(function() Actor.TetherTeleportLocation2 = Second end)
-    return Actor, nil, string.format("box %s grown to %s, landing %s%s", Fmt(B.extent), Fmt(Grown), Fmt(Landing),
+    return Actor, nil, string.format("box %s grown to %s, landing beside %s%s", Fmt(B.extent), Fmt(Grown), Fmt(Landing),
         #Missing > 0 and (", NO component " .. table.concat(Missing, ", ")) or "")
 end
 
@@ -871,8 +881,39 @@ local function EnsureGateTether(PC, Enter, Gate, Address)
         Once("gate-link:" .. Gate, "gate " .. Gate .. ": the tether trigger could not be linked, so it was removed")
         return
     end
-    Gates.tethers[Address] = { actor = Actor, gate = Gate, at = os.clock() }
+    Gates.tethers[Address] = { actor = Actor, gate = Gate, at = os.clock(), box = BoxOf(Enter), busySince = nil, released = false }
     Event("gate " .. Gate .. " (" .. Core.GATE_IDS[Gate] .. "): a tether trigger linked, " .. tostring(Detail))
+end
+
+local function Busy(Actor)
+    local B = Attempt(function() return Actor.IsTetheringPlayer end)
+    if type(B) ~= "boolean" then B = Attempt(function() return Actor:IsTetheringPlayer() end) end
+    return B == true
+end
+
+-- Each linked gate: the door room's landing follows the host's safe spot until the gate fires; a gate
+-- that has waited gate_wait_s for its straggler (a cinematic or the hookshot holds the wait, and it has no
+-- timeout, RE-P052) is let go with the enter trigger's own OnPlayerTethered, and the follow moves the guest.
+local function TendGates(Now, PC)
+    for Address, T in pairs(Gates.tethers) do
+        local Enter = Gates.seen.enter[Address]
+        if Busy(T.actor) then
+            T.busySince = T.busySince or Now
+            if not T.released and Now - T.busySince >= Set.gate_wait_s then
+                T.released = true
+                local Ok = pcall(function() Enter:OnPlayerTethered() end)
+                Event(string.format("gate %s: waited %.0f s for the guest, let go%s", T.gate, Now - T.busySince,
+                    Ok and "" or " (OnPlayerTethered FAILED)"))
+            end
+        else
+            T.busySince = nil
+            if T.gate == "TT" and T.box then
+                local A, Z = GateLanding(T.gate, T.box, Attempt(function() return PC.Pawn end))
+                pcall(function() T.actor.TetherTeleportLocation = Core.ToLocal(T.box.center, T.box.yaw, A) end)
+                pcall(function() T.actor.TetherTeleportLocation2 = Core.ToLocal(T.box.center, T.box.yaw, Z) end)
+            end
+        end
+    end
 end
 
 -- Every 2 s. The door on both PCs; the gates on the host's, where the triggers act (RE-P048).
@@ -889,7 +930,7 @@ local function GatesTick(Now, PC)
     local Host = G.role == "host"
     PutBack(function(C)
         if C.field == "RequiresMultiplayer" or C.field == "AllowMultiplePlayers" then return Door end
-        if C.field == "CanBeTriggeredByClient" then return Host and Core.ClientTriggerWanted(Set.client_triggers, C.gate) end
+        if C.field == "CanBeTriggeredByClient" then return Host and Core.ClientTriggerWanted(Set.client_triggers, C.gate, C.kind) end
         return true
     end)
     for Address, T in pairs(Gates.tethers) do -- gone with its gate, or no longer wanted
@@ -905,12 +946,13 @@ local function GatesTick(Now, PC)
     if not Host then return end
     local Pawn = Attempt(function() return PC.Pawn end)
     if Set.gate_tether and Valid(Pawn) and G.inTower then NoteLanding(PC, Pawn) end
+    TendGates(Now, PC)
     for Kind, List in pairs({ enter = Gates.seen.enter, load = Gates.seen.load }) do
         for Address, T in pairs(List) do
             local Gate = GateOf(T)
             if Gate then
-                if Core.ClientTriggerWanted(Set.client_triggers, Gate) then
-                    SetKept(T, "CanBeTriggeredByClient", true, "gate " .. Gate .. " " .. Kind .. " trigger", Gate)
+                if Core.ClientTriggerWanted(Set.client_triggers, Gate, Kind) then
+                    SetKept(T, "CanBeTriggeredByClient", true, "gate " .. Gate .. " " .. Kind .. " trigger", Gate, Kind)
                 end
                 if Kind == "enter" and Set.gate_tether then EnsureGateTether(PC, T, Gate, Address) end
             end

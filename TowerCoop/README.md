@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.2.0. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.2.1. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -8,13 +8,13 @@ Version 0.2.0. **Untested: it has never run in game, and it ships switched off.*
 - **(d) the guest into Algos' arena** as the host gets there, before the fight;
 - **(e) a panel on both screens** with both players' kills, and the host's score and multiplier;
 - **the Tower's door opens in a session** (0.2.0), and both players can ride it;
-- **the game's own gates** (0.2.0, switched off until known to be safe): a tether trigger at each of the Tower's three gates, as the story's co-op exits have, so the game brings the guest beside the gate before the next section is entered.
+- **the game's own gates** (0.2.0): a tether trigger at each of the Tower's three gates, as the story's co-op exits have, so the game brings the guest beside the gate before the next section is entered.
 
 **Both players install it.** It writes no score, no statistics and no save data.
 
 ## Before you play
 
-- **Both ride the door.** The door strips the rider's gear, as it does alone (`RemoveGear`, RE-P049); a partner who doesn't ride keeps theirs.
+- **Both ride the door, together.** The door strips each rider's gear, as it does alone (`RemoveGear`, RE-P052). Its ride runs on the host's PC for either rider, so a guest's ride also clears the host's suspended cycle, as the host's own ride does, and nothing of the guest's (RE-P052). A guest who rides first waits in the door room; the Tower loads when they get there (`client_triggers`).
 - **Only the host takes the elevators.** A Tower elevator carries one rider, and a guest's ride runs on the host's PC with its effects on the host's character (RE-P047). The guest never needs to ride: TowerCoop brings the guest along.
 - **Revive a downed partner before you ride.** The host gets a notice when the guest goes down. TowerCoop does not move a downed guest.
 - **The guest has no score in the game.** The Tower's score is kept by a play mode that only the host's PC starts, for the host's character (RE-P050). The panel shows the guest's kills and "none" for the guest's score.
@@ -28,7 +28,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.2.0 loaded`, and at the first spawn `[TowerCoop] started`.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.2.1 loaded`, and at the first spawn `[TowerCoop] started`.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -65,9 +65,10 @@ The output goes to the console and to `UE4SS.log`, prefixed `[TowerCoop]`.
 | `panel`, `panel_corner`, `panel_size` | `true`, `"upper-left"`, `10` | both | The panel and where it sits: `upper-left`, `upper-right`, `left`, `right`, `top-left`, `top-right`, `bottom-left`, `bottom-right` |
 | `notices` | `true` | both | Short notices on screen when the mod moves you, gives up, or the partner goes down |
 | `door` | `true` | both | The Tower's door opens in a session, and both can ride it; alone it is the game's own |
-| `gate_tether` | `false` | host | A tether trigger at each of the Tower's three gates (below). Off until it is known not to hang a gate |
+| `gate_tether` | `true` | host | A tether trigger at each of the Tower's three gates (below) |
 | `gate_margin` | `1000` | host | In cm: the tether trigger's boxes are the gate's grown by this on every side |
-| `client_triggers` | `"off"` | host | Which Tower biome triggers count the guest: `"off"`, `"door"` (the door room's two) or `"all"` |
+| `gate_wait_s` | `15` | host | A gate still waiting for the guest after this long is let go, and the guest is moved after the switch |
+| `client_triggers` | `"door"` | host | Which Tower biome triggers count the guest: `"off"`, `"door"` (the door room's load trigger) or `"all"` (every load trigger, and the sections' enter triggers) |
 
 A value the mod can't use is named in `UE4SS.log`, and its default is used.
 
@@ -90,14 +91,20 @@ All of this rests on the game's code and files as [returnal-save-editor](https:/
 The story's co-op exits have three actors: a load trigger, an enter trigger, and a tether trigger that brings the straggler beside the gate before the next biome is entered (RE-P048). The Tower's gates have the first two only, and count only the host: the door room `AF_TimelessTower_00` (load and enter, transition `TT`), each boss room's load trigger (`TT2`, `TT3`), and each new section's boot layer's enter trigger (`TT2`, `TT3`). A section change reaches the guest's PC by itself, but it moves no player, so the old section unloads under the guest.
 
 - **The door** (`door`, both PCs). Its `BPC_InteractConditionMultiplayer` blocks it whenever the session's state differs from its `RequiresMultiplayer` (RE-P049). In a session the mod sets that to true, and `AllowMultiplePlayers` on the door's node, so a second rider can start while the first is on the route. Both are put back when the session ends. Its ride is the game's own networked one, as everywhere outside the Tower.
-- **Gate tethers** (`gate_tether`, host). At each of the three enter triggers the mod spawns the game's `BP_BiomeTransitionTetherTrigger` and links it through the enter trigger's `BiomeTransitionTetherTrigger`, as the story exits do. Its two boxes are the gate's box grown by `gate_margin`, so the host's ride enters them before the gate. A straggler lands where the section ride ends (read off the boss room's exit elevator), or at the bottom of the door room's gate, or 2 m beside it. When the host gets there, the game moves the guest there, and only then enters the next section. The trigger is removed with its gate. **Off by default**: whether the enter trigger hears a trigger linked after it started is not read yet, and if it waits for one it never hears, the climb would stop at that gate. That question is with priority RE.
-- **Client triggers** (`client_triggers`, host). `CanBeTriggeredByClient` lets the guest's pawn count at a trigger (RE-P048). `"door"` sets it on the door room's two triggers, where both players walk. `"all"` also sets it on the boss rooms' load triggers and the boot layers' enter triggers, which the guest only reaches by being moved there. A load trigger also unloads when a counted player leaves it without a transition, so a guest walking out of a boss room's could unload the next section while the host rides to it. **Off by default** until that is read.
+- **Gate tethers** (`gate_tether`, host). At each of the three enter triggers the mod spawns the game's `BP_BiomeTransitionTetherTrigger` and links it through the enter trigger's `BiomeTransitionTetherTrigger`, as the story exits do (RE-P048, RE-P052).
+  - **The order.** The enter trigger reads the link when it fires: if its tether trigger is busy moving a straggler, it waits for it, else it enters at once. So the host has to be in the tether trigger's box first. The section ride comes up from about 102 m below and ends inside the gate's box, 43 cm above its floor. The tether trigger's boxes are the gate's grown by `gate_margin` (10 m), so the ride is in them before it reaches the gate (RE-P052).
+  - **The move.** When the first player enters the grown box, the game takes every other player outside it as the straggler, turns off their movement, waits for any cinematic or hookshot to end, and after 0.55 s teleports them to the trigger's landing spot. If the guest is in first, the host is the one moved. A section gate's landing spot is 2 m beside the ride's end, on the landing floor; the door room's is 2 m beside the host's own safe spot, kept up to date until the gate fires (RE-P052).
+  - **The safety net.** The wait has no timeout of its own: a straggler held in a cinematic would hold the gate. A gate still waiting after `gate_wait_s` is let go with the enter trigger's own `OnPlayerTethered`, and the follow moves the guest once the section runs. Each tether trigger fires once, and goes with its gate.
+- **Client triggers** (`client_triggers`, host). `CanBeTriggeredByClient` lets the guest's pawn count at a trigger (RE-P048). With it, a load trigger counts its occupants: it loads at the first one in and unloads at the last one out, so one player leaving never unloads it under the other, and it never unloads once a transition has begun (RE-P052).
+  - **`"door"`** sets it on the door room's load trigger: a guest who rides the door first loads the Tower there.
+  - **`"all"`** also sets it on the boss rooms' load triggers and the sections' enter triggers, which start one transition only. A guest who enters a boss room's load trigger after the host then asks for the game's tether (reason 0), which waits through the fight and the ride.
+  - **Never on the door room's enter trigger:** a guest walking in there first would switch both players to the Tower wherever the host is in the door room.
 
 ## Testing with two players
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees.
 
-1. **Start.** Both logs: `[TowerCoop] 0.2.0 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
+1. **Start.** Both logs: `[TowerCoop] 0.2.1 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -107,7 +114,11 @@ Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op s
 8. **F3** on the guest anywhere moves the guest to the host; on the host it says it is the guest's key.
 9. **A downed guest:** the host gets the notice.
 10. **The door (0.2.0):** in a session the door's prompt is open on both PCs, and both can ride it, one right after the other. Each log: `the Tower's door: RequiresMultiplayer false -> true`.
-11. **The gates (0.2.0):** on the host, type `towercoop gates` in the door room, in each boss room after the fight, and in each new section's boot layer, and send the output: it gives each gate's box as the game has it. With `gate_tether = true` (only once RE says it can't hang a gate), the guest should appear beside the host at the next section's gate before the section changes.
+11. **The gates (0.2.0):**
+    - At each section change, the guest should appear 2 m beside the host's landing spot in the next section's boot layer before the section switches, and should not drop.
+    - In the door room, the guest should appear beside the host when the host walks into the Tower's gate.
+    - The host's log has `gate TT2 (section 2): a tether trigger linked` when the boss room's exit loads the next section. If a gate waits, the log shows `waited … s for the guest, let go`.
+    - Also type `towercoop gates` on the host in the door room and in each boot layer, and send the output: it shows each gate's box as the game has it.
 
 What to send back: the `[TowerCoop]` lines of both `UE4SS.log` files, `towercoop` from both PCs at the end, and a screenshot of each panel (to see whether it sits well in each HUD).
 
@@ -127,5 +138,6 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.2.1** (25 Dec 2026): step 2 settled by RE-P052. Gate tethers are on, with RE's landing spots and a watchdog (`gate_wait_s`). `client_triggers` is `"door"` (the door room's load trigger), and `"all"` never includes the door room's enter trigger. Untested.
 - **0.2.0** (25 Dec 2026): step 2, the Tower's own gates: the door opens in a session; gate tethers and client triggers, both off by default; `towercoop gates`; the guest's safe spot follows each move; the boss room's name compared without case. Untested.
 - **0.1.0** (25 Dec 2026): first version. Untested, ships switched off.

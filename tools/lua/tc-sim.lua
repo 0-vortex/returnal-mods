@@ -1,7 +1,7 @@
 -- TowerCoop in a simulated co-op Tower (compose.yaml: docker compose run --rm tc-sim). The real main.lua and
 -- tc_core.lua run on tools/lua/fake/ue4ss.lua's stand-in for UE4SS, once as the guest's PC, once as the
--- host's, once alone, and once as the host's with step 2's gate tethers and door-room client triggers on
--- (a copy of the folder in /tmp with those two settings changed), each in a Lua process of its own. The game around them is made up here from the
+-- host's, once alone, and once as the host's at the Tower's gates with client_triggers "all" (a copy of the
+-- folder in /tmp with that setting changed), each in a Lua process of its own. The game around them is made up here from the
 -- findings main.lua relies on (README.md, "How it works"): a map whose rooms are 100 m slices, rooms loaded
 -- or not, a tether state, a play mode with a score. What it checks is TowerCoop's own logic and the calls
 -- it makes; how the game answers them is seen only in game. Exits 1 if any check fails.
@@ -25,7 +25,7 @@ if Scenario == "gates" then
     local F = assert(io.open("/tmp/tc-gates/settings.lua", "rb"))
     local Text = F:read("a")
     F:close()
-    Text = Text:gsub("gate_tether = false", "gate_tether = true"):gsub('client_triggers = "off"', 'client_triggers = "door"')
+    Text = Text:gsub('client_triggers = "door"', 'client_triggers = "all"')
     F = assert(io.open("/tmp/tc-gates/settings.lua", "wb"))
     F:write(Text)
     F:close()
@@ -106,6 +106,11 @@ local PawnMethods = {
 local function Pawn(Name, Pos, Role)
     local P = Fake.Class("BP_PlayerCharacter_C", nil, PawnMethods).Make(nil, Name)
     P.__pos, P.CharacterMovement, P.DownedState, P.Role = Pos, Movement(1), 0, Role
+    P.SafeLocationComponent = Fake.Class("SafeLocationComponent", nil, {
+        GetSafeLocation = function(Self) return Self.__safe end,
+        SetSafeLocationAndRotationWithoutAuthority = function(Self, L) Self.__safe = { X = L.X, Y = L.Y, Z = L.Z } end,
+    }).Make(P)
+    P.SafeLocationComponent.__safe = { X = Pos.X, Y = Pos.Y, Z = Pos.Z }
     return P
 end
 
@@ -198,6 +203,7 @@ local function Trigger(ClassName, Path)
     return Fake.Class(ClassName, Path, {
         GetComponentByClass = function(Self, Class) return Class == BoxClass and Self.__box or nil end,
         K2_GetActorLocation = function(Self) return Self.__box.__at end,
+        OnPlayerTethered = function(Self) Self.__released = (Self.__released or 0) + 1 end,
     })
 end
 local EnterClass = Trigger("BP_BiomeEnterTrigger_C", GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C")
@@ -327,6 +333,7 @@ if Scenario == "guest" then
     Check("entering the Tower moves the guest to the host", Distance(Me.__pos, Other.__pos) < 200,
         string.format("%.0f cm", Distance(Me.__pos, Other.__pos)))
     Check("that move stopped the guest's momentum", (Me.CharacterMovement.__stopped or 0) >= 1)
+    Check("and put the guest's safe spot where it landed", Distance(Me.SafeLocationComponent.__safe, Other.__pos) < 200)
     Fake.Run(2)
     Check("and it held", Logged("you are 0 m from the host") ~= nil or Logged("go to host (a new section): you are") ~= nil)
 
@@ -494,19 +501,39 @@ elseif Scenario == "gates" then
     Check("its boxes are the gate's grown by gate_margin", T and T.TetherTrigger.__extent.X == 1500 and T.TetherTrigger.__extent.Y == 3000
         and T.AllowedAreaTrigger.__extent.Z == 3000 and T.TetherTrigger.__relative ~= nil)
     local P1, P2 = T and T.TetherTeleportLocation, T and T.TetherTeleportLocation2
-    Check("a straggler lands at the ride's end, in the trigger's own space", P1 and math.abs(P1.X) < 1e-6 and math.abs(P1.Y) < 1e-6
-        and math.abs(P1.Z + 200) < 1e-6, P1 and string.format("%g %g %g", P1.X, P1.Y, P1.Z))
-    Check("or 2 m beside it", P2 and math.abs(P2.X) < 1e-6 and math.abs(P2.Y - 200) < 1e-6, P2 and string.format("%g %g %g", P2.X, P2.Y, P2.Z))
-    Check("section 2's enter trigger left host-only (client_triggers door)", Gate2.CanBeTriggeredByClient == false)
+    -- 2 m either side of the ride's end along X, in the space of a trigger turned 90 degrees.
+    Check("a straggler lands 2 m beside the ride's end, in the trigger's own space", P1 and math.abs(P1.X) < 1e-6
+        and math.abs(P1.Y + 200) < 1e-6 and math.abs(P1.Z + 200) < 1e-6, P1 and string.format("%g %g %g", P1.X, P1.Y, P1.Z))
+    Check("or 2 m on its other side", P2 and math.abs(P2.X) < 1e-6 and math.abs(P2.Y - 200) < 1e-6, P2 and string.format("%g %g %g", P2.X, P2.Y, P2.Z))
+    Check("section 2's enter trigger counts the guest (client_triggers all)", Gate2.CanBeTriggeredByClient == true)
+    -- The gate waits on a straggler who can't be moved: let go after gate_wait_s.
+    T.IsTetheringPlayer = true
+    Fake.Run(10)
+    Check("a waiting gate is not let go early", (Gate2.__released or 0) == 0)
+    Fake.Run(8)
+    Check("a gate waiting longer than gate_wait_s is let go once", Gate2.__released == 1, Gate2.__released)
+    Fake.Run(6)
+    Check("only once", Gate2.__released == 1)
+    T.IsTetheringPlayer = false
     -- The door room's two triggers.
     local Load1 = MakeTrigger(LoadClass, "TT", "BC_TimelessTower_p1", { X = -27000, Y = -6000, Z = 107000 }, { X = 26000, Y = 6000, Z = 12000 }, 0)
     local Gate1 = MakeTrigger(EnterClass, "TT", "BC_TimelessTower_p1", { X = -27500, Y = -6000, Z = 107100 }, { X = 1000, Y = 4000, Z = 4000 }, 0)
     local Story = MakeTrigger(EnterClass, "AF2", "BC_Desert", { X = 0, Y = 0, Z = 0 }, { X = 100, Y = 100, Z = 100 }, 0)
     Fake.Run(2.5)
-    Check("the door room's triggers count the guest", Load1.CanBeTriggeredByClient == true and Gate1.CanBeTriggeredByClient == true)
+    Check("the door room's load trigger counts the guest, its enter trigger never", Load1.CanBeTriggeredByClient == true
+        and Gate1.CanBeTriggeredByClient == false)
     Check("a story exit is left alone", Story.CanBeTriggeredByClient == false and Story.BiomeTransitionTetherTrigger == nil)
-    Check("the door room's gate has a tether trigger, landing at its box's bottom", Gate1.BiomeTransitionTetherTrigger ~= nil
-        and math.abs(Gate1.BiomeTransitionTetherTrigger.TetherTeleportLocation.Z - (-4000 + 100)) < 1e-6)
+    local Door = Gate1.BiomeTransitionTetherTrigger
+    -- The host's safe spot is still where it started, (500, 0, 0); the door gate's box centre (-27500, -6000, 107100).
+    Check("the door room's gate lands beside the host's safe spot", Door ~= nil
+        and math.abs(Door.TetherTeleportLocation.X - (700 + 27500)) < 1e-6 and math.abs(Door.TetherTeleportLocation.Y - 6000) < 1e-6
+        and math.abs(Door.TetherTeleportLocation.Z + 107100) < 1e-6,
+        Door and string.format("%g %g %g", Door.TetherTeleportLocation.X, Door.TetherTeleportLocation.Y, Door.TetherTeleportLocation.Z))
+    Me.SafeLocationComponent.__safe = { X = -27400, Y = -6000, Z = 106500 }
+    Fake.Run(2.5)
+    Check("and follows it until the gate fires", Door and math.abs(Door.TetherTeleportLocation.X - 300) < 1e-6
+        and math.abs(Door.TetherTeleportLocation.Z + 600) < 1e-6,
+        Door and string.format("%g %g %g", Door.TetherTeleportLocation.X, Door.TetherTeleportLocation.Y, Door.TetherTeleportLocation.Z))
     local Lines = table.concat(Fake.Command("towercoop gates") or {}, "\n")
     Check("towercoop gates lists them", Lines:find("enter trigger TT2 (BC_TimelessTower_p2)", 1, true) ~= nil
         and Lines:find("load trigger TT (BC_TimelessTower_p1)", 1, true) ~= nil and Lines:find("RequiresMultiplayer true", 1, true) ~= nil, Lines)

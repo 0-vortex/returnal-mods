@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.2.0"
+Core.VERSION = "0.2.1"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -56,9 +56,10 @@ Core.DEFAULTS = {
     panel_size = 10,
     notices = true,
     door = true,
-    gate_tether = false,
+    gate_tether = true,
     gate_margin = 1000,
-    client_triggers = "off",
+    gate_wait_s = 15,
+    client_triggers = "door",
 }
 
 local SPECS = {
@@ -81,6 +82,7 @@ local SPECS = {
     door = { kind = "boolean" },
     gate_tether = { kind = "boolean" },
     gate_margin = { kind = "number", min = 100, max = 10000 },
+    gate_wait_s = { kind = "number", min = 5, max = 120 },
     client_triggers = { kind = "choice", choices = { "off", "door", "all" } },
 }
 
@@ -201,12 +203,17 @@ function Core.TowerGate(TransitionId, ConfigName)
     return TransitionId
 end
 
--- Whether client_triggers wants CanBeTriggeredByClient on this gate's trigger: "door" only the door
--- room's two (both players walk there), "all" every Tower trigger, "off" none.
-function Core.ClientTriggerWanted(Setting, Gate)
+-- Whether client_triggers wants CanBeTriggeredByClient on a Tower trigger (Kind "load" or "enter").
+-- "door": the door room's load trigger, so a guest who rides the door first loads the Tower (RE-P052).
+-- "all": every load trigger, which count their occupants with the flag and so never unload under the
+-- other player, and the boot layers' enter triggers, which start one transition only (RE-P052). Never the
+-- door room's enter trigger: a guest walking in first would switch both to the Tower with the host
+-- anywhere in the door room, and the gate tether would then move the host.
+function Core.ClientTriggerWanted(Setting, Gate, Kind)
     if Gate == nil or Setting == "off" then return false end
-    if Setting == "door" then return Gate == "TT" end
-    return Setting == "all"
+    if Setting == "door" then return Gate == "TT" and Kind == "load" end
+    if Setting == "all" then return Kind == "load" or (Kind == "enter" and Gate ~= "TT") end
+    return false
 end
 
 -- A box's half-extents grown by Margin on every side.

@@ -73,9 +73,13 @@ return function(Core, Print)
     Check("gates: not a story exit, nor a Tower id with another config", Core.TowerGate("AF2", "BC_Desert") == nil
         and Core.TowerGate("TT2", "BC_Desert") == nil and Core.TowerGate(nil, "BC_TimelessTower_p2") == nil
         and Core.TowerGate("TT2", nil) == nil)
-    Check("gates: client_triggers", Core.ClientTriggerWanted("door", "TT") and not Core.ClientTriggerWanted("door", "TT2")
-        and Core.ClientTriggerWanted("all", "TT3") and not Core.ClientTriggerWanted("off", "TT")
-        and not Core.ClientTriggerWanted("all", nil))
+    local Wanted = Core.ClientTriggerWanted
+    Check("gates: client_triggers door is the door room's load trigger", Wanted("door", "TT", "load") and not Wanted("door", "TT", "enter")
+        and not Wanted("door", "TT2", "load") and not Wanted("door", "TT2", "enter"))
+    Check("gates: client_triggers all, never the door room's enter trigger", Wanted("all", "TT", "load") and not Wanted("all", "TT", "enter")
+        and Wanted("all", "TT2", "load") and Wanted("all", "TT3", "enter"))
+    Check("gates: client_triggers off, and no gate", not Wanted("off", "TT", "load") and not Wanted("all", nil, "load")
+        and not Wanted("sometimes", "TT", "load"))
     local Grown = Core.GrowBox({ X = 500, Y = 2000, Z = 2000 }, 1000)
     Check("gates: a grown box", Grown.X == 1500 and Grown.Y == 3000 and Grown.Z == 3000)
     local Point = Core.ToLocal({ X = 100, Y = 100, Z = 0 }, 90, { X = 100, Y = 300, Z = 50 })
