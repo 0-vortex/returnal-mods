@@ -231,7 +231,7 @@ local ElevatorClass = Fake.Class("BP_TimelessTowerElevator_C", nil,
 local Engine = Fake.paths["/Script/Engine.Default__GameplayStatics"]
 rawget(Engine, "__methods").BeginDeferredActorSpawnFromClass = function(_, _, Class, Transform)
     local A = Class.Make(nil)
-    A.__at = Transform.Translation
+    A.__at, A.__rot = Transform.Translation, Transform.Rotation
     A.__deferred = true
     return A
 end
@@ -261,14 +261,24 @@ end
 -- The Chronosis and the social manager (RE-P051).
 rawset(Key, "HOME", "HOME")
 local Devices = {}
+-- OnInteract puts the Chronosis in use (Interacting, 3), unless the game is offline: then it only starts
+-- connecting (RE-P053).
 Fake.Class("BP_SocialLobbyDevice_C", "/Game/Social/Gameplay/Lobby/BP_SocialLobbyDevice.BP_SocialLobbyDevice_C", {
-    OnInteract = function(Self, Who) Self.__usedBy, Self.__uses = Who, (Self.__uses or 0) + 1 end,
+    OnInteract = function(Self, Who)
+        Self.__usedBy, Self.__uses = Who, (Self.__uses or 0) + 1
+        if not W.offline then Self.CurrentState = 3 end
+    end,
     K2_DestroyActor = function(Self) rawset(Self, "__alive", false) end,
-    K2_SetActorLocationAndRotation = function(Self, L) Self.__at = { X = L.X, Y = L.Y, Z = L.Z } end,
-}, function(D) Devices[#Devices + 1] = D end)
-local LobbyScreen = Fake.Class("WBP_LobbyDeviceScreen_C", nil, { IsInViewport = function() return W.lobbyUp == true end }).Make(nil)
-rawset(LobbyScreen, "__alive", false) -- no screen until a test makes one
-Fake.Class("TouristSocialManager", nil, { GetActiveLobbyDevice = function() return W.activeDevice end }).Make(nil, "TouristSocialManager_0")
+}, function(D)
+    D.CurrentState = 2
+    Devices[#Devices + 1] = D
+end)
+W.unlocked, W.joinable = true, true
+local Social = Fake.Class("TouristSocialManager", nil, {
+    HasUnlockedMultiplayer = function() return W.unlocked end,
+    InJoinableArea = function() return W.joinable end,
+}).Make(nil, "TouristSocialManager_0")
+Obj("TouristSocialManager", nil, { GetSocialManager = function() return Social end }, "/Script/Returnal.Default__TouristSocialManager")
 
 local Panels = {}
 local TextBlock = Fake.Class("TextBlock", nil, { SetJustification = function(Self, J) Self.Justification = J end })
@@ -626,36 +636,55 @@ elseif Scenario == "gates" then
     Check("alone again: the door room's triggers are host-only", Load1.CanBeTriggeredByClient == false and Gate1.CanBeTriggeredByClient == false)
     Check("alone again: no tether trigger", Gate1.BiomeTransitionTetherTrigger == nil)
 else -- solo
-    -- The co-op key: a Chronosis 6 m ahead, on the floor, used a second later.
+    -- The co-op key: a Chronosis 6 m ahead, on the floor, its front (+Y) to the player, used a second later.
     KeyOf("HOME").handler()
     Fake.Run(0.5)
     local D1 = Devices[1]
     Check("the co-op key puts a Chronosis 6 m ahead at the feet", D1 ~= nil and math.abs(D1.__at.X - 500) < 1e-6
         and math.abs(D1.__at.Y - 600) < 1e-6 and math.abs(D1.__at.Z + 90) < 1e-6 and D1.__deferred == false,
         D1 and string.format("%g %g %g", D1.__at.X, D1.__at.Y, D1.__at.Z))
-    Check("not used before its tick has switched it on", D1 and D1.__usedBy == nil)
+    Check("turned 90 degrees past the player's facing, so its front faces the player", D1 and math.abs(math.abs(D1.__rot.Z) - 1) < 1e-9
+        and math.abs(D1.__rot.W) < 1e-9, D1 and string.format("%g %g", D1.__rot.Z, D1.__rot.W))
+    Check("its reuse grace period is raised", D1 and D1.ReuseGracePeriod == 1e9)
+    Check("not used before a second", D1 and D1.__usedBy == nil)
     Fake.Run(1)
-    Check("then used with OnInteract by this PC's controller", D1 and D1.__usedBy == PC)
-    Check("its reuse grace period is raised, so the game clears its used mark at every partner's leave",
-        D1 and D1.ReuseGracePeriod == 1e9)
-    -- Pressed again elsewhere: the same Chronosis is moved to the player, never a second one.
+    Check("then used with OnInteract by this PC's controller", D1 and D1.__usedBy == PC and D1.CurrentState == 3)
+    Fake.Run(2.5)
+    Check("and seen in use", Logged("the Chronosis is in use (state 3)") ~= nil)
+    -- While a Chronosis is in use, the key does nothing: removing any Chronosis would clear the game's pointer.
+    KeyOf("HOME").handler()
+    Fake.Run(1.5)
+    Check("nothing while a Chronosis is in use", #Devices == 1 and Logged("a Chronosis is in use (state 3)") ~= nil)
+    -- Once none is in use: the previous one goes, a fresh one comes.
+    D1.CurrentState = 2
     Me.__pos = { X = 3000, Y = 0, Z = 0 }
     Fake.Command("towercoop coop")
     Fake.Run(1.5)
-    Check("one Chronosis, moved to the player", #Devices == 1 and D1.__at.X == 3000 and math.abs(D1.__at.Y - 600) < 1e-6
-        and D1.__uses == 2, D1 and string.format("%g %g %g", D1.__at.X, D1.__at.Y, D1.__at.Z))
-    -- With the lobby screen open, the key does nothing.
-    rawset(LobbyScreen, "__alive", true)
-    W.lobbyUp = true
+    local D2 = Devices[2]
+    Check("a fresh Chronosis each press, the previous one removed", #Devices == 2 and rawget(D1, "__alive") == false
+        and D2 and D2.__at.X == 3000 and D2.__usedBy == PC)
+    -- Offline: OnInteract only starts connecting, so it is called again until the Chronosis is in use.
+    D2.CurrentState = 2
+    W.offline = true
+    KeyOf("HOME").handler()
+    Fake.Run(5.5)
+    local D3 = Devices[3]
+    Check("offline it keeps trying", D3 and D3.CurrentState == 2 and (D3.__uses or 0) >= 2, D3 and D3.__uses)
+    W.offline = false
+    Fake.Run(2.5)
+    Check("and opens once online", D3 and D3.CurrentState == 3)
+    -- Multiplayer locked: refused before any Chronosis is put (one would destroy itself and clear the pointer).
+    D3.CurrentState = 2
+    W.unlocked = false
     KeyOf("HOME").handler()
     Fake.Run(1.5)
-    Check("not while the lobby screen is open", D1.__uses == 2 and Logged("the lobby screen is open already") ~= nil)
-    rawset(LobbyScreen, "__alive", false)
-    W.lobbyUp = false
-    -- A biome change leaves it be: the end of any Chronosis clears the game's pointer to the one in use.
+    Check("refused when multiplayer is not unlocked", #Devices == 3 and rawget(D3, "__alive") ~= false
+        and W.notices[#W.notices]:find("not unlocked", 1, true) ~= nil, W.notices[#W.notices])
+    W.unlocked = true
+    -- A biome change leaves it be.
     W.biome = 2
     Fake.Run(0.6)
-    Check("a new biome leaves the Chronosis in place", rawget(D1, "__alive") ~= false)
+    Check("a new biome leaves the Chronosis in place", rawget(D3, "__alive") ~= false)
     W.biome = 1
     Fake.Run(3)
     Check("alone: no panel", Panel() == nil)

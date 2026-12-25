@@ -1,4 +1,4 @@
--- TowerCoop 0.3.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.3.2 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -26,8 +26,9 @@
 --       longer than gate_wait_s for its straggler is let go (OnPlayerTethered);
 --   client triggers (host): CanBeTriggeredByClient on the door room's load trigger, or on more.
 -- The co-op key (0.3.0, either PC, alone): a Chronosis of the game's own put in front of the player and
---   used at once (RE-P051), so the lobby screen opens anywhere; the partner appears at that Chronosis. One
---   per world, reused (RE-P053): also the way back in after a partner dropped.
+--   used at once (RE-P051), so the lobby screen opens anywhere; the partner appears at that Chronosis. A
+--   fresh one each press, the previous one removed only while no Chronosis is in use (RE-P053): also the way
+--   back in after a partner dropped.
 -- The partner's loadout kept (0.3.1, host): maximum health, proficiency and modifiers given back at a rejoin.
 --
 -- Console: towercoop [status|go|coop|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
@@ -992,27 +993,74 @@ local function GatesStatus(Ar)
     if Gates.landing then Out(Ar, "  the section ride ends at " .. Fmt(Gates.landing)) end
 end
 
--- The co-op key (0.3.0, 0.3.1) -----------------------------------------------------------------------
+-- The co-op key (0.3.0 to 0.3.2) ----------------------------------------------------------------------
 -- A host's game lets a partner connect only while its player is "in" a Chronosis (the social manager's
 -- active lobby device, set from BeginInteraction to EndInteraction), puts the partner at that device and
 -- gives them its client loadout (RE-P051, RE-247). The lobby screen's choices are calls on the device and do
--- nothing without one. So the key puts a real one 6 m ahead on the floor, facing the player, and uses it
--- with its own OnInteract a second later. The game then puts the player 4 m in front of it and opens the
--- lobby screen (RE-P053).
--- One Chronosis per world, never destroyed: the EndPlay of any Chronosis clears the game's pointer to the
--- one in use (RE-P053), so destroying even an idle one could break a join under way. Its ReuseGracePeriod
--- is raised, so the game's own handler clears its "used" mark whenever the partner leaves, and the next
--- press moves it to the player again.
+-- nothing without one. So the key puts a fresh one 6 m ahead on the floor and uses it with its own
+-- OnInteract a second later. The game then steps the player to the Chronosis's Scene_Start, about 4 m in
+-- front of it, opens the lobby screen, and later plays the partner's arrival at its exit point, 2.5 m in
+-- front. Its front is its own +Y (Scene_Start (-128, 376, 3), the exit (0, 250, 0)), so it is turned to
+-- show that side to the player (RE-P053).
+-- The EndPlay of any Chronosis clears the game's pointer to the one in use (RE-P053). So the key does
+-- nothing while any Chronosis is in use (CurrentState 3 or more); then the mod's previous one can go, and
+-- each press puts a fresh one, which has no "used" mark. Offline, OnInteract only starts connecting, so
+-- it is called again every 2 s until the Chronosis is in use, for 20 s.
 
 local CHRONOSIS = "/Game/Social/Gameplay/Lobby/BP_SocialLobbyDevice"
+local SOCIAL = "/Script/Returnal.Default__TouristSocialManager"
+local IN_USE = 3 -- ESocialLobbyDeviceState: 0 Inactive, 1 Disabled, 2 Active, 3 Interacting, 4 Entering, 5 Leaving, 6 Waiting
 local REUSE_ALWAYS = 1e9 -- seconds: the used mark is cleared at every end of multiplayer (RE-P053)
-local Coop = { device = nil, last = "not used yet" }
+local Coop = { device = nil, try = 0, last = "not used yet" }
 
--- The lobby screen is up (or a stale one is still drawn).
-local function LobbyScreenUp()
-    local W = Attempt(function() return FindFirstOf("WBP_LobbyDeviceScreen_C") end)
-    if not Valid(W) then return false end
-    return Attempt(function() return W:IsInViewport() end) == true
+local function DeviceState(Device)
+    return Attempt(function() return tonumber(Device.CurrentState) end)
+end
+
+-- A Chronosis in use anywhere in the world, and its state; nil when none is.
+local function ChronosisInUse()
+    for _, D in ipairs(Attempt(function() return FindAllOf("BP_SocialLobbyDevice_C") end) or {}) do
+        local State = Valid(D) and DeviceState(D) or nil
+        if State and State >= IN_USE then return D, State end
+    end
+    return nil
+end
+
+-- Why the game would refuse a Chronosis here, from the social manager's own tests; nil when none fails
+-- (or they can't be asked: OnInteract tests them again anyway).
+local function CoopRefusal(PC)
+    local Static = Cdo(SOCIAL)
+    local M = Static and Attempt(function() return Static:GetSocialManager(PC) end)
+    if not Valid(M) then return nil end
+    if Attempt(function() return M:HasUnlockedMultiplayer() end) == false then
+        return "multiplayer is not unlocked on this profile"
+    end
+    if Attempt(function() return M:InJoinableArea(false) end) == false then
+        return "this is not a place a partner can join (the daily challenge, or a biome still loading)"
+    end
+    return nil
+end
+
+-- OnInteract, again every 2 s until the Chronosis is in use, for up to 20 s.
+local function UseChronosis(PC, Device, Try, Tries)
+    if Coop.try ~= Try or not Valid(Device) then return end
+    local State = DeviceState(Device)
+    if State and State >= IN_USE then
+        Coop.last = "the Chronosis is in use (state " .. State .. "): host, join or invite from its lobby screen"
+        Event("coop: " .. Coop.last)
+        return
+    end
+    if Tries >= 10 then
+        Coop.last = "the Chronosis did not open in 20 s: the game's own conditions do not hold (online, multiplayer unlocked, "
+            .. "not hurt, not in a challenge, not the first visit to the Swamp; RE-244, RE-P053)"
+        Event("coop: " .. Coop.last)
+        Notify(PC, "the Chronosis did not open")
+        return
+    end
+    pcall(function() Device:OnInteract(PC) end)
+    ExecuteWithDelay(2000, function()
+        ExecuteInGameThread(function() UseChronosis(PC, Device, Try, Tries + 1) end)
+    end)
 end
 
 local function OpenCoop(Ar)
@@ -1027,8 +1075,15 @@ local function OpenCoop(Ar)
         Notify(PC, "you are in co-op already")
         return
     end
-    if LobbyScreenUp() then
-        Out(Ar, "coop: the lobby screen is open already")
+    local InUse, State = ChronosisInUse()
+    if InUse then
+        Out(Ar, "coop: a Chronosis is in use (state " .. tostring(State) .. "); finish or close it first")
+        return
+    end
+    local Refused = CoopRefusal(PC)
+    if Refused then
+        Out(Ar, "coop: " .. Refused)
+        Notify(PC, Refused)
         return
     end
     local Here = Location(Pawn)
@@ -1036,51 +1091,40 @@ local function OpenCoop(Ar)
         Out(Ar, "coop: your position could not be read")
         return
     end
+    local Class, Why = ClassOf(CHRONOSIS)
+    if not Class then
+        Out(Ar, "coop: the Chronosis could not be loaded: " .. tostring(Why))
+        return
+    end
+    -- No Chronosis is in use, so the mod's previous one can go without breaking a join (RE-P053).
+    if Valid(Coop.device) then pcall(function() Coop.device:K2_DestroyActor() end) end
+    Coop.device = nil
     local Rot = Attempt(function() return Pawn:K2_GetActorRotation() end)
     local Yaw = Rot and tonumber(Attempt(function() return Rot.Yaw end)) or 0
     local Feet = Attempt(function() return tonumber(Pawn.CapsuleComponent:GetScaledCapsuleHalfHeight()) end) or 90
     local Spot = Core.SpotAhead(Here, Yaw, 600, Feet)
-    local Device = Coop.device
-    if Valid(Device) then
-        local Moved = pcall(function()
-            Device:K2_SetActorLocationAndRotation(Spot, { Pitch = 0, Yaw = Yaw + 180, Roll = 0 }, false, {}, true)
-        end)
-        Coop.last = (Moved and "the Chronosis moved to " or "the Chronosis could NOT be moved, it stays; to ") .. Fmt(Spot)
-    else
-        local Class, Why = ClassOf(CHRONOSIS)
-        if not Class then
-            Out(Ar, "coop: the Chronosis could not be loaded: " .. tostring(Why))
-            return
-        end
-        local Transform = { Rotation = Core.YawQuat(Yaw + 180), Translation = Spot, Scale3D = { X = 1, Y = 1, Z = 1 } }
-        local Statics = Cdo(PATH.engineStatics)
-        local Ok, Made = pcall(function() return Statics:BeginDeferredActorSpawnFromClass(PC, Class, Transform, 1, nil) end)
-        if not Ok or not Valid(Made) then
-            Out(Ar, "coop: the Chronosis could not be spawned: " .. tostring(Made))
-            return
-        end
-        pcall(function() Made.ReuseGracePeriod = REUSE_ALWAYS end)
-        local Done, Err = pcall(function() Statics:FinishSpawningActor(Made, Transform) end)
-        if not Done or not Valid(Made) then
-            -- Not destroyed by the mod: one that should not be here destroys itself at begin play (RE-P053).
-            Out(Ar, "coop: the Chronosis did not stay (" .. tostring(Err or "it removed itself: multiplayer not unlocked?") .. ")")
-            return
-        end
-        pcall(function() Made.ReuseGracePeriod = REUSE_ALWAYS end)
-        Coop.device, Device = Made, Made
-        Coop.last = "a Chronosis put at " .. Fmt(Spot)
+    local Transform = { Rotation = Core.YawQuat(Yaw + 90), Translation = Spot, Scale3D = { X = 1, Y = 1, Z = 1 } }
+    local Statics = Cdo(PATH.engineStatics)
+    local Ok, Device = pcall(function() return Statics:BeginDeferredActorSpawnFromClass(PC, Class, Transform, 1, nil) end)
+    if not Ok or not Valid(Device) then
+        Out(Ar, "coop: the Chronosis could not be spawned: " .. tostring(Device))
+        return
     end
+    pcall(function() Device.ReuseGracePeriod = REUSE_ALWAYS end)
+    local Done, Err = pcall(function() Statics:FinishSpawningActor(Device, Transform) end)
+    if not Done or not Valid(Device) then
+        -- Not destroyed by the mod: one that should not be here destroys itself at begin play (RE-P053).
+        Out(Ar, "coop: the Chronosis did not stay (" .. tostring(Err or "it removed itself") .. ")")
+        return
+    end
+    Coop.device = Device
+    Coop.try = Coop.try + 1
+    Coop.last = "a Chronosis put at " .. Fmt(Spot)
     Event("coop: " .. Coop.last .. ", used in a second")
     Out(Ar, "coop: a Chronosis is in front of you; its lobby screen opens in a second")
+    local Try = Coop.try
     ExecuteWithDelay(1000, function()
-        ExecuteInGameThread(function()
-            if not Valid(Device) then return end
-            local Used, Problem = pcall(function() Device:OnInteract(PC) end)
-            Coop.last = Used and "the Chronosis used: if no lobby screen opened, the game's own conditions do not hold (online, "
-                .. "multiplayer unlocked, not hurt, not in a challenge, not the first visit to the Swamp, not used: RE-244, RE-P053)"
-                or ("using the Chronosis FAILED: " .. tostring(Problem))
-            Event("coop: " .. Coop.last)
-        end)
+        ExecuteInGameThread(function() UseChronosis(PC, Device, Try, 0) end)
     end)
 end
 

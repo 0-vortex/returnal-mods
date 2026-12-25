@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.3.1. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.3.2. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -30,7 +30,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.3.1 loaded`, and at the first spawn `[TowerCoop] started`.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.3.2 loaded`, and at the first spawn `[TowerCoop] started`.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -109,16 +109,17 @@ The story's co-op exits have three actors: a load trigger, an enter trigger, and
 
 The game lets a partner connect to a host only while the host's player is in a Chronosis, the co-op machine. The game puts the partner at that Chronosis and gives them its client loadout. The lobby screen's host, join and invite choices are calls on that Chronosis, and do nothing without one (RE-P051, RE-247). So a key alone can't open co-op, but a Chronosis anywhere can.
 
-- **What the key does:** it puts the game's own Chronosis (`BP_SocialLobbyDevice`) 6 m in front of you, on the floor, facing you, and a second later uses it with the Chronosis's own `OnInteract`. The game then does what it does at any Chronosis (RE-P053):
+- **What the key does:** it puts the game's own Chronosis (`BP_SocialLobbyDevice`) 6 m in front of you, on the floor, with its front toward you (its front is its own +Y side). A second later it uses it with the Chronosis's own `OnInteract`. The game then does what it does at any Chronosis (RE-P053):
   - it steps you 4 m to the front of it;
   - it cuts to its camera;
   - 0.3 s later it opens the lobby screen: host, join or invite from there.
 
   Closing the screen leaves you where you stand. When the partner arrives, the game puts both of you at the Chronosis's exit point, 2.5 m in front of it, and plays the arrival there.
-- **One Chronosis, reused:**
-  - The mod keeps one Chronosis per world and moves it to you at each press. It never destroys one: the end of any Chronosis clears the game's pointer to the one in use, which would break a join under way (RE-P053).
-  - It raises that Chronosis's `ReuseGracePeriod`, so the game's own handler clears its "used" mark whenever the partner leaves, and the next press can use it again.
-  - While its lobby screen is open, the key does nothing.
+- **A fresh Chronosis each press:**
+  - The end of any Chronosis clears the game's pointer to the one in use, which would break a join under way (RE-P053). So while any Chronosis is in use (its `CurrentState` is Interacting or later), the key does nothing.
+  - Otherwise the mod removes its previous Chronosis and puts a fresh one, which has no "used" mark. Its `ReuseGracePeriod` is raised too, so if you walk back to it, the game clears its mark when the partner leaves.
+  - Before putting one, the key asks the social manager whether multiplayer is unlocked and whether a partner can join here, and says which is not. A Chronosis put where it shouldn't be would remove itself and clear the pointer too.
+  - Offline, the first use only connects, so the key uses it again every 2 s, for 20 s, until it opens.
 - **When it works:** whenever a Chronosis would. You need to be online, have multiplayer unlocked, not be hurt badly, not be in a daily challenge, and not be on the first visit to the Swamp (RE-244, RE-P053). Inside the Tower too, since a running biome counts as a place one can join (RE-247); that is untried.
 - **Rejoining:** a partner who drops can't come back by the game's own means, because the host's game lets nobody in once its player has left the Chronosis. Press the key again on both PCs.
 - **Not in co-op:** in a running co-op game every Chronosis is off, so the key only says so.
@@ -149,7 +150,7 @@ A partner who comes back is a new character with the Chronosis's client loadout,
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees.
 
-1. **Start.** Both logs: `[TowerCoop] 0.3.1 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
+1. **Start.** Both logs: `[TowerCoop] 0.3.2 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -187,6 +188,14 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.3.2** (25 Dec 2026): the co-op key, from priority RE's answers:
+  - the Chronosis now faces you (its front is +Y);
+  - the key does nothing while any Chronosis is in use (`CurrentState`);
+  - a fresh Chronosis each press, with the previous one removed only then;
+  - it says why the game would refuse (multiplayer locked, a place one can't join);
+  - offline, it keeps trying while the game connects.
+
+  Untested.
 - **0.3.1** (25 Dec 2026): the co-op key keeps one Chronosis per world and reuses it (its `ReuseGracePeriod` raised), never destroying one (RE-P053), and does nothing while the lobby screen is open. The partner's loadout is kept: maximum health, proficiency and modifiers come back at a rejoin, steering around two trophies. Untested.
 - **0.3.0** (25 Dec 2026): the co-op key (HOME, `towercoop coop`): a spawned Chronosis, used at once, so co-op opens anywhere and a dropped partner can rejoin. Untested.
 - **0.2.1** (25 Dec 2026): step 2 settled by RE-P052. Gate tethers are on, with RE's landing spots and a watchdog (`gate_wait_s`). `client_triggers` is `"door"` (the door room's load trigger), and `"all"` never includes the door room's enter trigger. Untested.
