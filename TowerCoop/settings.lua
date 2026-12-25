@@ -1,0 +1,37 @@
+-- TowerCoop settings. Change a value, save, then restart the game or type `towercoop reload` in the
+-- console (the go key's change needs a restart). Both players use their own copy; each line says whose
+-- PC it matters on. A value the mod can't use is named in UE4SS.log and its default is used instead.
+return {
+    -- (a) The tether, the game's pull of the guest to the host past 130 m (RE-242). Host's PC: the game
+    -- runs it there. In the Tower its four distances are set to tether_distance (cm); outside the Tower
+    -- the game's own values go back. false leaves the tether to the game everywhere.
+    tether_off = true,
+    tether_distance = 9999999,
+
+    -- (b) Go to the host. Guest's PC. After the host changes rooms, after a new section is running, when
+    -- the guest's own room is gone from the guest's PC, and after a fall, the guest is moved to the host
+    -- once the host stands in a room the guest's PC has loaded.
+    follow = true,
+    follow_delay_ms = 1500,     -- after a room change, wait so the host has stepped off the elevator
+    boss_delay_ms = 300,        -- (d) the same for the boss room: short, to be in before the fight starts
+    follow_min_distance = 2500, -- cm: closer than 25 m to the host, in the same room, nothing is done
+    follow_timeout_s = 30,      -- give up after this long when the host's room does not load
+    fall_seconds = 4,           -- falling this long without landing counts as a fall
+    -- "self": the guest's PC moves the guest, as Nexus 60's F5 does; the game takes the client's position
+    -- (RE-P050). "tether": the guest's PC asks the game's tether instead (the game streams the room, fades
+    -- and teleports), which boss fights and elevator rides block, so the boss room always uses "self".
+    method = "self",
+    go_key = "F3",              -- go to the host by hand (any name of UE4SS's Key table, such as F3 or HOME)
+    go_modifier = "none",       -- "none", "shift", "control" or "alt", held with go_key
+
+    -- (c) Both PCs. The tether's fade to black is cleared when the tether stops without arriving.
+    fade_fix = true,
+
+    -- (e) Both PCs. A panel with both players' kills, and the host's score and multiplier (the game keeps
+    -- none for the guest). The host's PC sends its numbers to the guest's. Read only: no score is written.
+    panel = true,
+    panel_corner = "upper-left", -- upper-left, upper-right, left, right, top-left, top-right, bottom-left, bottom-right
+    panel_size = 10,
+
+    notices = true, -- short notices on screen when the mod moves you or gives up
+}

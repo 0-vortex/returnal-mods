@@ -1,0 +1,483 @@
+-- tc_core: TowerCoop's decisions without any UE4SS call, so they run and are tested outside the game
+-- (Scripts/tc_tests.lua; compose.yaml: docker compose run --rm tc-tests). main.lua reads the game, hands
+-- the values to these functions and does what they return. README.md, "How it works", gives the
+-- findings each number comes from.
+
+local Core = {}
+
+Core.VERSION = "0.1.0"
+
+-- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
+Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
+Core.RUNNING = 2 -- EBiomeState: 0 Incomplete, 1 Booting, 2 Running, 3 Shutdown (RE-079)
+Core.MOVE = { NONE = 0, WALKING = 1, NAVWALKING = 2, FALLING = 3, SWIMMING = 4, FLYING = 5, CUSTOM = 6 } -- EMovementMode
+-- Carried by an elevator: the route moves the pawn with its movement mode set to none or flying (the
+-- Tower notes of Str4ng3us' mod, Nexus 111), and custom is left alone too.
+Core.RIDING = { [0] = true, [5] = true, [6] = true }
+-- EPlayerTetheringState: Normal 0 to Disabled 5 (RE-P050).
+Core.TETHER_STATES = { "Normal", "Warning", "TryingToTeleport", "TeleportTriggered", "TeleportArrived", "Disabled" }
+-- EPlayerTetheringReason is a set of flags: Unknown 0, TooFar 1, TooFarDowned 2, RoomLockdown 4,
+-- FromTeleportPad 8, RabbitHole 16 (RE-P050). With the distances raised a requested TooFar is dropped on
+-- the next tick; 0, which the game's own biome load trigger sends, is not tested against the distance.
+Core.TETHER_REASON = 0
+-- The game's four tether distances in DA_PlayerTetheringSettings.DefaultSettings, in cm (RE-242).
+Core.TETHER_FIELDS = { "TriggerDistanceHorizontal", "TriggerDistanceVertical", "WarningDistanceHorizontal",
+    "WarningDistanceVertical" }
+
+-- A teleport counts as held if, 1.5 s later, the guest is this close to where it went or to the host.
+Core.VERIFY_SECONDS = 1.5
+Core.HELD_DISTANCE = 3000 -- cm
+Core.MAX_TRIES = 3        -- teleports for one follow, the first one included
+Core.KEY_NEAR = 300       -- cm: the go key does nothing closer than this to the host
+Core.LIFT = 50            -- cm above the host's location, so the guest does not land in the floor
+-- After a move the room left behind unloads while the guest's room index is still one replication behind
+-- (RE-P050): no floor follow for this long after one.
+Core.FLOOR_QUIET_SECONDS = 3
+
+-- Settings ------------------------------------------------------------------------------------------
+
+Core.CORNERS = { "upper-left", "upper-right", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right" }
+
+Core.DEFAULTS = {
+    tether_off = true,
+    tether_distance = 9999999,
+    follow = true,
+    follow_delay_ms = 1500,
+    boss_delay_ms = 300,
+    follow_min_distance = 2500,
+    follow_timeout_s = 30,
+    fall_seconds = 4,
+    method = "self",
+    go_key = "F3",
+    go_modifier = "none",
+    fade_fix = true,
+    panel = true,
+    panel_corner = "upper-left",
+    panel_size = 10,
+    notices = true,
+}
+
+local SPECS = {
+    tether_off = { kind = "boolean" },
+    tether_distance = { kind = "number", min = 13000, max = 1e9 },
+    follow = { kind = "boolean" },
+    follow_delay_ms = { kind = "number", min = 0, max = 10000 },
+    boss_delay_ms = { kind = "number", min = 0, max = 10000 },
+    follow_min_distance = { kind = "number", min = 0, max = 100000 },
+    follow_timeout_s = { kind = "number", min = 1, max = 600 },
+    fall_seconds = { kind = "number", min = 1, max = 60 },
+    method = { kind = "choice", choices = { "self", "tether" } },
+    go_key = { kind = "key" },
+    go_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
+    fade_fix = { kind = "boolean" },
+    panel = { kind = "boolean" },
+    panel_corner = { kind = "choice", choices = Core.CORNERS },
+    panel_size = { kind = "number", min = 6, max = 40 },
+    notices = { kind = "boolean" },
+}
+
+local function Has(List, Value)
+    for _, Item in ipairs(List) do
+        if Item == Value then return true end
+    end
+    return false
+end
+
+local function Finite(X)
+    return type(X) == "number" and X == X and X ~= math.huge and X ~= -math.huge
+end
+
+-- settings.lua's table checked against the defaults: the settings to use and a list of warnings. A value
+-- of the wrong kind or out of range, and a name the mod does not know, are warned about; a bad value
+-- falls back to its default. Raw may be nil (no file): the defaults, no warning.
+function Core.Settings(Raw)
+    local S, Warnings = {}, {}
+    for Name, Value in pairs(Core.DEFAULTS) do S[Name] = Value end
+    if Raw == nil then return S, Warnings end
+    if type(Raw) ~= "table" then
+        Warnings[1] = "settings.lua must return a table; the defaults are used"
+        return S, Warnings
+    end
+    local Names = {}
+    for Name in pairs(Raw) do Names[#Names + 1] = tostring(Name) end
+    table.sort(Names)
+    for _, Name in ipairs(Names) do
+        local Value, Spec = Raw[Name], SPECS[Name]
+        if not Spec then
+            Warnings[#Warnings + 1] = "unknown setting " .. Name .. "; ignored"
+        else
+            local Kind = Spec.kind
+            local Good = false
+            if Kind == "boolean" then
+                Good = type(Value) == "boolean"
+            elseif Kind == "number" then
+                Good = Finite(Value) and Value >= Spec.min and Value <= Spec.max
+            elseif Kind == "choice" then
+                if type(Value) == "string" then Value = Value:lower() end
+                Good = Has(Spec.choices, Value)
+            elseif Kind == "key" then
+                -- The key's name as UE4SS's Key table spells it (main.lua checks it is there).
+                if type(Value) == "string" then Value = Value:upper() end
+                Good = type(Value) == "string" and Value:match("^[%w_]+$") ~= nil
+            end
+            if Good then
+                S[Name] = Value
+            else
+                local Range = ""
+                if Kind == "number" then
+                    Range = string.format(" (a number from %g to %g)", Spec.min, Spec.max)
+                elseif Kind == "choice" then
+                    Range = " (one of " .. table.concat(Spec.choices, ", ") .. ")"
+                elseif Kind == "boolean" then
+                    Range = " (true or false)"
+                end
+                Warnings[#Warnings + 1] = string.format("%s = %s is not valid%s; the default %s is used",
+                    Name, tostring(Raw[Name]), Range, tostring(Core.DEFAULTS[Name]))
+            end
+        end
+    end
+    return S, Warnings
+end
+
+-- Places and numbers ------------------------------------------------------------------------------
+
+function Core.InTower(Biome)
+    return Biome ~= nil and Core.TOWER_BIOMES[Biome] == true
+end
+
+-- The distance between two points { X, Y, Z } in cm; nil when either is missing.
+function Core.Distance(A, B)
+    if type(A) ~= "table" or type(B) ~= "table" then return nil end
+    if not (Finite(A.X) and Finite(A.Y) and Finite(A.Z) and Finite(B.X) and Finite(B.Y) and Finite(B.Z)) then return nil end
+    local DX, DY, DZ = A.X - B.X, A.Y - B.Y, A.Z - B.Z
+    return math.sqrt(DX * DX + DY * DY + DZ * DZ)
+end
+
+-- Where the guest goes: the host's location, a little higher.
+function Core.Target(HostPos)
+    return { X = HostPos.X, Y = HostPos.Y, Z = HostPos.Z + Core.LIFT }
+end
+
+-- The tether state's name for its number (EPlayerTetheringState), or nil.
+function Core.TetherName(Value)
+    if math.type(Value) ~= "integer" and not (type(Value) == "number" and Value == math.floor(Value)) then return nil end
+    return Core.TETHER_STATES[math.tointeger(Value) + 1]
+end
+
+-- Whether the tether distances should be ours ("off") or the game's ("game"). Override is the console's
+-- choice for this session ("off", "game" or nil).
+function Core.TetherWanted(InTower, Settings, Override)
+    if Override then return Override end
+    if InTower and Settings.tether_off then return "off" end
+    return "game"
+end
+
+-- Is this room name the Tower's boss room? GetRoomName gives TT_Boss_06 in all three sections, and the
+-- room's own script compares it so, capital letters and all (RE-P050).
+function Core.IsBossRoomName(Name)
+    return type(Name) == "string" and Name:find("^TT_Boss") ~= nil
+end
+
+-- The follow (guest only) --------------------------------------------------------------------------
+-- After the host changes rooms (an elevator ride), enters the boss room, after a new section is running,
+-- when the guest's own room is gone from this machine, after a fall, or at the go key: wait until the
+-- host stands on the ground in a room this machine has loaded, then move the guest there. Reasons:
+-- "room", "boss", "section", "floor", "fall", "key".
+
+function Core.NewFollow()
+    return { armed = nil, verify = nil, hostRoom = nil, biome = nil, biomeState = nil, fallSince = nil,
+        fallArmed = false, floorRoom = nil, lastMove = nil, done = 0, gaveUp = 0, last = "nothing yet" }
+end
+
+-- The reasons that go ahead with the host in no room of the map, as in a section's boot layer: the
+-- biome is running then, so its boot layers are in.
+local ANY_ROOM = { section = true, floor = true, fall = true, key = true }
+
+-- Arms a follow for Reason at Now; a newer one replaces the one waiting, and a check still to come.
+-- Only a room change waits for the host to step off (follow_delay_ms), and a boss room a little
+-- (boss_delay_ms); the rest go as soon as nothing blocks.
+function Core.Arm(F, Reason, Now, Settings, Room)
+    local DelayMs = 0
+    if Reason == "room" then
+        DelayMs = Settings.follow_delay_ms
+    elseif Reason == "boss" then
+        DelayMs = Settings.boss_delay_ms
+    end
+    F.armed = { reason = Reason, at = Now + DelayMs / 1000, deadline = Now + Settings.follow_timeout_s,
+        tries = 0, room = Room, waiting = nil }
+    F.verify = nil
+end
+
+-- Why the armed follow has to wait, or nil when the guest can be moved now. S as for Core.FollowStep.
+function Core.FollowBlock(S, Reason)
+    local Host, Me = S.host, S.me
+    if S.biomeState ~= Core.RUNNING then return "the section is still loading" end
+    if not Host or not Host.pos then return "the host's character is not here" end
+    if not Me or not Me.pos then return "no character of yours" end
+    if Me.downed ~= nil and Me.downed ~= 0 then return "you are down: the host has to revive you" end
+    if Host.mode ~= nil and Core.RIDING[Host.mode] then return "the host is riding" end
+    if Host.mode == Core.MOVE.FALLING then return "the host is in the air" end
+    if Me.mode ~= nil and Core.RIDING[Me.mode] then return "you are riding" end
+    if S.tether == "TryingToTeleport" or S.tether == "TeleportTriggered" or S.tether == "TeleportArrived" then
+        return "the game's tether is moving you"
+    end
+    local Room = Host.room
+    if Room ~= nil and Room >= 0 then
+        local Loaded = S.roomLoaded and S.roomLoaded(Room)
+        if Loaded ~= true then return "the host's room is not loaded here yet" end
+    elseif not ANY_ROOM[Reason] then
+        return "the host's room is not known"
+    end
+    return nil
+end
+
+-- One step, at each poll on the guest's machine. S is what main.lua read this poll:
+--   now (seconds), inTower, client (this machine is a co-op client), biome, biomeState, tether (the state's
+--   name or nil), me and host ({ pos = {X,Y,Z}, room, mode, downed }, or nil), roomLoaded(room) and
+--   roomIsBoss(room) (asked only when needed).
+-- Returns nil, or an action { kind = ..., reason = ... } and a note on what the follow waits for:
+--   teleport (with target, room, distance, tries), held, not_held (distance, tries), near (the guest is
+--   there already), give_up (why).
+-- Whether FollowStep has anything to do this poll; main.lua reads the two characters only then.
+function Core.FollowActive(F, InTower, Client)
+    if not Client then return false end
+    if InTower then return true end
+    return (F.armed ~= nil and F.armed.reason == "key") or (F.verify ~= nil and F.verify.reason == "key")
+end
+
+function Core.FollowStep(F, S, Settings)
+    -- Outside the Tower only the go key works: no room change, section or fall arms a follow there.
+    if not Core.FollowActive(F, S.inTower, S.client) then
+        F.armed, F.verify, F.hostRoom, F.fallSince, F.fallArmed = nil, nil, nil, nil, false
+        F.biome, F.biomeState = S.biome, S.biomeState
+        return nil
+    end
+    local Host, Me = S.host, S.me
+    if S.inTower then
+        -- A new section: another Tower biome, or the biome back at Running. Room numbers start again with it.
+        local NewSection = (F.biome ~= nil and S.biome ~= nil and S.biome ~= F.biome)
+            or (S.biomeState == Core.RUNNING and F.biomeState ~= nil and F.biomeState ~= Core.RUNNING)
+        if S.biome ~= nil then F.biome = S.biome end
+        if S.biomeState ~= nil then F.biomeState = S.biomeState end
+        if NewSection then
+            F.hostRoom = nil
+            if Settings.follow then Core.Arm(F, "section", S.now, Settings, nil) end
+        end
+        -- The host's room. Between rooms (riding) it is unknown, and that is not a change.
+        if Host and Host.room ~= nil and Host.room >= 0 then
+            if F.hostRoom ~= nil and Host.room ~= F.hostRoom and Settings.follow then
+                local Boss = S.roomIsBoss and S.roomIsBoss(Host.room) == true
+                Core.Arm(F, Boss and "boss" or "room", S.now, Settings, Host.room)
+            end
+            F.hostRoom = Host.room
+        end
+        -- The floor: the guest's own room no longer loaded on this machine (the room under the guest has
+        -- gone). The game would drop the guest below the room's kill height and put it back on a safe spot
+        -- in the room that is gone, again and again (RE-P047), so this goes at once. Once per room.
+        local Quiet = F.verify ~= nil or (F.lastMove ~= nil and S.now - F.lastMove < Core.FLOOR_QUIET_SECONDS)
+        if Me and Me.room ~= nil and Me.room >= 0 and not Quiet and not (Host and Host.room == Me.room) then
+            if Me.room ~= F.floorRoom and S.roomLoaded and S.roomLoaded(Me.room) == false then
+                F.floorRoom = Me.room
+                if Settings.follow then Core.Arm(F, "floor", S.now, Settings, nil) end
+            end
+        end
+        if Me and Me.room ~= F.floorRoom then F.floorRoom = nil end
+        -- A fall: falling for fall_seconds without a break, once per fall.
+        if Me and Me.mode == Core.MOVE.FALLING then
+            F.fallSince = F.fallSince or S.now
+            if not F.fallArmed and S.now - F.fallSince >= Settings.fall_seconds then
+                F.fallArmed = true
+                if Settings.follow then Core.Arm(F, "fall", S.now, Settings, nil) end
+            end
+        else
+            F.fallSince, F.fallArmed = nil, false
+        end
+    end
+    -- The last teleport: did it hold?
+    if F.verify then
+        local V = F.verify
+        if S.now < V.at then return nil, "checking the last teleport" end
+        F.verify = nil
+        local ToTarget = Me and Core.Distance(Me.pos, V.target)
+        local ToHost = Me and Host and Core.Distance(Me.pos, Host.pos)
+        local Limit = math.max(Core.HELD_DISTANCE, Settings.follow_min_distance)
+        if (ToTarget and ToTarget <= Limit) or (ToHost and ToHost <= Limit) then
+            F.done = F.done + 1
+            return { kind = "held", reason = V.reason, distance = ToHost or ToTarget }
+        end
+        if V.tries < Core.MAX_TRIES and F.armed == nil then
+            F.armed = { reason = V.reason, at = S.now, deadline = S.now + Settings.follow_timeout_s, tries = V.tries,
+                room = V.room, waiting = nil }
+        elseif F.armed == nil then
+            F.gaveUp = F.gaveUp + 1
+        end
+        return { kind = "not_held", reason = V.reason, distance = ToHost or ToTarget, tries = V.tries,
+            last = V.tries >= Core.MAX_TRIES }
+    end
+    local A = F.armed
+    if not A then return nil end
+    if S.now >= A.deadline then
+        F.armed = nil
+        F.gaveUp = F.gaveUp + 1
+        return { kind = "give_up", reason = A.reason, why = A.waiting or "it timed out" }
+    end
+    if S.now < A.at then
+        A.waiting = "a moment for the host to step off"
+        return nil, A.waiting
+    end
+    local Why = Core.FollowBlock(S, A.reason)
+    if Why then
+        A.waiting = Why
+        return nil, Why
+    end
+    local Distance = Core.Distance(Me.pos, Host.pos)
+    if A.reason == "key" then
+        if Distance and Distance < Core.KEY_NEAR then
+            F.armed = nil
+            return { kind = "near", reason = A.reason, distance = Distance }
+        end
+    elseif A.reason ~= "fall" and A.reason ~= "floor" and Distance and Distance < Settings.follow_min_distance
+        and (Me.room == Host.room or Host.room == nil or Host.room < 0) then
+        F.armed = nil
+        return { kind = "near", reason = A.reason, distance = Distance }
+    end
+    F.armed = nil
+    F.lastMove = S.now
+    local Tries = A.tries + 1
+    local Target = Core.Target(Host.pos)
+    F.verify = { at = S.now + Core.VERIFY_SECONDS, reason = A.reason, tries = Tries, room = Host.room, target = Target }
+    return { kind = "teleport", reason = A.reason, target = Target, room = Host.room, distance = Distance, tries = Tries }
+end
+
+-- The black screen (RE-P046): 0.6 s into TeleportTriggered the camera fades to black, and only
+-- TeleportArrived fades it back in. Any other state after TeleportTriggered leaves it black, and so does
+-- losing the component in the middle (it goes when the pawn does). FadeStep returns true once when the
+-- camera has to be faded back in, and the transition it saw.
+
+Core.FADE_LOST_SECONDS = 3 -- the state unreadable this long after TeleportTriggered counts as left
+
+function Core.NewFade()
+    return { prev = nil, triggeredAt = nil, count = 0, last = "-" }
+end
+
+function Core.FadeStep(T, State, Now)
+    if State == nil then
+        if T.prev == "TeleportTriggered" and T.triggeredAt and Now - T.triggeredAt >= Core.FADE_LOST_SECONDS then
+            T.prev, T.triggeredAt = nil, nil
+            T.count = T.count + 1
+            T.last = "TeleportTriggered -> unreadable"
+            return true, T.last
+        end
+        return false
+    end
+    local Prev = T.prev
+    T.prev = State
+    if State == "TeleportTriggered" then
+        T.triggeredAt = Now
+        return false
+    end
+    if Prev == "TeleportTriggered" and State ~= "TeleportArrived" then
+        T.triggeredAt = nil
+        T.count = T.count + 1
+        T.last = Prev .. " -> " .. State
+        return true, T.last
+    end
+    return false
+end
+
+-- The two players' numbers --------------------------------------------------------------------------
+-- Only the host's PC has a play mode, bound to the host (RE-P050): the guest has no score of its own in
+-- the game. Each PC counts both players' kills itself, since a kill reaches the killer's character on
+-- both PCs. The host's PC sends its score and multiplier to the guest's as one line of text:
+-- "TowerCoop1 n=<seq> k=<kills> s=<score> m=<mult>", with "-" for a value not known.
+
+Core.MESSAGE = "TowerCoop1"
+Core.SEND_MIN_SECONDS = 1  -- at most one line a second
+Core.SEND_EVERY_SECONDS = 5 -- and one every 5 s while nothing changes, so the partner sees the line is live
+Core.STALE_SECONDS = 12     -- the partner's line counts as old after this
+
+local function Whole(X)
+    if not Finite(X) then return nil end
+    return math.floor(X + 0.5)
+end
+
+function Core.Encode(Stats, Seq)
+    local function Num(X, Fmt)
+        if not Finite(X) then return "-" end
+        return string.format(Fmt, X)
+    end
+    return string.format("%s n=%d k=%s s=%s m=%s", Core.MESSAGE, Seq, Num(Whole(Stats.kills), "%d"),
+        Num(Whole(Stats.score), "%d"), Num(Stats.mult, "%.2f"))
+end
+
+-- The partner's numbers from a line, or nil for any line that is not exactly one of ours.
+function Core.Decode(Text)
+    if type(Text) ~= "string" or #Text > 120 then return nil end
+    local Seq, K, S, M = Text:match("^" .. Core.MESSAGE .. " n=(%d+) k=([%d%-]+) s=([%d%-]+) m=([%d%.%-]+)$")
+    if not Seq then return nil end
+    local function Int(V, Max)
+        if V == "-" then return nil, true end
+        if not V:match("^%d+$") then return nil, false end
+        local N = math.tointeger(tonumber(V))
+        if N == nil or N > Max then return nil, false end
+        return N, true
+    end
+    local Kills, OkK = Int(K, 10000000)
+    local Score, OkS = Int(S, 1000000000000000)
+    local Mult, OkM = nil, true
+    if M ~= "-" then
+        Mult = M:match("^%d+%.?%d*$") and tonumber(M) or nil
+        OkM = Mult ~= nil and Mult <= 1000
+    end
+    local N = math.tointeger(tonumber(Seq))
+    if not (OkK and OkS and OkM and N) then return nil end
+    return { seq = N, kills = Kills, score = Score, mult = Mult }
+end
+
+-- Whether to send now: the line changed (no faster than SEND_MIN_SECONDS), or SEND_EVERY_SECONDS passed.
+function Core.ShouldSend(Last, Now, Line)
+    if Last.at ~= nil and Now - Last.at < Core.SEND_MIN_SECONDS then return false end
+    if Line ~= Last.line then return true end
+    return Last.at == nil or Now - Last.at >= Core.SEND_EVERY_SECONDS
+end
+
+-- The numbers without the sequence, to tell a change from a repeat.
+function Core.StatsLine(Stats)
+    return Core.Encode(Stats, 0)
+end
+
+-- 1234567 -> "1,234,567"; "-" for no value.
+function Core.Thousands(N)
+    N = Whole(N)
+    if N == nil then return "-" end
+    local Text = tostring(math.abs(N))
+    local Out = Text:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    if Out:sub(1, 1) == "," then Out = Out:sub(2) end
+    return (N < 0 and "-" or "") .. Out
+end
+
+local function Mult(X)
+    if not Finite(X) then return "x-" end
+    return string.format("x%.1f", X)
+end
+
+-- The panel's three lines. Mine and Partner: { kills, score, mult, none, at, waiting }: none says the
+-- game keeps no score for that player (the guest), at is when a line from the other PC came, waiting
+-- that none has come yet. PartnerLabel is "Host" or "Guest". Now is the clock the times are in.
+function Core.PanelText(Mine, Partner, Now, PartnerLabel)
+    local function Row(Label, P)
+        local Score, M = Core.Thousands(P.score), Mult(P.mult)
+        if P.none then Score, M = "none", "-" end
+        local Note = ""
+        if P.waiting then
+            Note = "  (no line from the host's PC yet)"
+        elseif P.at and Now - P.at > Core.STALE_SECONDS then
+            Note = string.format("  (%d s old)", math.floor(Now - P.at))
+        end
+        return string.format("%-8s %6s %11s %6s%s", Label, P.kills ~= nil and tostring(P.kills) or "-", Score, M, Note)
+    end
+    return table.concat({ string.format("%-8s %6s %11s %6s", "CO-OP", "KILLS", "SCORE", "MULT"), Row("You", Mine or {}),
+        Row(PartnerLabel or "Partner", Partner or {}) }, "\n")
+end
+
+return Core

@@ -1,0 +1,401 @@
+-- Tests for tc_core.lua. They use no UE4SS call. compose.yaml: docker compose run --rm tc-tests (from the
+-- repo's root; tools/lua/tc-tests.lua runs them). Returns function(Core, Print) -> passed, failed.
+
+return function(Core, Print)
+    local Passed, Failed = 0, 0
+    local function Check(Name, Ok, Detail)
+        if Ok then
+            Passed = Passed + 1
+        else
+            Failed = Failed + 1
+            Print("FAIL " .. Name .. (Detail ~= nil and (": " .. tostring(Detail)) or ""))
+        end
+    end
+
+    -- Settings ------------------------------------------------------------------------------------------
+    do
+        local S, W = Core.Settings(nil)
+        Check("settings: no file gives the defaults", S.tether_distance == 9999999 and S.go_key == "F3" and #W == 0)
+        S, W = Core.Settings({ tether_off = false, method = "TETHER", go_key = "home", panel_corner = "Right" })
+        Check("settings: good values kept, choices and keys case-insensitive", S.tether_off == false and S.method == "tether"
+            and S.go_key == "HOME" and S.panel_corner == "right" and #W == 0, table.concat(W, "; "))
+        S, W = Core.Settings({ tether_distance = 100, follow_timeout_s = 0 / 0, method = "fly", colour = "red", follow = "yes" })
+        Check("settings: bad values fall back to the defaults", S.tether_distance == 9999999 and S.follow_timeout_s == 30
+            and S.method == "self" and S.follow == true)
+        Check("settings: one warning per bad or unknown value", #W == 5, table.concat(W, "; "))
+        local Named = false
+        for _, Line in ipairs(W) do if Line:find("unknown setting colour", 1, true) then Named = true end end
+        Check("settings: an unknown name is named", Named)
+        S, W = Core.Settings("nonsense")
+        Check("settings: a file that returns no table", S.follow == true and #W == 1)
+        S, W = Core.Settings({ go_key = "F3 F4" })
+        Check("settings: a key name with a space is refused", S.go_key == "F3" and #W == 1)
+    end
+
+    -- Shipped settings.lua matches the defaults --------------------------------------------------------
+    do
+        local Chunk = loadfile("settings.lua")
+        if Chunk then
+            local Raw = Chunk()
+            local S, W = Core.Settings(Raw)
+            Check("settings.lua: no warnings", #W == 0, table.concat(W, "; "))
+            local Differ = {}
+            for Name, Value in pairs(Core.DEFAULTS) do
+                if S[Name] ~= Value then Differ[#Differ + 1] = Name end
+            end
+            Check("settings.lua: every value is the default", #Differ == 0, table.concat(Differ, ", "))
+            local Missing = {}
+            for Name in pairs(Core.DEFAULTS) do
+                if Raw[Name] == nil then Missing[#Missing + 1] = Name end
+            end
+            Check("settings.lua: lists every setting", #Missing == 0, table.concat(Missing, ", "))
+        end
+    end
+
+    -- Places and numbers --------------------------------------------------------------------------------
+    Check("tower: 13 and 14", Core.InTower(13) and Core.InTower(14) and not Core.InTower(1) and not Core.InTower(nil))
+    Check("distance", math.abs(Core.Distance({ X = 0, Y = 0, Z = 0 }, { X = 300, Y = 400, Z = 0 }) - 500) < 1e-9)
+    Check("distance: missing point", Core.Distance(nil, { X = 0, Y = 0, Z = 0 }) == nil
+        and Core.Distance({ X = 0 / 0, Y = 0, Z = 0 }, { X = 0, Y = 0, Z = 0 }) == nil)
+    Check("tether names: the numbers RE-P050 gives", Core.TetherName(0) == "Normal" and Core.TetherName(3) == "TeleportTriggered"
+        and Core.TetherName(5.0) == "Disabled" and Core.TetherName(9) == nil and Core.TetherName(-1) == nil
+        and Core.TetherName(nil) == nil and Core.TetherName(2.5) == nil)
+    local Defaults = Core.Settings(nil)
+    Check("tether wanted", Core.TetherWanted(true, Defaults, nil) == "off" and Core.TetherWanted(false, Defaults, nil) == "game"
+        and Core.TetherWanted(false, Defaults, "off") == "off" and Core.TetherWanted(true, Defaults, "game") == "game")
+    local NoTether = Core.Settings({ tether_off = false })
+    Check("tether wanted: setting off", Core.TetherWanted(true, NoTether, nil) == "game")
+    Check("boss room names: TT_Boss_06, case and all", Core.IsBossRoomName("TT_Boss_06") and not Core.IsBossRoomName("tt_boss_06")
+        and not Core.IsBossRoomName("TT_Cavern_00") and not Core.IsBossRoomName("AF_Boss") and not Core.IsBossRoomName(nil))
+    Check("thousands", Core.Thousands(0) == "0" and Core.Thousands(999) == "999" and Core.Thousands(1000) == "1,000"
+        and Core.Thousands(1234567) == "1,234,567" and Core.Thousands(-4500) == "-4,500" and Core.Thousands(nil) == "-",
+        Core.Thousands(1234567))
+
+    -- The follow ----------------------------------------------------------------------------------------
+    local Set = Core.Settings(nil)
+    local function P(X, Y, Z) return { X = X, Y = Y, Z = Z or 0 } end
+    -- A world: the host and the guest, each { pos, room, mode, downed }; loaded rooms; boss rooms.
+    local function World()
+        return {
+            now = 0, inTower = true, client = true, biome = 13, biomeState = Core.RUNNING, tether = "Normal",
+            me = { pos = P(0, 0), room = 1, mode = Core.MOVE.WALKING, downed = 0 },
+            host = { pos = P(100, 0), room = 1, mode = Core.MOVE.WALKING, downed = 0 },
+            loaded = { [1] = true }, boss = {},
+        }
+    end
+    local function Step(F, W, With)
+        W.roomLoaded = function(R) return W.loaded[R] == true end
+        W.roomIsBoss = function(R) return W.boss[R] == true end
+        return Core.FollowStep(F, W, With or Set)
+    end
+    -- Polls every 0.25 s, as main.lua does, for Seconds.
+    local function Run(F, W, Seconds, With)
+        local Actions = {}
+        local Until = W.now + Seconds
+        while W.now < Until - 1e-9 do
+            W.now = W.now + 0.25
+            local A = Step(F, W, With)
+            if A then Actions[#Actions + 1] = A end
+        end
+        return Actions
+    end
+    local function Kinds(Actions)
+        local Out = {}
+        for i, A in ipairs(Actions) do Out[i] = A.kind .. ":" .. A.reason end
+        return table.concat(Out, ",")
+    end
+
+    do -- the host rides to room 2: nothing while it rides, then a teleport once room 2 is loaded here
+        local F, W = Core.NewFollow(), World()
+        Run(F, W, 1)
+        Check("follow: nothing while together", F.armed == nil and F.verify == nil)
+        W.host.room, W.host.mode, W.host.pos = -1, Core.MOVE.FLYING, P(5000, 0, 2000)
+        local A = Run(F, W, 3)
+        Check("follow: nothing while the host rides", #A == 0 and F.armed == nil, Kinds(A))
+        W.host.room, W.host.mode, W.host.pos = 2, Core.MOVE.WALKING, P(20000, 0, 8000)
+        A = Run(F, W, 3)
+        Check("follow: armed by the host's room change, waiting for room 2", #A == 0 and F.armed and F.armed.reason == "room")
+        local _, Note = Step(F, W)
+        Check("follow: waits for the host's room", Note == "the host's room is not loaded here yet", Note)
+        W.loaded[2] = true
+        A = Run(F, W, 0.25)
+        Check("follow: teleport once room 2 is loaded", #A == 1 and A[1].kind == "teleport" and A[1].reason == "room"
+            and A[1].room == 2 and A[1].target.Z == 8000 + Core.LIFT, Kinds(A))
+        W.me.pos, W.me.room = P(20000, 0, 8000), 2
+        A = Run(F, W, 2)
+        Check("follow: the teleport held", #A == 1 and A[1].kind == "held", Kinds(A))
+        Check("follow: done counted", F.done == 1 and F.armed == nil and F.verify == nil)
+    end
+
+    do -- the settle delay: no teleport before follow_delay_ms
+        local F, W = Core.NewFollow(), World()
+        W.loaded[2] = true
+        Run(F, W, 0.5)
+        W.host.room, W.host.pos = 2, P(20000, 0, 0)
+        local A = Run(F, W, 1.25)
+        Check("follow: waits follow_delay_ms first", #A == 0, Kinds(A))
+        A = Run(F, W, 0.5)
+        Check("follow: then moves", #A == 1 and A[1].kind == "teleport", Kinds(A))
+    end
+
+    do -- a boss room: the short delay
+        local F, W = Core.NewFollow(), World()
+        W.loaded[7] = true
+        W.boss[7] = true
+        Run(F, W, 0.5)
+        W.host.room, W.host.pos = 7, P(30000, 0, 0)
+        local A = Run(F, W, 0.75)
+        Check("follow: a boss room moves the guest within 0.75 s (boss_delay_ms and the polls)", #A == 1 and A[1].kind == "teleport" and A[1].reason == "boss", Kinds(A))
+    end
+
+    do -- the server puts the guest back: two more tries, then given up
+        local F, W = Core.NewFollow(), World()
+        W.loaded[2] = true
+        Run(F, W, 0.5)
+        W.host.room, W.host.pos = 2, P(20000, 0, 0)
+        local A = Run(F, W, 12)
+        local Teleports, NotHeld, Last = 0, 0, nil
+        for _, X in ipairs(A) do
+            if X.kind == "teleport" then Teleports = Teleports + 1 end
+            if X.kind == "not_held" then NotHeld = NotHeld + 1; Last = X end
+        end
+        Check("follow: three tries when the move does not hold", Teleports == Core.MAX_TRIES and NotHeld == Core.MAX_TRIES, Kinds(A))
+        Check("follow: the last one says so", Last and Last.last == true and F.gaveUp == 1 and F.armed == nil)
+    end
+
+    do -- the host's room never loads: given up after follow_timeout_s
+        local F, W = Core.NewFollow(), World()
+        Run(F, W, 0.5)
+        W.host.room, W.host.pos = 3, P(20000, 0, 0)
+        local A = Run(F, W, Set.follow_timeout_s + 1)
+        Check("follow: given up when the room never loads", #A == 1 and A[1].kind == "give_up"
+            and A[1].why == "the host's room is not loaded here yet", Kinds(A))
+    end
+
+    do -- blocks: downed, riding, the game's tether, loading
+        local F, W = Core.NewFollow(), World()
+        W.loaded[2] = true
+        Run(F, W, 0.5)
+        W.host.room, W.host.pos = 2, P(20000, 0, 0)
+        W.me.downed = 5
+        local A = Run(F, W, 3)
+        local _, Note = Step(F, W)
+        Check("follow: not while you are down", #A == 0 and Note == "you are down: the host has to revive you", Note)
+        W.me.downed, W.me.mode = 0, Core.MOVE.NONE
+        _, Note = Step(F, W)
+        Check("follow: not while you ride", Note == "you are riding", Note)
+        W.me.mode, W.tether = Core.MOVE.WALKING, "TeleportTriggered"
+        _, Note = Step(F, W)
+        Check("follow: not while the game's tether moves you", Note == "the game's tether is moving you", Note)
+        W.tether, W.biomeState = "Normal", 1
+        _, Note = Step(F, W)
+        Check("follow: not while the section loads", Note == "the section is still loading", Note)
+        -- Back at Running is a new section: a follow of its own, with follow_delay_ms.
+        W.biomeState, W.host.mode = Core.RUNNING, Core.MOVE.FALLING
+        A = Run(F, W, 2)
+        Check("follow: the section's follow armed and waiting", #A == 0 and F.armed and F.armed.reason == "section", Kinds(A))
+        _, Note = Step(F, W)
+        Check("follow: not while the host is in the air", Note == "the host is in the air", Note)
+        W.host.mode = Core.MOVE.WALKING
+        A = Run(F, W, 0.25)
+        Check("follow: moves once nothing blocks", #A == 1 and A[1].kind == "teleport", Kinds(A))
+    end
+
+    do -- near the host already: nothing
+        local F, W = Core.NewFollow(), World()
+        W.loaded[2] = true
+        Run(F, W, 0.5)
+        W.host.room, W.host.pos = 2, P(1000, 0, 0)
+        W.me.room = 2
+        local A = Run(F, W, 3)
+        Check("follow: nothing when already near in the same room", #A == 1 and A[1].kind == "near", Kinds(A))
+    end
+
+    do -- the guest's own room gone from this machine: at once, no fall needed
+        local F, W = Core.NewFollow(), World()
+        W.loaded[2] = true
+        W.host.room, W.host.pos = 2, P(20000, 0, 0)
+        Run(F, W, 0.5)
+        W.loaded[1] = false
+        local A = Run(F, W, 0.25)
+        Check("follow: the guest's room gone moves the guest at once", #A == 1 and A[1].kind == "teleport"
+            and A[1].reason == "floor", Kinds(A))
+        W.me.pos = P(20000, 0, 0)
+        A = Run(F, W, 2)
+        Check("follow: one floor follow per room", #A == 1 and A[1].kind == "held", Kinds(A))
+        -- The room left behind going right after a move, with the guest's index not caught up yet: quiet.
+        F, W = Core.NewFollow(), World()
+        W.loaded[2] = true
+        Run(F, W, 0.5)
+        W.host.room, W.host.pos = 2, P(20000, 0, 0)
+        A = Run(F, W, 2)
+        Check("follow: the move before the quiet check", #A == 1 and A[1].kind == "teleport", Kinds(A))
+        W.me.pos = P(20000, 0, 0) -- moved, but its room index still says 1
+        W.loaded[1] = false
+        A = Run(F, W, 2)
+        Check("follow: no floor follow right after a move", #A == 1 and A[1].kind == "held", Kinds(A))
+        -- Not when the host stands in the same room: that is the host's room going, the section's business.
+        F, W = Core.NewFollow(), World()
+        W.loaded[1] = false
+        A = Run(F, W, 2)
+        Check("follow: no floor follow when the host shares the room", #A == 0 and F.armed == nil, Kinds(A))
+    end
+
+    do -- a new section: the biome back at Running arms it; the host in a boot layer (no room) is fine
+        local F, W = Core.NewFollow(), World()
+        Run(F, W, 0.5)
+        W.biomeState = 3
+        Run(F, W, 1)
+        W.biomeState = 1
+        Run(F, W, 2)
+        W.biomeState = Core.RUNNING
+        W.host.room, W.host.pos = -1, P(-50000, 0, 100000)
+        W.me.room, W.me.mode, W.me.pos = -1, Core.MOVE.FALLING, P(0, 0, -50000)
+        local A = Run(F, W, 0.25)
+        Check("follow: a new section moves the guest to the host in a boot layer, at once", #A == 1 and A[1].kind == "teleport"
+            and A[1].reason == "section", Kinds(A))
+    end
+
+    do -- the first look at the Tower arms a section follow too (the guest arriving from a story biome)
+        local F, W = Core.NewFollow(), World()
+        W.inTower, W.biome = false, 1
+        Run(F, W, 0.5)
+        W.inTower, W.biome = true, 13
+        W.host.room, W.host.pos = 1, P(50000, 0, 0)
+        local A = Run(F, W, 0.5)
+        Check("follow: entering the Tower moves the guest to the host", #A >= 1 and A[1].kind == "teleport"
+            and A[1].reason == "section", Kinds(A))
+    end
+
+    do -- a fall: fall_seconds of falling
+        local F, W = Core.NewFollow(), World()
+        Run(F, W, 0.5)
+        W.me.mode, W.me.room, W.me.pos = Core.MOVE.FALLING, -1, P(0, 0, -3000)
+        local A = Run(F, W, Set.fall_seconds - 0.5)
+        Check("follow: a short fall is left to the game", #A == 0, Kinds(A))
+        A = Run(F, W, 1)
+        Check("follow: a long fall moves the guest", #A == 1 and A[1].kind == "teleport" and A[1].reason == "fall", Kinds(A))
+        W.me.mode = Core.MOVE.FALLING
+        A = Run(F, W, Set.fall_seconds + 1)
+        local Teleports = 0
+        for _, X in ipairs(A) do if X.kind == "teleport" then Teleports = Teleports + 1 end end
+        Check("follow: one fall, one follow (retries aside)", Teleports <= Core.MAX_TRIES - 1, Kinds(A))
+    end
+
+    do -- the key: no delay, works with follow = false, outside the Tower too; nothing right next to the host
+        local Off = Core.Settings({ follow = false })
+        local F, W = Core.NewFollow(), World()
+        W.inTower, W.biome = false, 1
+        W.host.pos = P(9000, 0, 0)
+        Core.Arm(F, "key", W.now, Off, nil)
+        W.roomLoaded = function() return true end
+        W.roomIsBoss = function() return false end
+        W.now = W.now + 0.25
+        local A = Core.FollowStep(F, W, Off)
+        Check("follow: the key moves at once, outside the Tower and with follow off", A and A.kind == "teleport" and A.reason == "key")
+        F = Core.NewFollow()
+        W.host.pos = P(100, 0, 0)
+        Core.Arm(F, "key", W.now, Off, nil)
+        W.now = W.now + 0.25
+        A = Core.FollowStep(F, W, Off)
+        Check("follow: the key does nothing right next to the host", A and A.kind == "near")
+        F = Core.NewFollow()
+        W.inTower, W.biome = true, 13
+        W.host.room, W.host.pos = 1, P(20000, 0, 0)
+        Run(F, W, 0.5, Off)
+        W.host.room = 2
+        local B = Run(F, W, 3, Off)
+        Check("follow: with follow off a room change does nothing", #B == 0 and F.armed == nil, Kinds(B))
+    end
+
+    do -- not a client: nothing, and the state is cleared
+        local F, W = Core.NewFollow(), World()
+        W.client = false
+        Core.Arm(F, "room", 0, Set, 2)
+        local A = Run(F, W, 3)
+        Check("follow: the host's PC never follows", #A == 0 and F.armed == nil)
+    end
+
+    -- The black screen ----------------------------------------------------------------------------------
+    do
+        local T = Core.NewFade()
+        Check("fade: normal states", not Core.FadeStep(T, "Normal", 0) and not Core.FadeStep(T, "TryingToTeleport", 1))
+        Check("fade: triggered", not Core.FadeStep(T, "TeleportTriggered", 2))
+        Check("fade: arrived is the game's own fade-in", not Core.FadeStep(T, "TeleportArrived", 3))
+        Core.FadeStep(T, "TeleportTriggered", 4)
+        local Need, Seen = Core.FadeStep(T, "Disabled", 5)
+        Check("fade: triggered then disabled", Need == true and Seen == "TeleportTriggered -> Disabled", Seen)
+        Check("fade: once", not Core.FadeStep(T, "Disabled", 6) and T.count == 1)
+        Core.FadeStep(T, "TeleportTriggered", 7)
+        Need = Core.FadeStep(T, "Normal", 8)
+        Check("fade: triggered then normal", Need == true and T.count == 2)
+        Core.FadeStep(T, "TeleportTriggered", 10)
+        Check("fade: unreadable for a moment", not Core.FadeStep(T, nil, 11))
+        Need, Seen = Core.FadeStep(T, nil, 10 + Core.FADE_LOST_SECONDS)
+        Check("fade: unreadable after triggered", Need == true and Seen == "TeleportTriggered -> unreadable", Seen)
+        Check("fade: unreadable never fires twice", not Core.FadeStep(T, nil, 30))
+    end
+
+    -- The two players' numbers --------------------------------------------------------------------------
+    do
+        local Line = Core.Encode({ kills = 12, score = 34500, mult = 2.5 }, 7)
+        Check("encode", Line == "TowerCoop1 n=7 k=12 s=34500 m=2.50", Line)
+        local D = Core.Decode(Line)
+        Check("decode", D and D.seq == 7 and D.kills == 12 and D.score == 34500 and math.abs(D.mult - 2.5) < 1e-9)
+        Line = Core.Encode({}, 1)
+        D = Core.Decode(Line)
+        Check("encode and decode unknown values", Line == "TowerCoop1 n=1 k=- s=- m=-" and D and D.kills == nil
+            and D.score == nil and D.mult == nil, Line)
+        local Big = Core.Encode({ kills = 3, score = 2 ^ 40, mult = 1 }, 2)
+        D = Core.Decode(Big)
+        Check("a large score survives", D and D.score == math.tointeger(2 ^ 40), Big)
+        local Bad = { "", "TowerCoop1", "TowerCoop1 n=1 k=1 s=1", "towercoop1 n=1 k=1 s=1 m=1", "TowerCoop1 n=1 k=1.5 s=1 m=1",
+            "TowerCoop1 n=1 k=1 s=1 m=1 extra", "TowerCoop2 n=1 k=1 s=1 m=1", "TowerCoop1 n=1 k=99999999 s=1 m=1",
+            "TowerCoop1 n=1 k=1 s=1 m=2000", "TowerCoop1 n=1 k=1 s=1 m=1.2.3", "TowerCoop1 n=x k=1 s=1 m=1",
+            "Str4ng3:hello", string.rep("x", 200) }
+        local Taken = {}
+        for _, B in ipairs(Bad) do if Core.Decode(B) then Taken[#Taken + 1] = B end end
+        Check("decode refuses anything else", #Taken == 0 and Core.Decode(nil) == nil and Core.Decode(5) == nil, table.concat(Taken, " | "))
+        local Last = { at = nil, line = nil }
+        Check("send: the first line", Core.ShouldSend(Last, 0, "a"))
+        Last = { at = 0, line = "a" }
+        Check("send: not twice a second", not Core.ShouldSend(Last, 0.5, "b"))
+        Check("send: a change after a second", Core.ShouldSend(Last, 1, "b"))
+        Check("send: no repeat before 5 s", not Core.ShouldSend(Last, 4, "a"))
+        Check("send: a repeat every 5 s", Core.ShouldSend(Last, 5, "a"))
+        Check("stats line ignores the sequence", Core.StatsLine({ kills = 1 }) == Core.StatsLine({ kills = 1 })
+            and Core.StatsLine({ kills = 1 }) ~= Core.StatsLine({ kills = 2 }))
+    end
+
+    -- The panel -----------------------------------------------------------------------------------------
+    do
+        local function Lines(Text)
+            local Out = {}
+            for L in Text:gmatch("[^\n]+") do Out[#Out + 1] = L end
+            return Out
+        end
+        -- The guest's screen: no score of its own; the host's from its line.
+        local Text = Core.PanelText({ kills = 12, none = true }, { kills = 9, score = 28100, mult = 1.75, at = 10 }, 11, "Host")
+        local L = Lines(Text)
+        Check("panel: three lines", #L == 3, Text)
+        Check("panel: the guest has no score", L[2] and L[2]:find("You", 1, true) == 1 and L[2]:find("12", 1, true)
+            and L[2]:find("none", 1, true), L[2])
+        Check("panel: the host's numbers", L[3] and L[3]:find("Host", 1, true) == 1 and L[3]:find("28,100", 1, true)
+            and L[3]:find("x1.8", 1, true) and not L[3]:find("old", 1, true), L[3])
+        Check("panel: columns line up", #L[1] == #L[2] and #L[2] == #L[3], Text)
+        -- The host's screen.
+        Text = Core.PanelText({ kills = 3, score = 34500, mult = 2.5 }, { kills = 4, none = true }, 0, "Guest")
+        L = Lines(Text)
+        Check("panel: the host's own", L[2]:find("34,500", 1, true) and L[2]:find("x2.5", 1, true), L[2])
+        Check("panel: the guest on the host's screen", L[3]:find("Guest", 1, true) == 1 and L[3]:find("none", 1, true)
+            and L[3]:find(" 4 ", 1, true), L[3])
+        Text = Core.PanelText({ kills = 0, none = true }, { kills = 1, score = 5, at = 0 }, 20, "Host")
+        Check("panel: an old line says how old", Text:find("(20 s old)", 1, true) ~= nil, Text)
+        Text = Core.PanelText({ none = true }, { kills = 2, waiting = true }, 0, "Host")
+        Check("panel: no line from the host yet", Text:find("no line from the host's PC yet", 1, true) ~= nil, Text)
+        Text = Core.PanelText(nil, nil, 0)
+        Check("panel: nothing known", #Lines(Text) == 3 and Text:find("Partner", 1, true) ~= nil, Text)
+    end
+
+    return Passed, Failed
+end

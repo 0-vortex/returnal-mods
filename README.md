@@ -9,6 +9,7 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [LayoutCheck](LayoutCheck/) | Shows the current biome and the layout and seed the game loaded, to check and reproduce a run | `biome_cache`, `biome_info`, `biome_enter` in the console |
 | [MegaDebug](MegaDebug/) | Returnal's own in-game developer menu, Mega Debug, opened as the game's own screen: teleport to a room, money, keys and more; god mode, demigod, kill all, slow motion, spawning, the game's own enemy relays, items, abilities and switches for enemies as commands | F2, or `megadebug` in the console; `md_god`, `md_killall`, `md_slow`, `md_spawn`, `md_relay`, `md_give`, `md_ability`, `md_biome` and more |
 | [SpeedrunKit](SpeedrunKit/) | Speedrun tools: rules sets for which weapon traits and alt-fires can roll, fixed layouts (one seed, or one drawn at random from a list) and forced lockdowns only, with sets for the glitched and glitchless categories, a Tower of Sisyphus practice set (offline only), practice starts, and an on-screen overlay (F6) | `srk_status`, `srk_use`, `srk_lockdowns`, `srk_proficiency` and more in the console; the testing commands are MegaDebug's |
+| [TowerCoop](TowerCoop/) | Untested, and it ships switched off: rename its `enabled.txt.off` to `enabled.txt` on both PCs. Two players in the Tower of Sisyphus: the tether off in the Tower, the guest moved to the host after each elevator ride, a new section, a lost room or a fall, the black screen of a broken tether lifted, the guest into Algos' arena before the fight, and both players' kills with the host's score on both screens. It does not open the Tower's door | F3 (guest: go to the host); `towercoop` in the console |
 | [CrossoverTweaks](CrossoverTweaks/) | Untested, and it ships switched off: rename its `enabled.txt.off` to `enabled.txt` to try it. Sets twelve engine console variables for loading, streaming and garbage collection, to test against the hitches under CrossOver, and logs the game's and its own value of each | `crossover_tweaks`, `crossover_tweaks off` and `crossover_tweaks on` in the console |
 
 [BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
@@ -71,11 +72,21 @@ docker compose run --rm srk-tests
 docker compose run --rm srk-page-sim
 ```
 
+```bash
+docker compose run --rm tc-tests
+```
+
+```bash
+docker compose run --rm tc-sim
+```
+
 - `syntax` parses every `.lua` of every mod as UE4SS would load it: a file that doesn't parse stops its whole mod in game.
 - `luacheck` checks them with [`.luacheckrc`](.luacheckrc): undefined globals (it knows UE4SS's), unused values, shadowed names. Give it paths to check fewer: `docker compose run --rm luacheck SpeedrunKit`.
 - `locals` prints, for every file, the most local variables one of its functions has in scope at once. Lua 5.4 refuses to load a function with more than 200, and SpeedrunKit's `main.lua` is close: check it after adding a top-level `local` there.
 - `srk-tests` runs SpeedrunKit's tests (`srk_selftest` runs the same ones in game).
 - `srk-page-sim` runs SpeedrunKit's own `main.lua` and its Settings page on a stand-in for UE4SS ([`tools/lua/fake/`](tools/lua/fake/)): it opens a simulated Settings menu, changes the page's rows, closes and reopens the menu and runs the console commands, then checks the files the page wrote. It shows SpeedrunKit's own mistakes before a launch, not how the game takes the page.
+- `tc-tests` runs TowerCoop's tests of its decisions, its line to the guest, its panel and its settings.
+- `tc-sim` runs TowerCoop's own `main.lua` on the same stand-in, once as the guest's PC, once as the host's and once alone, in a made-up co-op Tower: rooms that load late, an elevator ride, the boss room, a fall, a broken tether, kills and the host's line. Like `srk-page-sim` it shows TowerCoop's own mistakes, not how the game answers.
 - `docker compose run --rm lua -e 'print(_VERSION)'` runs any Lua 5.4 command in the repo.
 
 The first run builds the image from [`tools/lua/Dockerfile`](tools/lua/Dockerfile): Alpine's Lua 5.4 and luacheck from LuaRocks. The containers mount the repo read-only and have no network.

@@ -1,0 +1,849 @@
+-- TowerCoop 0.1.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
+-- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
+-- returnal-save-editor; all read in the game's code and files, none tested in co-op).
+--
+-- Each part is a setting in settings.lua:
+--   (a) the tether off in the Tower: DA_PlayerTetheringSettings' four distances set to 9,999,999 while the
+--       biome is a Tower one, and the game's own values put back outside it (the in-memory data-asset edit
+--       of Nexus 48);
+--   (b) go to the host: on the guest's PC, after the host changes rooms, after a new section is running,
+--       when the guest's own room is no longer loaded there, and after a fall, the guest's PC moves the guest
+--       to the host as soon as the host stands in a room it has loaded (TouristGameplayStatics:IsRoomLoaded).
+--       The game takes the client's position (RE-P050). By hand: F3 or `towercoop go` (Nexus 60's F5 idea);
+--   (c) the black screen: when the local player's tether leaves TeleportTriggered without arriving, the
+--       camera fade is lifted (only TeleportArrived does that in the game, RE-P046, RE-P047);
+--   (d) the boss room (TT_Boss_06): the host entering it moves the guest in after 300 ms, before the fight
+--       starts at the room's trigger. The mod's move is not the game's tether, which the boss blocks;
+--   (e) a panel on both screens with both players' kills, score and multiplier. Each PC counts both
+--       players' kills; only the host's PC has a play mode, so the host's score and multiplier go to the
+--       guest's PC as a line of text (the engine's ClientMessage). Read only: no score is ever written.
+--
+-- Console: towercoop [status|go|fadein|tether off|tether game|tether auto|panel on|panel off|reload].
+-- No DLL, no pak, no files written, no save data. Every game call is in pcall.
+
+local UEHelpers = require("UEHelpers")
+local Core = require("tc_core")
+
+local TAG = "[TowerCoop]"
+local COMMAND = "towercoop"
+local POLL_MS = 250
+
+local PATH = {
+    tether = "/Game/Gameplay/Player/Data/DA_PlayerTetheringSettings.DA_PlayerTetheringSettings",
+    helpers = "/Script/Returnal.Default__TouristHelperLibrary",
+    statics = "/Script/Returnal.Default__TouristGameplayStatics",
+    mp = "/Script/Returnal.Default__TouristMultiplayerStatics",
+    hud = "/Script/Returnal.Default__TouristHUD",
+    engineStatics = "/Script/Engine.Default__GameplayStatics",
+    widget = "/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C",
+    widgetLib = "/Script/UMG.Default__WidgetBlueprintLibrary",
+    layoutLib = "/Script/UMG.Default__WidgetLayoutLibrary",
+    font = "/Game/UI/Fonts/SourceCodePro-SemiBold_Font.SourceCodePro-SemiBold_Font",
+}
+local HOOK = {
+    restart = "/Script/Engine.PlayerController:ClientRestart",
+    message = "/Script/Engine.PlayerController:ClientMessage",
+    killed = "/Script/Returnal.AdrenalineComponent:OnEnemyKilled",
+}
+
+-- The shipped values of the four distances (RE-242), used only to put the tether back when the game's
+-- own could not be read before the mod changed them.
+local TETHER_SHIPPED = { TriggerDistanceHorizontal = 13000, TriggerDistanceVertical = 10000,
+    WarningDistanceHorizontal = 10000, WarningDistanceVertical = 7500 }
+
+local Set, SetWarnings = Core.Settings(nil)
+local G = { started = false, loop = 0, hooks = {}, pc = nil, other = nil, cdos = {}, role = nil, biome = nil,
+    biomeState = nil, inTower = false, events = {}, once = {} }
+local Tether = { asset = nil, assetAddress = nil, game = nil, ours = false, override = nil, checked = -1e9, last = "not checked yet" }
+local Follow = Core.NewFollow()
+local Fade = Core.NewFade()
+local Stats = { kills = 0, otherKills = 0, mine = {}, partner = nil, sent = { at = nil, line = nil }, seq = 0, readAt = -1e9,
+    modeAddress = nil, sendProblem = nil, received = 0 }
+local Panel = { widget = nil, text = nil, at = -1e9 }
+local Down = { partner = 0 }
+
+-- Output and small helpers ---------------------------------------------------------------------------
+
+-- Ar is the console's output device for one command: write to it only inside the command handler.
+local function Out(Ar, Message)
+    print(TAG .. " " .. Message .. "\n")
+    if type(Ar) == "userdata" and Ar:type() == "FOutputDevice" then
+        Ar:Log(TAG .. " " .. Message)
+    end
+end
+
+-- A problem logged once per key, so a poll every 250 ms does not fill the log.
+local function Once(Key, Message)
+    if G.once[Key] then return end
+    G.once[Key] = true
+    Out(nil, Message)
+end
+
+-- The last events, for the status.
+local function Event(Message)
+    Out(nil, Message)
+    table.insert(G.events, 1, string.format("%.1f s: %s", os.clock(), Message))
+    if #G.events > 8 then G.events[9] = nil end
+end
+
+local function Valid(Object)
+    return Object ~= nil and type(Object) == "userdata" and Object:IsValid()
+end
+
+local function Attempt(F)
+    local Ok, Value = pcall(F)
+    if Ok then return Value end
+    return nil
+end
+
+local function Same(A, B)
+    if not (Valid(A) and Valid(B)) then return false end
+    local AA, BA = Attempt(function() return A:GetAddress() end), Attempt(function() return B:GetAddress() end)
+    return AA ~= nil and AA == BA
+end
+
+-- A text value from the game (FString, FText, FName or a hook parameter) as a Lua string, or nil.
+local function TextOf(V)
+    if V == nil then return nil end
+    if type(V) == "string" then return V end
+    local Inner = Attempt(function() return V:get() end)
+    if Inner ~= nil and Inner ~= V then return TextOf(Inner) end
+    local Text = Attempt(function() return V:ToString() end)
+    return type(Text) == "string" and Text or nil
+end
+
+-- A class default object or other fixed object, found once and kept while valid.
+local function Cdo(Path)
+    local O = G.cdos[Path]
+    if Valid(O) then return O end
+    O = Attempt(function() return StaticFindObject(Path) end)
+    if Valid(O) then
+        G.cdos[Path] = O
+        return O
+    end
+    return nil
+end
+
+local function Location(Actor)
+    local L = Attempt(function() return Actor:K2_GetActorLocation() end)
+    if L == nil then return nil end
+    local P = Attempt(function() return { X = L.X, Y = L.Y, Z = L.Z } end)
+    if not P or type(P.X) ~= "number" or type(P.Y) ~= "number" or type(P.Z) ~= "number" then return nil end
+    return P
+end
+
+local function Fmt(P)
+    if not P then return "?" end
+    return string.format("(%.0f, %.0f, %.0f)", P.X, P.Y, P.Z)
+end
+
+-- The settings ----------------------------------------------------------------------------------------
+
+-- The TowerCoop folder, from this file's own path, and the path separator it uses.
+local function ModFolder()
+    local Source = Attempt(function() return debug.getinfo(1, "S").source end)
+    if type(Source) == "string" then
+        Source = Source:gsub("^@", "")
+        local Folder = Source:match("^(.*)[/\\][Ss]cripts[/\\][^/\\]+$")
+        if Folder then return Folder, (Source:find("\\", 1, true) and "\\" or "/") end
+    end
+    for Entry in tostring(package.path):gmatch("[^;]+") do
+        local Folder = Entry:match("^(.*[/\\]TowerCoop)[/\\][Ss]cripts[/\\]%?%.lua$")
+        if Folder then return Folder, (Entry:find("\\", 1, true) and "\\" or "/") end
+    end
+    return nil, "/"
+end
+
+-- Reads settings.lua; without it, or with an error in it, the defaults (and the reason, logged).
+local function LoadSettings(Ar)
+    local Folder, Sep = ModFolder()
+    local Raw, Problem = nil, nil
+    if not Folder then
+        Problem = "could not find the TowerCoop folder"
+    else
+        local Path = Folder .. Sep .. "settings.lua"
+        local Chunk, Err = loadfile(Path)
+        if not Chunk then
+            Problem = "could not read " .. Path .. ": " .. tostring(Err)
+        else
+            local Ok, Result = pcall(Chunk)
+            if Ok then Raw = Result else Problem = "error in " .. Path .. ": " .. tostring(Result) end
+        end
+    end
+    Set, SetWarnings = Core.Settings(Raw)
+    if Problem then Out(Ar, Problem .. "; the defaults are used") end
+    for _, W in ipairs(SetWarnings) do Out(Ar, "settings.lua: " .. W) end
+end
+
+-- Who and where ---------------------------------------------------------------------------------------
+
+local function IsLocal(PC)
+    local L = Attempt(function() return PC:IsLocalController() end)
+    if L == nil then L = Attempt(function() return PC:IsLocalPlayerController() end) end
+    return L
+end
+
+-- This PC's own player controller. A host's game holds the guest's controller too, so the one UEHelpers
+-- finds is checked, and the game's own GetLocalPlayerController asked.
+local function LocalController()
+    if Valid(G.pc) and IsLocal(G.pc) ~= false then return G.pc end
+    G.pc = nil
+    local Any = Attempt(function() return UEHelpers.GetPlayerController() end)
+    if not Valid(Any) then return nil end
+    local Statics = Cdo(PATH.statics)
+    local Found = Statics and Attempt(function() return Statics:GetLocalPlayerController(Any, 0) end)
+    if Valid(Found) and IsLocal(Found) ~= false then
+        G.pc = Found
+    elseif IsLocal(Any) ~= false then
+        G.pc = Any
+    else
+        for _, C in ipairs(Attempt(function() return FindAllOf("PlayerController") end) or {}) do
+            if Valid(C) and IsLocal(C) == true then
+                G.pc = C
+                break
+            end
+        end
+    end
+    return G.pc
+end
+
+-- The other player's character, or nil in single player.
+local function OtherPlayer(PC, Pawn)
+    if Valid(G.other) and not Same(G.other, Pawn) then return G.other end
+    G.other = nil
+    local Statics = Cdo(PATH.statics)
+    local O = Statics and Attempt(function() return Statics:GetOtherPlayerCharacter(PC, Pawn) end)
+    if Valid(O) and not Same(O, Pawn) then G.other = O end
+    return G.other
+end
+
+-- "guest" (a co-op client), "host" (hosting co-op), "solo", or nil when it can't be told. Nexus 60 asks
+-- TouristMultiplayerStatics the same two questions; the pawn's net role is the fallback.
+local function ReadRole(PC, Pawn, Other)
+    local MP = Cdo(PATH.mp)
+    if MP then
+        local Multi = Attempt(function() return MP:IsMultiplayer(PC) end)
+        if Multi == false then return "solo" end
+        if Multi == true then
+            local Client = Attempt(function() return MP:IsMultiplayerClient(PC) end)
+            if Client == true then return "guest" end
+            if Client == false then return "host" end
+        end
+    end
+    local Role = Attempt(function() return tonumber(Pawn.Role) end) -- ENetRole: 2 a client's own pawn, 3 authority
+    if Role == 2 then return "guest" end
+    if Role == 3 then return Other and "host" or "solo" end
+    return nil
+end
+
+-- The biome (EBiome) and its state (EBiomeState), or nil.
+local function ReadBiome(PC)
+    local Manager = nil
+    local Helpers = Cdo(PATH.helpers)
+    if Helpers and PC then Manager = Attempt(function() return Helpers:GetBiomeManager(PC) end) end
+    if not Valid(Manager) then
+        if not Valid(G.biomeManager) and os.clock() - (G.biomeManagerLooked or -1e9) > 5 then
+            G.biomeManagerLooked = os.clock()
+            G.biomeManager = Attempt(function() return FindFirstOf("BiomeManager") end)
+        end
+        Manager = G.biomeManager
+    end
+    if not Valid(Manager) then return nil, nil end
+    return Attempt(function() return tonumber(Manager:GetCurrentBiome()) end),
+        Attempt(function() return tonumber(Manager:GetCurrentBiomeState()) end)
+end
+
+local function BiomeMap(PC)
+    local Helpers = Cdo(PATH.helpers)
+    local Map = Helpers and Attempt(function() return Helpers:GetCurrentBiomeMap(PC) end)
+    return Valid(Map) and Map or nil
+end
+
+-- A character's place: location, room (the character's own room index, which every PC keeps for both
+-- characters from the replicated one, RE-P050; the map's room bounds as the fallback), movement mode and
+-- downed state.
+local function PawnInfo(Pawn, Map, LastRoom)
+    local Pos = Location(Pawn)
+    local Room = Attempt(function() return tonumber(Pawn:GetCurrentRoomIndex()) end)
+    if Room == nil and Pos and Map then
+        Room = Attempt(function() return tonumber(Map:GetPositionRoomIndex(Pos, LastRoom or -1)) end)
+    end
+    return {
+        pos = Pos,
+        room = Room,
+        mode = Attempt(function() return tonumber(Pawn.CharacterMovement.MovementMode) end),
+        downed = Attempt(function() return tonumber(Pawn.DownedState) end),
+    }
+end
+
+local function RoomName(Map, Room)
+    if not Map then return nil end
+    return TextOf(Attempt(function() return Map:GetRoomName(Room) end))
+end
+
+local function TetherComponent(PC)
+    local C = Attempt(function() return PC.TetheringComponent end)
+    return Valid(C) and C or nil
+end
+
+local function ReadTetherState(PC)
+    local C = TetherComponent(PC)
+    if not C then return nil end
+    return Core.TetherName(Attempt(function() return tonumber(C:GetCurrentTetheringState()) end))
+end
+
+local function Notify(PC, Text)
+    if not Set.notices then return end
+    pcall(function() Cdo(PATH.hud):HUDShowOverlayNotification(PC, FText("TowerCoop: " .. Text), 3) end)
+end
+
+-- (a) The tether's distances ------------------------------------------------------------------------------
+
+local function TetherAsset()
+    if Valid(Tether.asset) then return Tether.asset end
+    local A = Attempt(function() return StaticFindObject(PATH.tether) end)
+    if Valid(A) then Tether.asset = A end
+    return Tether.asset
+end
+
+local function ReadDistances(A)
+    local Values = {}
+    for _, Field in ipairs(Core.TETHER_FIELDS) do
+        local V = Attempt(function() return tonumber(A.DefaultSettings[Field]) end)
+        if V == nil then return nil end
+        Values[Field] = V
+    end
+    return Values
+end
+
+local function AllAre(Values, Number)
+    for _, Field in ipairs(Core.TETHER_FIELDS) do
+        if math.abs((Values[Field] or -1) - Number) > 0.5 then return false end
+    end
+    return true
+end
+
+-- Writes the four distances and reads them back: true when all four took.
+local function WriteDistances(A, Values)
+    local Ok, Err = pcall(function()
+        local S = A.DefaultSettings
+        for _, Field in ipairs(Core.TETHER_FIELDS) do S[Field] = Values[Field] end
+    end)
+    if not Ok then return false, tostring(Err) end
+    local Back = ReadDistances(A)
+    if not Back then return false, "they could not be read back" end
+    for _, Field in ipairs(Core.TETHER_FIELDS) do
+        if math.abs(Back[Field] - Values[Field]) > 0.5 then
+            return false, Field .. " reads " .. tostring(Back[Field])
+        end
+    end
+    return true
+end
+
+local function DistanceText(V)
+    if not V then return "?" end
+    return string.format("trigger %g/%g, warning %g/%g", V.TriggerDistanceHorizontal, V.TriggerDistanceVertical,
+        V.WarningDistanceHorizontal, V.WarningDistanceVertical)
+end
+
+-- Every 2 s: the distances the place wants, set if they differ (the asset may also be loaded anew).
+local function TetherTick(Now, Force)
+    if not Force and Now - Tether.checked < 2 then return end
+    Tether.checked = Now
+    local Want = Core.TetherWanted(G.inTower, Set, Tether.override)
+    if Want == "game" and not Tether.ours then return end -- nothing of ours to undo: the asset is left alone
+    local A = TetherAsset()
+    if not A then
+        Once("tether-asset", "the tether settings asset is not loaded yet; tried again every 2 s")
+        return
+    end
+    local Address = Attempt(function() return A:GetAddress() end)
+    local Values = ReadDistances(A)
+    if not Values then
+        Once("tether-read", "the tether distances could not be read, so they are left alone")
+        return
+    end
+    if Want == "off" then
+        if AllAre(Values, Set.tether_distance) then return end
+        if Tether.assetAddress ~= Address or not Tether.game then Tether.game, Tether.assetAddress = Values, Address end
+        local Off = {}
+        for _, Field in ipairs(Core.TETHER_FIELDS) do Off[Field] = Set.tether_distance end
+        local Ok, Why = WriteDistances(A, Off)
+        Tether.ours = Ok or Tether.ours
+        Tether.last = Ok and ("off: all four at " .. Set.tether_distance .. " (the game's: " .. DistanceText(Tether.game) .. ")")
+            or ("NOT off: " .. tostring(Why))
+        Event("tether " .. Tether.last)
+    else
+        local Game = Tether.game or TETHER_SHIPPED
+        local Ok, Why = WriteDistances(A, Game)
+        if Ok then Tether.ours = false end
+        Tether.last = Ok and ("the game's own again: " .. DistanceText(Game) .. (Tether.game and "" or " (the shipped values)"))
+            or ("NOT put back: " .. tostring(Why))
+        Event("tether " .. Tether.last)
+    end
+end
+
+-- (b) and (d) Going to the host ------------------------------------------------------------------------
+
+local function StopMovement(Pawn)
+    pcall(function() Pawn.CharacterMovement:StopMovementImmediately() end)
+end
+
+-- Moves this PC's own character to Target. K2_TeleportTo looks for a free spot itself; a few spots around
+-- the host are tried, and last the plain move Nexus 60 uses.
+local function TeleportSelf(Pawn, Target)
+    local Rot = Attempt(function() return Pawn:K2_GetActorRotation() end) or { Pitch = 0, Yaw = 0, Roll = 0 }
+    for _, O in ipairs({ { 0, 0, 0 }, { 150, 0, 0 }, { -150, 0, 0 }, { 0, 150, 0 }, { 0, -150, 0 }, { 0, 0, 100 } }) do
+        local Spot = { X = Target.X + O[1], Y = Target.Y + O[2], Z = Target.Z + O[3] }
+        if Attempt(function() return Pawn:K2_TeleportTo(Spot, Rot) end) == true then
+            StopMovement(Pawn)
+            return true, "K2_TeleportTo"
+        end
+    end
+    local Ok, Err = pcall(function() Pawn:K2_SetActorLocationAndRotation(Target, Rot, false, {}, true) end)
+    if Ok then
+        StopMovement(Pawn)
+        return true, "K2_SetActorLocationAndRotation"
+    end
+    return false, "both teleport calls failed: " .. tostring(Err)
+end
+
+-- The game's own tether, asked for by the guest's PC, as Str4ng3us' mod does. With reason 0, which the
+-- game's biome load trigger sends: a TooFar request dies at once with the distances raised (RE-P050).
+local function AskTether(PC)
+    local C = TetherComponent(PC)
+    if not C then return false, "no tether component on this PC" end
+    local Ok, Err = pcall(function() C:ServerTetherToOtherPlayer(Core.TETHER_REASON) end)
+    return Ok, Ok and "the game's tether" or tostring(Err)
+end
+
+local REASONS = { room = "the host changed rooms", boss = "the host is in the boss room", section = "a new section",
+    floor = "your room was gone", fall = "a fall", key = "by hand" }
+
+local function FollowTick(Now, PC, Pawn, Other, TetherState)
+    local S = { now = Now, inTower = G.inTower, client = G.role == "guest", biome = G.biome, biomeState = G.biomeState,
+        tether = TetherState }
+    if Core.FollowActive(Follow, S.inTower, S.client) then
+        local Map = BiomeMap(PC)
+        local Statics = Cdo(PATH.statics)
+        S.me = Pawn and PawnInfo(Pawn, Map, G.myRoom) or nil
+        S.host = Other and PawnInfo(Other, Map, Follow.hostRoom) or nil
+        S.roomLoaded = function(Room)
+            return Statics and Attempt(function() return Statics:IsRoomLoaded(PC, Room) end)
+        end
+        S.roomIsBoss = function(Room) return Core.IsBossRoomName(RoomName(Map, Room)) end
+        if S.me then G.myRoom = S.me.room end
+    end
+    local Action, Waiting = Core.FollowStep(Follow, S, Set)
+    G.waiting = Waiting
+    if not Action then return end
+    local Why = REASONS[Action.reason] or Action.reason
+    if Action.kind == "teleport" then
+        local Ok, How
+        if Set.method == "tether" and Action.reason ~= "boss" then
+            Ok, How = AskTether(PC)
+        else
+            Ok, How = TeleportSelf(Pawn, Action.target)
+        end
+        Follow.last = string.format("%s: to the host at %s, room %s (%s m away), try %d, %s: %s", Why, Fmt(Action.target),
+            tostring(Action.room), Action.distance and string.format("%.0f", Action.distance / 100) or "?", Action.tries,
+            Ok and "done" or "FAILED", tostring(How))
+        Event("go to host " .. Follow.last)
+        -- Every room change would be one notice too many; the other reasons get one.
+        if Action.reason ~= "room" then
+            Notify(PC, Ok and ("moved you to the host (" .. Why .. ")") or ("could not move you to the host: " .. tostring(How)))
+        end
+        if Ok and Set.fade_fix and Action.reason == "key" and S.tether ~= "TryingToTeleport" and S.tether ~= "TeleportTriggered" then
+            Fade.pending = Fade.pending or { since = Now, seen = "the go key" }
+        end
+    elseif Action.kind == "held" then
+        Follow.last = Follow.last .. "; it held"
+        Event(string.format("go to host (%s): you are %.0f m from the host", Why, (Action.distance or 0) / 100))
+    elseif Action.kind == "not_held" then
+        Follow.last = Follow.last .. string.format("; it did NOT hold (%s m from the host)",
+            Action.distance and string.format("%.0f", Action.distance / 100) or "?")
+        Event("go to host (" .. Why .. "): the move did NOT hold" .. (Action.last and "; given up (README: method)" or "; trying again"))
+        if Action.last then Notify(PC, "the move to the host did not hold; see README, method") end
+    elseif Action.kind == "near" then
+        Follow.last = string.format("%s: already near the host (%.0f m)", Why, (Action.distance or 0) / 100)
+    elseif Action.kind == "give_up" then
+        Follow.last = string.format("%s: given up after %d s: %s", Why, Set.follow_timeout_s, tostring(Action.why))
+        Event("go to host " .. Follow.last)
+        Notify(PC, "could not move you to the host (" .. tostring(Action.why) .. "); " .. Set.go_key .. " tries again")
+    end
+end
+
+-- (c) The black screen ------------------------------------------------------------------------------------
+
+-- The tether's fade is the engine's camera fade, held when finished; StartCameraFade from 1 to 0 with no
+-- hold, or StopCameraFade, lifts it (RE-P047).
+local function FadeIn(PC)
+    local Manager = Attempt(function() return PC.PlayerCameraManager end)
+    if not Valid(Manager) then return false, "no camera manager" end
+    local Ok, Err = pcall(function() Manager:StartCameraFade(1.0, 0.0, 0.3, { R = 0, G = 0, B = 0, A = 1 }, false, false) end)
+    if Ok then return true, "StartCameraFade from black" end
+    local Stopped = pcall(function() Manager:StopCameraFade() end)
+    return Stopped, Stopped and "StopCameraFade" or tostring(Err)
+end
+
+-- A tether that left TeleportTriggered without arriving leaves the screen black: faded back in once the
+-- biome runs again (a section load disables the tether part-way, RE-P046), or after 10 s at the latest.
+local function FadeTick(Now, PC, TetherState)
+    if not Set.fade_fix then
+        Fade.pending = nil
+        return
+    end
+    local Need, Seen = Core.FadeStep(Fade, TetherState, Now)
+    if Need then
+        Fade.pending = { since = Now, seen = Seen }
+        Event("tether " .. tostring(Seen) .. ": the screen stays black in the game; fading it back in")
+    end
+    local P = Fade.pending
+    if P and (G.biomeState == Core.RUNNING or Now - P.since > 10) then
+        Fade.pending = nil
+        local Ok, How = FadeIn(PC)
+        Event("fade in (" .. tostring(P.seen) .. "): " .. (Ok and "done, " or "FAILED, ") .. tostring(How))
+    end
+end
+
+-- (e) The numbers and the panel ------------------------------------------------------------------------
+
+local function PlayMode(PC)
+    local GI = Attempt(function() return Cdo(PATH.engineStatics):GetGameInstance(PC) end)
+    if not Valid(GI) then GI = Attempt(function() return UEHelpers.GetGameInstance() end) end
+    if not Valid(GI) then return nil end
+    local Manager = Attempt(function() return GI:GetTimelessTowerManager() end)
+    if not Valid(Manager) then return nil end
+    local Mode = Attempt(function() return Manager:GetPlayMode() end)
+    return Valid(Mode) and Mode or nil
+end
+
+-- The host's line goes to the guest's controller with the engine's ClientMessage, a reliable client call
+-- whose engine body only prints to the console (RE-P050): it lands in the guest's console log too.
+local function Send(Other, Text)
+    local GuestPC = Attempt(function() return Other.Controller end)
+    if not Valid(GuestPC) then return false, "the guest's controller is not here" end
+    local Ok, Err = pcall(function() GuestPC:ClientMessage(Text, FName("TowerCoop"), 0) end)
+    return Ok, Ok and nil or tostring(Err)
+end
+
+local function StatsTick(Now, PC, Other)
+    if Now - Stats.readAt < 0.5 then return end
+    Stats.readAt = Now
+    local Mode = PlayMode(PC)
+    local Address = Mode and Attempt(function() return Mode:GetAddress() end) or nil
+    if Address ~= nil and Stats.modeAddress ~= nil and Address ~= Stats.modeAddress then
+        Stats.kills, Stats.otherKills = 0, 0 -- a new climb: kills start again
+        Event("a new play mode (a new climb): the kills start again from 0")
+    end
+    if Address ~= nil then Stats.modeAddress = Address end
+    Stats.mine = {
+        kills = Stats.kills,
+        score = Mode and Attempt(function() return tonumber(Mode:GetCurrentScore()) end) or nil,
+        mult = Mode and Attempt(function() return tonumber(Mode:GetCurrentScoreMultiplier()) end) or nil,
+    }
+    if G.role ~= "host" then return end -- the guest's PC has no score to send (RE-P050)
+    local Line = Core.StatsLine(Stats.mine)
+    if not Core.ShouldSend(Stats.sent, Now, Line) then return end
+    local Ok, Why = Send(Other, Core.Encode(Stats.mine, Stats.seq + 1))
+    Stats.sent = { at = Now, line = Ok and Line or Stats.sent.line }
+    if Ok then
+        Stats.seq = Stats.seq + 1
+        Stats.sendProblem = nil
+    elseif Why ~= Stats.sendProblem then
+        Stats.sendProblem = Why
+        Out(nil, "your numbers were not sent to the guest: " .. tostring(Why))
+    end
+end
+
+local function RemovePanel()
+    if Valid(Panel.widget) then pcall(function() Panel.widget:RemoveFromParent() end) end
+    Panel.widget, Panel.text = nil, nil
+end
+
+-- The panel: the game's heading text widget on the viewport, as SpeedrunKit's overlay (RE-101), made again
+-- when a load took it off. nil when the class or the player is not there.
+local function EnsurePanel(PC)
+    local W = Panel.widget
+    if Valid(W) and Attempt(function() return W:IsInViewport() end) == true then return W end
+    RemovePanel()
+    local Class, Lib = Cdo(PATH.widget), Cdo(PATH.widgetLib)
+    if not (Class and Lib) then return nil end
+    W = Attempt(function() return Lib:Create(PC, Class, PC) end)
+    if not Valid(W) then return nil end
+    local Text = Attempt(function() return W.TextWidget end)
+    if Valid(Text) then pcall(function() Text.Justification = 0 end) end
+    pcall(function() W:AddToViewport(1000) end)
+    local Width, Height = 1920, 1080
+    pcall(function()
+        local Size = Cdo(PATH.layoutLib):GetViewportSize(PC)
+        Width, Height = Size.X, Size.Y
+    end)
+    local Corner = Set.panel_corner
+    local Right, Bottom = Corner:find("right", 1, true) ~= nil, Corner:find("bottom", 1, true) ~= nil
+    local Upper = Corner:find("upper", 1, true) ~= nil -- a fifth of the way down, below the game's corner HUD
+    local Middle = not Upper and Corner:find("-", 1, true) == nil
+    pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Middle and 0.5 or (Bottom and 1 or 0) }) end)
+    pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16,
+        Y = Middle and (Height / 2) or (Upper and (Height * 0.2)) or (Bottom and (Height - 16)) or 16 }, true) end)
+    pcall(function() W:SetVisibility(3) end) -- HitTestInvisible: no input
+    local Font = Cdo(PATH.font)
+    if Font then pcall(function() W:SetFontFamily(Font) end) end
+    pcall(function() W:SetFontSize(Set.panel_size) end)
+    pcall(function() W:SetShadowOffset({ X = 2, Y = 2 }) end)
+    pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 }) end)
+    if Valid(Text) then pcall(function() Text:SetJustification(0) end) end
+    Panel.widget, Panel.text = W, nil
+    return W
+end
+
+local function PanelTick(Now, PC)
+    if not (Set.panel and G.inTower and (G.role == "host" or G.role == "guest")) then
+        if Panel.widget then RemovePanel() end
+        return
+    end
+    if Now - Panel.at < 0.5 then return end
+    Panel.at = Now
+    local W = EnsurePanel(PC)
+    if not W then return end
+    local Mine, Partner
+    if G.role == "host" then
+        Mine = Stats.mine
+        Partner = { kills = Stats.otherKills, none = true }
+    else
+        local Line = Stats.partner
+        Mine = { kills = Stats.kills, none = true }
+        Partner = Line and { kills = Line.kills or Stats.otherKills, score = Line.score, mult = Line.mult, at = Line.at }
+            or { kills = Stats.otherKills, waiting = true }
+    end
+    local Text = Core.PanelText(Mine, Partner, Now, G.role == "host" and "Guest" or "Host")
+    if Text ~= Panel.text and pcall(function() W:SetText(FText(Text)) end) then Panel.text = Text end
+end
+
+-- The host is told when the partner goes down: a downed partner left behind breaks the Tower (RE-P046).
+local function DownTick(PC, Other)
+    if G.role ~= "host" or not G.inTower then
+        Down.partner = 0
+        return
+    end
+    local State = Other and Attempt(function() return tonumber(Other.DownedState) end) or 0
+    if State ~= 0 and Down.partner == 0 then
+        Event("your partner is down (state " .. tostring(State) .. ")")
+        Notify(PC, "your partner is down: revive them before you take an elevator")
+    end
+    Down.partner = State or 0
+end
+
+-- The poll ------------------------------------------------------------------------------------------
+
+local function Poll()
+    local Now = os.clock()
+    local PC = LocalController()
+    local Biome, BiomeState = ReadBiome(PC)
+    local WasInTower = G.inTower
+    G.biome, G.biomeState = Biome, BiomeState
+    -- An unreadable biome keeps the last answer, so a load in the middle of the Tower changes nothing.
+    if Biome ~= nil then G.inTower = Core.InTower(Biome) end
+    if G.inTower and not WasInTower then
+        Stats.kills, Stats.otherKills, Stats.partner = 0, 0, nil
+        Event("in the Tower (biome " .. tostring(Biome) .. ")")
+    elseif WasInTower and not G.inTower then
+        Event("out of the Tower (biome " .. tostring(Biome) .. ")")
+    end
+    TetherTick(Now, G.inTower ~= WasInTower)
+    local Pawn = PC and Attempt(function() return PC.Pawn end) or nil
+    if not Valid(Pawn) then Pawn = nil end
+    local Other = (PC and Pawn) and OtherPlayer(PC, Pawn) or nil
+    local Role = (PC and Pawn) and ReadRole(PC, Pawn, Other) or nil
+    if Role ~= nil and Role ~= G.role then
+        Event("this PC is " .. Role .. (Role == "guest" and " (the co-op client)" or (Role == "host" and " (hosting co-op)" or "")))
+        G.role = Role
+    end
+    if not PC then return end
+    local TetherState = ReadTetherState(PC)
+    G.tetherState = TetherState
+    FadeTick(Now, PC, TetherState)
+    FollowTick(Now, PC, Pawn, Other, TetherState)
+    if G.inTower then StatsTick(Now, PC, Other) end
+    PanelTick(Now, PC)
+    DownTick(PC, Other)
+end
+
+-- F on the game thread at the start of an engine tick when UE4SS offers that, as SpeedrunKit does.
+local function AtTick(F)
+    if EGameThreadMethod and EGameThreadMethod.EngineTick and pcall(ExecuteInGameThread, F, EGameThreadMethod.EngineTick) then return end
+    ExecuteInGameThread(F)
+end
+
+local function Loop(Mine)
+    ExecuteWithDelay(POLL_MS, function()
+        AtTick(function()
+            if G.loop ~= Mine then return end
+            local Ok, Err = pcall(Poll)
+            if not Ok then Once("poll:" .. tostring(Err), "the poll stopped on an error (logged once): " .. tostring(Err)) end
+            Loop(Mine)
+        end)
+    end)
+end
+
+-- Hooks -------------------------------------------------------------------------------------------------
+
+local function Hook(Path, Handler)
+    if G.hooks[Path] then return true end
+    local Ok, Err = pcall(RegisterHook, Path, function(Context, A, B, C)
+        local Okay, Problem = pcall(Handler, Context, A, B, C)
+        if not Okay then Once("hook:" .. Path, "hook " .. Path .. ": " .. tostring(Problem) .. " (logged once)") end
+    end)
+    Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+    if Ok then G.hooks[Path] = true end
+    return Ok
+end
+
+-- The host's line, on the guest's PC. It runs in the middle of the game's network work: it only notes
+-- the numbers down.
+local function Heard(Text)
+    local P = Core.Decode(Text)
+    if not P then return false end
+    if Stats.partner and Stats.partner.seq and P.seq <= Stats.partner.seq and P.seq > 1 then return true end -- old or repeated
+    P.at = os.clock()
+    Stats.partner = P
+    Stats.received = Stats.received + 1
+    return true
+end
+
+local function RegisterGameHooks()
+    -- Both players' kills: the adrenaline component's kill handler runs on both PCs for both characters,
+    -- since the death reaches the killer's character everywhere (RE-P050; SpeedrunKit counts its own so
+    -- too). Counted in the Tower only, from its entry or a new climb.
+    Hook(HOOK.killed, function(Context)
+        if not G.inTower then return end
+        local PC = G.pc
+        local Owner = Attempt(function() return Context:get():GetOwner() end)
+        if Valid(PC) and Same(Owner, Attempt(function() return PC.Pawn end)) then
+            Stats.kills = Stats.kills + 1
+        elseif Valid(G.other) and Same(Owner, G.other) then
+            Stats.otherKills = Stats.otherKills + 1
+        end
+    end)
+end
+
+-- The engine's classes are there from the start; ClientMessage carries the host's line to the guest.
+Hook(HOOK.message, function(Context, S)
+    if G.role ~= "guest" then return end
+    Heard(TextOf(S))
+end)
+
+-- The game's classes are not there yet when UE4SS starts the mod, so their hooks and the poll start at the
+-- first pawn restart (ClientRestart), once.
+local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, function()
+    if G.started then
+        ExecuteInGameThread(function() pcall(RegisterGameHooks) end) -- one that failed is tried again
+        return
+    end
+    G.started = true
+    ExecuteInGameThread(function()
+        pcall(RegisterGameHooks)
+        G.loop = G.loop + 1
+        Loop(G.loop)
+        Out(nil, "started: polling every " .. POLL_MS .. " ms")
+    end)
+end)
+if not OkRestart then Out(nil, "hook ClientRestart failed, so nothing will start: " .. tostring(ErrRestart)) end
+
+-- The go key and the console -------------------------------------------------------------------------
+
+-- Arms the go-to-host by hand: the guest is moved as soon as the host's room is loaded here.
+local function GoNow(Ar)
+    local PC = G.pc
+    if G.role ~= "guest" then
+        Out(Ar, "go: only the guest goes to the host, and this PC is " .. tostring(G.role or "not known yet"))
+        if Valid(PC) then Notify(PC, "only the guest goes to the host") end
+        return
+    end
+    if not G.inTower then Out(Ar, "go: not in the Tower; the move is tried anyway") end
+    Core.Arm(Follow, "key", os.clock(), Set, nil)
+    Out(Ar, "go: you go to the host as soon as the host's room is loaded here (up to " .. Set.follow_timeout_s .. " s)")
+end
+
+local function Status(Ar)
+    Out(Ar, string.format("%s, untested. This PC: %s. Biome %s (state %s): %s.", Core.VERSION, tostring(G.role or "not known yet"),
+        tostring(G.biome), tostring(G.biomeState), G.inTower and "in the Tower" or "not in the Tower"))
+    Out(Ar, "tether: " .. Tether.last .. (Tether.override and (" (towercoop tether " .. Tether.override .. ")") or "")
+        .. "; your tether state: " .. tostring(G.tetherState))
+    local Armed = Follow.armed
+    Out(Ar, "go to host: " .. (Set.follow and "on" or "off (the key still works)") .. ", method " .. Set.method .. ", key " ..
+        (Set.go_modifier ~= "none" and (Set.go_modifier .. "+") or "") .. Set.go_key .. "; " ..
+        (Armed and ("waiting (" .. Armed.reason .. "): " .. tostring(G.waiting or Armed.waiting or "...")) or "nothing waiting") ..
+        string.format("; %d done, %d given up; last: %s", Follow.done, Follow.gaveUp, Follow.last))
+    Out(Ar, string.format("black screen fix: %s, %d fade-ins; last %s", Set.fade_fix and "on" or "off", Fade.count, Fade.last))
+    local P = Stats.partner
+    Out(Ar, string.format("panel: %s; kills: you %d, partner %d; your play mode: score %s, x%s; %s%s",
+        Set.panel and "on" or "off", Stats.kills, Stats.otherKills, tostring(Stats.mine.score), tostring(Stats.mine.mult),
+        G.role == "guest" and (P and string.format("the host's line: score %s, x%s, %.0f s ago (%d received)", tostring(P.score),
+            tostring(P.mult), os.clock() - P.at, Stats.received) or "no line from the host yet")
+            or string.format("%d lines sent to the guest", Stats.seq), Stats.sendProblem and ("; sending: " .. Stats.sendProblem) or ""))
+    for _, E in ipairs(G.events) do Out(Ar, "  " .. E) end
+end
+
+RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
+    local Words = {}
+    if type(Parameters) == "table" then
+        for _, P in ipairs(Parameters) do Words[#Words + 1] = tostring(P):lower() end
+    end
+    if #Words == 0 and type(FullCommand) == "string" then
+        for W in FullCommand:gmatch("%S+") do Words[#Words + 1] = W:lower() end
+        table.remove(Words, 1)
+    end
+    local Word, Arg = Words[1] or "status", Words[2]
+    local Ok, Err = pcall(function()
+        if Word == "status" then
+            Status(Ar)
+        elseif Word == "go" then
+            GoNow(Ar)
+        elseif Word == "fadein" then
+            local PC = G.pc
+            local Done, How = false, "no player controller"
+            if Valid(PC) then Done, How = FadeIn(PC) end
+            Out(Ar, "fade in: " .. (Done and "done, " or "FAILED, ") .. tostring(How))
+        elseif Word == "tether" and (Arg == "off" or Arg == "game" or Arg == "auto") then
+            Tether.override = Arg ~= "auto" and Arg or nil
+            TetherTick(os.clock(), true)
+            Out(Ar, "tether: " .. Tether.last .. (Tether.override and "" or " (auto: off in the Tower, the game's outside)"))
+        elseif Word == "panel" and (Arg == "on" or Arg == "off") then
+            Set.panel = Arg == "on"
+            if not Set.panel then RemovePanel() end
+            Out(Ar, "panel " .. Arg .. " for this session")
+        elseif Word == "reload" then
+            LoadSettings(Ar)
+            Tether.checked = -1e9
+            RemovePanel()
+            Out(Ar, "settings.lua read again (a new go key needs a restart)")
+        else
+            Out(Ar, "usage: " .. COMMAND .. " [status|go|fadein|tether off|tether game|tether auto|panel on|panel off|reload]")
+        end
+    end)
+    if not Ok then Out(Ar, COMMAND .. " " .. Word .. " failed: " .. tostring(Err)) end
+    return true
+end)
+
+-- Start ------------------------------------------------------------------------------------------------
+
+LoadSettings(nil)
+
+local OkKey, ErrKey = pcall(function()
+    local K = Key[Set.go_key]
+    if K == nil then error("UE4SS has no key named " .. Set.go_key) end
+    local Handler = function() ExecuteInGameThread(function() pcall(GoNow, nil) end) end
+    local Modifier = ({ shift = "SHIFT", control = "CONTROL", alt = "ALT" })[Set.go_modifier]
+    if Modifier then
+        RegisterKeyBind(K, { ModifierKey[Modifier] }, Handler)
+    else
+        RegisterKeyBind(K, Handler)
+    end
+end)
+Out(nil, "go key " .. (Set.go_modifier ~= "none" and (Set.go_modifier .. "+") or "") .. Set.go_key .. ": " ..
+    tostring(OkKey) .. (OkKey and "" or (" " .. tostring(ErrKey))))
+Out(nil, Core.VERSION .. " loaded, untested: tether " .. (Set.tether_off and "off in the Tower" or "left to the game") ..
+    ", go to host " .. (Set.follow and "on" or "by hand only") .. ", black screen fix " .. (Set.fade_fix and "on" or "off") ..
+    ", panel " .. (Set.panel and "on" or "off") .. "; '" .. COMMAND .. "' for the status")
