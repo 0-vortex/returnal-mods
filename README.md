@@ -13,6 +13,7 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [AtropianBlade](AtropianBlade/) | An experiment: one melee press makes up to three fast slashes, in three versions to compare in the game (fan, hop and circle). Nothing else of the game's melee changes | F4 on or off, F3 the next version; `blade` in the console |
 | [DMJKey](DMJKey/) | Untested, and its key is off at every launch: type `dmj on` in the console. One key for the DMJ, dash, melee and jump at the community macro's timing, with a tag on screen while it is on | the mouse's back thumb button once on; `dmj`, `dmj on`, `dmj off`, `dmj reload` in the console |
 | [CrossoverTweaks](CrossoverTweaks/) | Untested, and it ships switched off: rename its `enabled.txt.off` to `enabled.txt` to try it. Sets twelve engine console variables for loading, streaming and garbage collection, to test against the hitches under CrossOver, and logs the game's and its own value of each | `crossover_tweaks`, `crossover_tweaks off` and `crossover_tweaks on` in the console |
+| [WalkTo](WalkTo/) | Untested. Walks Selene to a point you choose, with the tool the game itself uses at the co-op lobby device: to a mark you set, or to a position, straight or round what is in the way, at a pace you set. A cheat while it runs (no damage, unseen by enemies), so it refuses the daily challenge, the Tower and co-op | `walkto`, `walkto_mark`, `walkto_back`, `walkto_speed`, `walkto_stop` and `walkto_info` in the console |
 
 [BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
 
@@ -86,6 +87,10 @@ docker compose run --rm tc-sim
 docker compose run --rm md-tests
 ```
 
+```bash
+docker compose run --rm wt-tests
+```
+
 - `syntax` parses every `.lua` of every mod as UE4SS would load it: a file that doesn't parse stops its whole mod in game.
 - `luacheck` checks them with [`.luacheckrc`](.luacheckrc): undefined globals (it knows UE4SS's), unused values, shadowed names. Give it paths to check fewer: `docker compose run --rm luacheck SpeedrunKit`.
 - `locals` prints, for every file, the most local variables one of its functions has in scope at once. Lua 5.4 refuses to load a function with more than 200, and SpeedrunKit's `main.lua` is close: check it after adding a top-level `local` there.
@@ -94,6 +99,7 @@ docker compose run --rm md-tests
 - `tc-tests` runs TowerCoop's tests of its decisions, its line to the guest, its panel and its settings.
 - `tc-sim` runs TowerCoop's own `main.lua` on the same stand-in, once as the guest's PC, once as the host's, once alone and once with its gate settings on, in a made-up co-op Tower: rooms that load late, an elevator ride, the boss room, a fall, a broken tether, kills, the host's line, the door, the gates and the lines both PCs send each other's logs. Like `srk-page-sim` it shows TowerCoop's own mistakes, not how the game answers.
 - `md-tests` runs MegaDebug's own `main.lua` on the same stand-in: `md_killall`, `md_onehit` and `megadebug_info`'s boss check, with ordinary enemies and enemies of boss classes, whatever the game's `IsBoss` answers and when a class can't be read, and the refusals in a boss fight and in the Tower. It shows MegaDebug's own mistakes, not what the game does with the calls.
+- `wt-tests` runs WalkTo's own `main.lua` on the same stand-in: the calls of a walk and their order, that every way a walk ends or fails undoes what it changed, and that a refused walk changes nothing. It shows WalkTo's own mistakes, not how the game answers.
 - `docker compose run --rm lua -e 'print(_VERSION)'` runs any Lua 5.4 command in the repo.
 
 The first run builds the image from [`tools/lua/Dockerfile`](tools/lua/Dockerfile): Alpine's Lua 5.4 and luacheck from LuaRocks. The containers mount the repo read-only and have no network.
