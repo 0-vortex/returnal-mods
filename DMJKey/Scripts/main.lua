@@ -11,13 +11,15 @@
 -- is on, a small tag, "DMJKey 0.1.0", shows on screen, so a run's video shows that the key is in use, and
 -- the key presses nothing while the tag isn't on screen.
 --
--- A press as a key makes it (returnal-save-editor RE-P030, read in code, not yet tried from a mod): the
--- ability's spec in PlayerCharacter.AbilitySystemComponent.ActivatableAbilities.Items, found by its class;
--- the engine's ServerSetInputPressed(Handle), which sets the spec's InputPressed and, when the ability runs,
--- calls its InputPressed; then TryActivateAbilityByClass(Class, true) when it doesn't run. The flag comes
--- first because the dash reads it as it starts: without it a dash is always the shortest and a jump always
--- the full one. A release is ServerSetInputReleased(Handle). The spec's InputPressed, read back after each
--- call, shows whether UE4SS passed the handle; the form that worked is kept for the session.
+-- A press as a key makes it (returnal-save-editor RE-P030 and RE-P056, read in code, not yet tried from a
+-- mod): the ability's spec in PlayerCharacter.AbilitySystemComponent.ActivatableAbilities.Items, found by
+-- its class; the engine's ServerSetInputPressed(Handle), which sets the spec's InputPressed and, when the
+-- ability runs, calls its InputPressed; then TryActivateAbilityByClass(Class, true) when it doesn't run.
+-- The flag comes first because the dash reads it as it starts: without it a dash is always the shortest.
+-- The jump's start is the same as a key's, and its release marks the early let-go its height rule reads;
+-- a jump runs until the character lands, so a press in the air reaches its InputPressed (RE-P056). A
+-- release is ServerSetInputReleased(Handle). The spec's InputPressed, read back after each call, shows
+-- whether UE4SS passed the handle; the form that worked is kept for the session.
 --
 -- Timing: every step runs on the game thread at the start of an engine tick, each at the first tick at
 -- least its time after the tick that took the key press, and in order when several are due in one tick
@@ -27,10 +29,12 @@
 --
 -- Refused, nothing pressed, because a direct call skips the game's own input gate (RE-P030): while the tag
 -- isn't on screen; without the player character; on a co-op guest; in the daily challenge; in the Tower
--- unless the game says it is offline; while the game is paused; while a game screen other than the tutorial
--- frame is up; while the game ignores movement input; while the character's control flags are set; while
--- the last press's steps still run. Once a press is under way, each later press checks again and is
--- skipped when one of these comes up; the releases of what was pressed always follow.
+-- unless the game says it is offline; while the game is paused; while the loading screen is up; while a
+-- game screen other than the tutorial frame is up; while the game ignores movement input; while the
+-- character's control flags are set; while the last press's steps still run. Once a press is under way,
+-- each later press checks again and is skipped when one of these comes up; the releases of what was
+-- pressed always follow. The rest the game refuses itself: each of the three abilities tests that the
+-- player is playable (gameplay ready, no cinematic mode, alive) as it starts (RE-P056).
 --
 -- Console commands (README.md):
 --   dmj                status: on or off, the key, the timing, what it reads now, the three abilities' specs
@@ -369,6 +373,7 @@ local function Snapshot()
         S.biome = Biome(PC)
         if S.biome ~= nil and Core.TOWER[S.biome] then S.online = Online(PC) end
         S.paused = Paused(PC, Manager)
+        S.loading = Bool(function() return Find(SCREEN_LIBRARY):IsLoadingScreenVisible(Pawn or PC) end)
         S.screen = TopScreen(Manager)
         S.moveIgnored = Bool(function() return PC:IsMoveInputIgnored() end)
     end
@@ -381,10 +386,10 @@ local function SnapshotText(S)
         if X == false then return "none" end
         return tostring(X)
     end
-    return string.format("tag %s; pawn %s; authority %s; daily challenge %s; biome %s%s; paused %s; top screen %s; "
-        .. "movement input ignored %s; control flags %s", tostring(S.tag), V(S.pawn), tostring(S.authority), tostring(S.challenge),
-        V(S.biome), Core.TOWER[S.biome or -1] and (", online " .. tostring(S.online)) or "", tostring(S.paused), V(S.screen),
-        tostring(S.moveIgnored), V(S.flags))
+    return string.format("tag %s; pawn %s; authority %s; daily challenge %s; biome %s%s; paused %s; loading screen %s; "
+        .. "top screen %s; movement input ignored %s; control flags %s", tostring(S.tag), V(S.pawn), tostring(S.authority),
+        tostring(S.challenge), V(S.biome), Core.TOWER[S.biome or -1] and (", online " .. tostring(S.online)) or "",
+        tostring(S.paused), tostring(S.loading), V(S.screen), tostring(S.moveIgnored), V(S.flags))
 end
 
 -- The abilities ----------------------------------------------------------------------------------
@@ -425,13 +430,16 @@ local function Pressed(Spec)
     return nil
 end
 
--- The handle as the engine's calls take it: a table with its one field, Handle (int32), as UE4SS takes a
--- struct parameter (SpeedrunKit passes its vectors so), or the spec's own Handle struct as read. Which of
--- the two UE4SS 4.0.0 passes here is not known yet (RE-P030's open point). The table comes first: its number
--- is the one read from the spec, so it can't name another ability.
+-- The handle as the engine's calls take it: a table with its one field, Handle (int32), or the spec's own
+-- Handle struct as read. By UE4SS's source both work (RE-P056: a table is filled by its fields' exact
+-- names, a struct of the same type is copied; read on UE4SS's main branch, not its 4.0.0 release). The
+-- table comes first: its number is the one read from the spec, so it can't name another ability. A table
+-- without the number would arrive as handle 0, so the form is not tried when the number can't be read.
 local function HandleArg(Spec, Form)
     if Form == "struct" then return Spec.Handle end
-    return { Handle = math.tointeger(tonumber(Spec.Handle.Handle)) }
+    local Id = math.tointeger(tonumber(Spec.Handle.Handle))
+    if Id == nil then error("the spec's Handle.Handle can't be read as a number") end
+    return { Handle = Id }
 end
 
 -- ServerSetInputPressed or ServerSetInputReleased (Function) on the spec of Ability, with the handle in the

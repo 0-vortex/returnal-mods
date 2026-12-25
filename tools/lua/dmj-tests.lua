@@ -95,7 +95,7 @@ end
 do
     local function Clear()
         return { tag = true, pawn = "BP_PlayerCharacter_C", authority = true, challenge = false, biome = 1, paused = false,
-            screen = false, moveIgnored = false, flags = 0 }
+            loading = false, screen = false, moveIgnored = false, flags = 0 }
     end
     Check("all clear: a press may go", Core.Refusal(Clear()) == nil, Core.Refusal(Clear()))
     local Cases = {
@@ -105,6 +105,7 @@ do
         { "challenge", true, "the daily challenge" }, { "challenge", nil, "can't tell whether the daily challenge" },
         { "biome", nil, "the biome can't be read" },
         { "paused", true, "the game is paused" }, { "paused", nil, "can't tell whether the game is paused" },
+        { "loading", true, "the loading screen is up" }, { "loading", nil, "can't tell whether the loading screen is up" },
         { "screen", "WBP_PauseMenu_C", "a game screen is up (WBP_PauseMenu_C)" }, { "screen", nil, "can't read the game's screens" },
         { "moveIgnored", true, "ignores movement input" }, { "moveIgnored", nil, "can't tell whether the game takes movement" },
         { "flags", 1, "control flags are 1" }, { "flags", 255, "control flags are 255" }, { "flags", nil, "can't read the character's control flags" },
@@ -208,8 +209,8 @@ end
 -- The world the key reads, and what it changes.
 local W = {}
 local function World()
-    W = { authority = true, flags = 0, paused = false, stackPaused = false, top = nil, moveIgnored = false, biome = 1,
-        challenge = false, online = false, x = 0, y = 0, z = 0, vx = 0, vz = 0, located = true }
+    W = { authority = true, flags = 0, paused = false, stackPaused = false, loading = false, top = nil, moveIgnored = false,
+        biome = 1, challenge = false, online = false, x = 0, y = 0, z = 0, vx = 0, vz = 0, located = true }
 end
 World()
 
@@ -242,6 +243,7 @@ local Screens = Fake.Class("TouristScreenManager", nil, {
 }).Make(nil, "TouristScreenManager_0")
 Fake.paths["/Script/HMQScreen.Default__HMQScreenBlueprintLibrary"] = Fake.Class("HMQScreenBlueprintLibrary", nil, {
     GetScreenManager = function() return Screens end,
+    IsLoadingScreenVisible = function() return W.loading end,
 }).Make(nil, "Default__HMQScreenBlueprintLibrary")
 local PauseMenu = Fake.Class("WBP_PauseMenu_C").Make(nil)
 local Tutorial = Fake.Class("WBP_TutorialFrame_C").Make(nil)
@@ -512,6 +514,8 @@ Check("late: dropped", Has(Logged("key: dropped"), "took it up 0.3") and #Calls 
 local Refusals = {
     { "the game is paused", function() W.paused = true end },
     { "the game is paused", function() W.stackPaused = true end },
+    { "the loading screen is up", function() W.loading = true end },
+    { "can't tell whether the loading screen is up", function() W.loading = "yes" end },
     { "a game screen is up (WBP_PauseMenu_C)", function() W.top = PauseMenu end },
     { "co-op guest", function() W.authority = false end },
     { "ignores movement input", function() W.moveIgnored = true end },
@@ -595,6 +599,18 @@ Check("neither: no start", #Of("start") == 0 and Specs.dash.InputPressed == fals
 Check("neither: logged", Has(Logged("key:"), "dash_press +0 ms, tick 0: FAILED, ServerSetInputPressed didn't take (table:")
     and Has(Logged("key:"), "struct: InputPressed still false") and Has(Logged("key:"), "jump_press +33 ms, tick 2: skipped, dash was not pressed"),
     Logged("key:"))
+
+-- A handle whose number can't be read: the table form is not sent (it would arrive as handle 0), and the
+-- struct form is used.
+Reset()
+Run("dmj on")
+Specs.dash.Handle.Handle = "unreadable"
+PressKey(5)
+Fake.Run(1)
+Check("no number: the table form not sent", Of("press", "dash")[1] and Of("press", "dash")[1].form == "struct"
+    and #Of("press") == 3, Order())
+Check("no number: the dash still pressed and started", #Of("start", "dash") == 1 and Of("start", "dash")[1].flag == true, Order())
+Check("no number: logged", Has(Logged("key:"), "dash_press +0 ms, tick 0: ok, ServerSetInputPressed (struct)"), Logged("key:"))
 
 -- A running ability gets the press from the engine, not a second start.
 Reset()

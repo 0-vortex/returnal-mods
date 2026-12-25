@@ -192,6 +192,7 @@ end
 --   biome        the current biome's number
 --   online       the game is connected to its servers (read only in the Tower)
 --   paused       the engine or the screen stack pauses the game
+--   loading      the game's loading screen is up (HMQScreenBlueprintLibrary:IsLoadingScreenVisible, RE-P056)
 --   screen       the class of the top screen of the game's stack, or false for none
 --   moveIgnored  the controller's IsMoveInputIgnored()
 --   flags        the character's control flags (0 lets it move, RE-166)
@@ -214,6 +215,9 @@ function Core.Refusal(S)
     end
     if S.paused ~= false then
         return S.paused == true and "the game is paused" or "can't tell whether the game is paused"
+    end
+    if S.loading ~= false then
+        return S.loading == true and "the loading screen is up" or "can't tell whether the loading screen is up"
     end
     if S.screen ~= false then
         if S.screen == nil then return "can't read the game's screens" end

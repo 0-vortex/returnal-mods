@@ -73,21 +73,26 @@ A press is refused, with nothing pressed, in each case below. The log says which
 - You are a co-op guest. A guest's presses would go to the host, and that path isn't done yet (RE-P030).
 - The daily challenge is running, or you are in the Tower of Sisyphus while the game is online. Both feed online leaderboards. In the Tower offline, the key works.
 - The game is paused, or a game screen is up: a menu, the map, photo mode and so on. The tutorial frame is the one exception, since play goes on under it.
-- The game ignores movement input, or your character's control flags are set, as in some cinematics.
+- The loading screen is up.
+- The game ignores movement input, as in a cinematic, or your character's control flags are set, as during a ledge vault. The game refuses the abilities there itself; the mod only says so first.
 - The game took up the press more than 0.25 s late, as in a hitch.
 
 When one of these comes up while a press is under way, the later presses are skipped, and what was pressed is always let go.
 
 If the game can't answer one of these questions, the press is refused too, and the log says which value couldn't be read.
 
+The game refuses the rest itself. Each of the three abilities, as it starts, tests that you are playable: gameplay ready, no cinematic mode, alive. So cinematics, loads and death need no check of the mod's (RE-P056). One case isn't known to be covered: after a biome gate's teleport, the gate switches your character's input off for a while, and nothing a mod can read shows that. The loading screen or the abilities' own tests may refuse there; the test launch can show it.
+
 ## How a press is made
 
-This is read in code (returnal-save-editor RE-P030, with RE-P012 and RE-153), and not yet tried from a mod. Starting an ability by its class alone is not a press: the dash then always comes out shortest and the jump always full. The engine has a reflected pair that runs the same handlers as a key:
+This is read in code (returnal-save-editor RE-P030 and RE-P056, with RE-P012 and RE-153), and not yet tried from a mod. Starting an ability by its class alone is not a press: the dash then always comes out shortest and the jump always full. The engine has a reflected pair that runs the same handlers as a key:
 
 - **Press:** the ability's spec is found in `PlayerCharacter.AbilitySystemComponent.ActivatableAbilities.Items` by its class (`GA_Dash_C`, `GA_Melee_C`, `GA_Jump_C`). Then `ServerSetInputPressed(Handle)` sets the spec's `InputPressed` and, if the ability is running, calls its `InputPressed`. If it isn't running, `TryActivateAbilityByClass(Class, true)` starts it. The flag comes first, as the engine does it, because the dash reads it as it starts.
 - **Release:** `ServerSetInputReleased(Handle)`.
 
-Which form of the handle UE4SS 4.0.0 passes is not known yet. The mod tries a table `{ Handle = n }` first, then the spec's own `Handle` struct. It reads the spec's `InputPressed` back after each call and keeps, for the session, the form that worked. `dmj` says which one did.
+The jump starts the way a key starts it, and its release marks the early let-go that its height rule reads. A jump runs until you land, so a press in the air reaches its `InputPressed`: the second jump, where the game allows one (RE-P056).
+
+By UE4SS's source, both forms of the handle work: a table is filled by its fields' names, and a struct of the same type is copied (RE-P056, read on UE4SS's main branch, not in its 4.0.0 release). The mod tries a table `{ Handle = n }` first, then the spec's own `Handle` struct. It reads the spec's `InputPressed` back after each call and keeps, for the session, the form that worked. `dmj` says which one did.
 
 What still differs from the game's own keys:
 
@@ -134,11 +139,11 @@ From the repo's root, with Docker running:
 docker compose run --rm dmj-tests
 ```
 
-It runs 70 checks of the decisions (`Scripts/dmj_core.lua`). Then it runs 91 checks of the real `main.lua` on the repo's stand-in for UE4SS ([`tools/lua/fake/`](../tools/lua/fake/)), in a simulated game made in [`tools/lua/dmj-tests.lua`](../tools/lua/dmj-tests.lua): engine ticks of 1/60 s, an ability system that answers the engine's calls as RE-P030 reads them, and a crude model of the three abilities. The checks cover the six steps' order and ticks, each flag set before its start, the releases, both handle forms, every refusal, the tag and the test commands. They show the mod's own mistakes, not what the game does with the calls. `syntax`, `luacheck` and `locals` cover DMJKey's files too (the [repo README](../README.md#checking-the-lua-scripts)).
+It runs 72 checks of the decisions (`Scripts/dmj_core.lua`). Then it runs 96 checks of the real `main.lua` on the repo's stand-in for UE4SS ([`tools/lua/fake/`](../tools/lua/fake/)), in a simulated game made in [`tools/lua/dmj-tests.lua`](../tools/lua/dmj-tests.lua): engine ticks of 1/60 s, an ability system that answers the engine's calls as RE-P030 reads them, and a crude model of the three abilities. The checks cover the six steps' order and ticks, each flag set before its start, the releases, both handle forms, every refusal, the tag and the test commands. They show the mod's own mistakes, not what the game does with the calls. `syntax`, `luacheck` and `locals` cover DMJKey's files too (the [repo README](../README.md#checking-the-lua-scripts)).
 
 ## Credits
 
-The idea and the timing come from dilirity's [returnal-dmj](https://github.com/dilirity/returnal-dmj), an AutoHotkey macro (May 2025) whose sequence its author credits to a post on r/Returnal. DMJKey uses its six times and none of its code. The way to press comes from the returnal-save-editor project's reverse engineering: RE-P030, RE-P012, RE-153 and RE-175 to RE-177 for the abilities, and RE-166 and RE-167 for the screen stack. The tag follows SpeedrunKit's overlay, and the screen-stack lookup follows MegaDebug.
+The idea and the timing come from dilirity's [returnal-dmj](https://github.com/dilirity/returnal-dmj), an AutoHotkey macro (May 2025) whose sequence its author credits to a post on r/Returnal. DMJKey uses its six times and none of its code. The way to press comes from the returnal-save-editor project's reverse engineering: RE-P030, RE-P012, RE-153 and RE-175 to RE-177 for the abilities, RE-166 and RE-167 for the screen stack, and RE-P056 for the jump, the handle and the guard. The tag follows SpeedrunKit's overlay, and the screen-stack lookup follows MegaDebug.
 
 ## Changes
 
