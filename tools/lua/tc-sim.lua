@@ -833,6 +833,8 @@ if Scenario == "guest" then
     Check("a ticked copy's doors are the game's: not opened twice", RoomScript.__opened == 2
         and Logged("boss: the room's doors were opened by the game itself on this PC (his copy is ticked)") ~= nil)
     Check("no search of the game's objects through all of it (0.9.6)", #Fake.searches == SearchesAtStart, SearchNames(SearchesAtStart))
+    Check("once a minute, what the mod ran, in this log and the host's (0.9.6)", Logged("activity: ") ~= nil
+        and Logged("ms each on average") ~= nil and AnyLine(LogLines(W.signals), "activity", "hook calls") ~= nil, Logged("activity: "))
     -- A boss whose begin play came before his hook (his room shown within a poll of his class loading): looked
     -- for once in his room (0.9.6).
     rawset(Boss, "__alive", false)
@@ -882,8 +884,13 @@ if Scenario == "guest" then
     Check("a transition still running after 15 s still holds the follow", Distance(Me.__pos, Other.__pos) > 5000)
     Fake.Run(7)
     Check("after 20 s it is taken as a leftover and the follow goes (0.9.6)", Distance(Me.__pos, Other.__pos) < 600
-        and Logged("an instant transition has run on this PC for 20 s: taken as a leftover, the follow no longer waits for it") ~= nil,
+        and Logged("an instant transition has run on this PC for 20 s: taken as a leftover, waited for no more until it stops") ~= nil,
         Distance(Me.__pos, Other.__pos))
+    -- The same leftover holds no later move: it is marked by its object until it is seen stopped (0.9.6).
+    Me.__pos = { X = Other.__pos.X + 6000, Y = Other.__pos.Y, Z = Other.__pos.Z }
+    KeyOf("F3").handler()
+    Fake.Run(1.5)
+    Check("a leftover holds no later move", Distance(Me.__pos, Other.__pos) < 600, Distance(Me.__pos, Other.__pos))
     E2.InstantTransitionActive = false
     -- A cinematic mode left on: the follow's own wait counts it, and the lift's checks (which leave the
     -- cinematic out) don't start that count again (0.9.6).
@@ -894,7 +901,7 @@ if Scenario == "guest" then
     Check("a cinematic still on after 15 s still holds the follow", Distance(Me.__pos, Other.__pos) > 5000)
     Fake.Run(7)
     Check("after 20 s it no longer does", Distance(Me.__pos, Other.__pos) < 600
-        and Logged("a cinematic has run on this PC for 20 s: taken as a leftover, the follow no longer waits for it") ~= nil,
+        and Logged("a cinematic has run on this PC for 20 s: taken as a leftover, waited for no more until it stops") ~= nil,
         Distance(Me.__pos, Other.__pos))
     Me.bCinematicMode = nil
     Check("an ordinary elevator gets no phase mark", E2.__phaseMarked == nil)
@@ -1357,11 +1364,11 @@ elseif Scenario == "host" then
     Check("once each", (function() Fake.Run(5); return Back.Inventory.__added == 350 and Back.Inventory.__items == 4 and Back.__gunGiven == 1 end)())
     -- The partner drops again, comes back, and drops once more before their save data reaches the host: the kept
     -- obolites are kept for their next character, not taken for the 0 of the one that went (0.9.6).
-    local function Rejoin(Name)
+    local function Rejoin(Name, PocketCount)
         local New = Pawn(Name, { X = 2000, Y = 0, Z = 0 }, 3)
         Loadout(New, 0, 15, 3)
         New.CurrentGun = Gun(Pistol, 0, {}, {})
-        Pockets(New, 2)
+        Pockets(New, PocketCount or 2)
         New.Inventory.__money = 0
         New.Inventory.SaveData.UnlockedItems = Fake.Array({})
         New.PlayerState = Back.PlayerState -- the same player's state here, so their TowerCoop's hello stands
@@ -1386,9 +1393,13 @@ elseif Scenario == "host" then
     Drop(Back2)
     Fake.Run(2.5)
     Check("dropped again before its save data: the obolites kept for the next one",
-        Logged("obolites NOT given back yet: their character went first (350 kept for their next one)") ~= nil)
-    local Back3 = Rejoin("OtherFourth")
+        Logged("obolites NOT given back yet: their character went first (350 kept for their next rejoin)") ~= nil)
+    -- The resin's class goes from memory for good while they are away: it takes no pocket of the one there is (0.9.6).
+    rawset(Resin, "__alive", false)
+    local Back3 = Rejoin("OtherFourth", 1)
     Fake.Run(6)
+    Check("a kept kind whose class is gone takes no pocket: the other one gets it", PocketText(Back3) == "BP_Consumable_Syringe_C x1"
+        and Logged("1 of 4 items into 1 pockets (their class is gone: BP_Consumable_Resin)") ~= nil, PocketText(Back3))
     Back3.Inventory.SaveData.UnlockedItems = Fake.Array({ "BP_Gun_Pistol_C" })
     Fake.Run(2.5)
     Check("and given to that one once its save data is in", Back3.Inventory.__added == 350, Back3.Inventory.__added)
@@ -1406,6 +1417,8 @@ elseif Scenario == "host" then
     Back5.Inventory.SaveData.UnlockedItems = Fake.Array({})
     Back5.PlayerState, Back5.Controller = Back.PlayerState, Back4.Controller
     rawset(Back4, "__alive", false)
+    W.other = nil -- the new character comes a few seconds after the old one goes
+    Fake.Run(4.5)
     W.other = Back5
     Fake.Run(2.5)
     Check("a level load before the save data: the obolites wait for the new character's", Back4.Inventory.__added == nil
@@ -1727,6 +1740,10 @@ elseif Scenario == "gates" then
     Check("one that has not fired is not, and finds no tether when it does", (Gate3.__released or 0) == 0
         and Gate3.BiomeTransitionTetherTrigger == nil and rawget(T3, "__alive") == false)
     Check("alone again: the door is the game's", Condition.RequiresMultiplayer == false and DoorNode.AllowMultiplePlayers == false)
+    Check("and each value put back is logged", Logged("the Tower's door: RequiresMultiplayer put back to false") ~= nil
+        and Logged("the Tower's door: AllowMultiplePlayers put back to false") ~= nil)
+    local GatesAlone = table.concat(Fake.Command("redux_coop gates") or {}, "\n")
+    Check("redux_coop gates shows a condition that reads false as false", GatesAlone:find("its condition's RequiresMultiplayer false", 1, true) ~= nil, GatesAlone)
     Check("alone again: the door room's triggers are host-only", Load1.CanBeTriggeredByClient == false and Gate1.CanBeTriggeredByClient == false)
     Check("alone again: no tether trigger", Gate1.BiomeTransitionTetherTrigger == nil)
 else -- solo
@@ -1789,6 +1806,15 @@ else -- solo
     W.biome = 2
     Fake.Run(0.6)
     Check("a new biome leaves the Chronosis in place", rawget(D3, "__alive") ~= false)
+    -- The helper gives no biome manager for a while: one search for it with this controller, and no more (0.9.6).
+    local Helper = rawget(Fake.paths["/Script/Returnal.Default__TouristHelperLibrary"], "__methods")
+    local GetManager = Helper.GetBiomeManager
+    Helper.GetBiomeManager = function() return nil end
+    local BiomeSearches0 = Count("search: every object, for BiomeManager")
+    Fake.Run(70)
+    Check("no biome manager from the helper: one search for it with this controller, not every 30 s",
+        Count("search: every object, for BiomeManager") == BiomeSearches0 + 1, Count("search: every object, for BiomeManager") - BiomeSearches0)
+    Helper.GetBiomeManager = GetManager
     W.biome = 1
     Fake.Run(3)
     Check("alone: no panel", Panel() == nil)
@@ -1831,10 +1857,12 @@ Check("status: what was found at begin play", StatusLines[2] and StatusLines[2]:
     and StatusLines[2]:find("hooks: node in, trigger in", 1, true) ~= nil, StatusLines[2])
 -- No search of the game's objects runs on a timer (0.9.6): after the start, only the ones a key or command asks
 -- for (the co-op key's look for a Chronosis in use) and the boss fallback the guest's scenario sets up.
-local Allowed = { BP_SocialLobbyDevice_C = true, BP_TTBoss_C = Scenario == "guest" }
-local Timed = {}
+local Allowed = { BP_SocialLobbyDevice_C = 99, BP_TTBoss_C = Scenario == "guest" and 1 or 0, BiomeManager = Scenario == "solo" and 1 or 0 }
+local Timed, Seen = {}, {}
 for i = SearchesAtStart + 1, #Fake.searches do
-    if not Allowed[Fake.searches[i].name] then Timed[#Timed + 1] = Fake.searches[i].name .. " at " .. Fake.searches[i].at end
+    local Name = Fake.searches[i].name
+    Seen[Name] = (Seen[Name] or 0) + 1
+    if Seen[Name] > (Allowed[Name] or 0) then Timed[#Timed + 1] = Name .. " at " .. Fake.searches[i].at end
 end
 Check("no search of the game's objects on a timer, from start to end (0.9.6)", #Timed == 0, table.concat(Timed, ", "))
 Check("usage on a wrong word", (Fake.Command("redux_coop fly") or {})[1]:find("usage", 1, true) ~= nil)

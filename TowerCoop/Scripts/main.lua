@@ -91,7 +91,7 @@ local G = { started = false, loop = 0, hooks = {}, pc = nil, other = nil, cdos =
 local Tether = { asset = nil, assetAddress = nil, game = nil, ours = false, override = nil, checked = -1e9, last = "not checked yet" }
 local Follow = Core.NewFollow()
 local Fade = Core.NewFade()
-Fade.waits = {} -- who waits on what the game is moving -> { since, stale } (Fade.Busy)
+Fade.waits, Fade.leftover = {}, {} -- who waits -> { since, key, at }; leftover object -> what (Fade.Busy)
 local Stats = { kills = 0, otherKills = 0, mine = {}, partner = nil, sent = { at = nil, line = nil }, seq = 0, readAt = -1e9,
     modeAddress = nil, sendProblem = nil, received = 0 }
 local Panel = { widget = nil, text = nil, at = -1e9 }
@@ -99,6 +99,9 @@ local Down = { partner = 0 }
 -- The game's actors the mod uses, noted at their begin play: kind -> address -> { obj, name, at } (0.9.6,
 -- "What the mod finds", below). new[kind] is set when one is added.
 local Found = { elevator = {}, door = {}, enter = {}, load = {}, portal = {}, boss = {}, new = {} }
+-- What the mod ran in the current minute, for the activity line (0.9.6): polls and their time, hook callbacks,
+-- begin-play notes, searches of every object, and events (each a change the mod made or saw).
+G.act = { since = nil, polls = 0, time = 0, longest = 0, hooks = 0, notes = 0, searches = 0, events = 0, last = "none yet" }
 
 -- Output and small helpers ---------------------------------------------------------------------------
 
@@ -128,6 +131,7 @@ end
 
 -- The last events, for the status; each also goes to the partner's log (0.6.0).
 local function Event(Message)
+    G.act.events = G.act.events + 1
     Out(nil, Message)
     table.insert(G.events, 1, os.date("%H:%M:%S") .. ": " .. Message)
     if #G.events > 8 then G.events[9] = nil end
@@ -142,6 +146,23 @@ local function Attempt(F)
     local Ok, Value = pcall(F)
     if Ok then return Value end
     return nil
+end
+
+-- A search of every object in memory (FindFirstOf, or FindAllOf's list): never on a timer, only a one-off for a
+-- reason, and each one is named in the log and counted in the activity line (0.9.6).
+function Found.Search(ClassName, Why, First)
+    G.act.searches = G.act.searches + 1
+    Out(nil, "search: every object, for " .. ClassName .. " (" .. Why .. ")")
+    if First then return Attempt(function() return FindFirstOf(ClassName) end) end
+    return Attempt(function() return FindAllOf(ClassName) end) or {}
+end
+
+-- A hook's callback, counted in the activity line.
+function Found.Counted(F)
+    return function(...)
+        G.act.hooks = G.act.hooks + 1
+        return F(...)
+    end
 end
 
 local function Same(A, B)
@@ -260,6 +281,8 @@ local function LocalController()
     -- The engine lasts as long as the game: found once (UEHelpers.GetEngine's own search).
     if not Valid(G.engine) and Now - (G.engineLooked or -1e9) >= 10 then
         G.engineLooked = Now
+        G.act.searches = G.act.searches + 1
+        Out(nil, "search: every object, for the Engine (UEHelpers.GetEngine, which keeps it: no controller yet)")
         G.engine = Attempt(function() return UEHelpers.GetEngine() end)
     end
     local World = Valid(G.engine) and Attempt(function() return G.engine.GameViewport.World end) or nil
@@ -316,12 +339,14 @@ local function ReadBiome(PC)
     local Helpers = Cdo(PATH.helpers)
     if Helpers and PC then Manager = Attempt(function() return Helpers:GetBiomeManager(PC) end) end
     if not Valid(Manager) then
-        -- A search, so only with a controller (not on a menu) and at most every 30 s.
-        if PC and not Valid(G.biomeManager) and os.clock() - (G.biomeManagerLooked or -1e9) > 30 then
-            G.biomeManagerLooked = os.clock()
-            G.biomeManager = Attempt(function() return FindFirstOf("BiomeManager") end)
+        -- A search, so once per controller (a new world, or the title screen), never on a timer; the manager it
+        -- finds is kept with its name (0.9.6).
+        if PC and G.biomeSearchedFor ~= PC and not StillIs(G.biomeManager, G.biomeManagerName) then
+            G.biomeSearchedFor = PC
+            G.biomeManager = Found.Search("BiomeManager", "the helper gave no biome manager for this controller", true)
+            G.biomeManagerName = NameOf(G.biomeManager)
         end
-        Manager = G.biomeManager
+        Manager = StillIs(G.biomeManager, G.biomeManagerName) and G.biomeManager or nil
     end
     if not Valid(Manager) then return nil, nil end
     return Attempt(function() return tonumber(Manager:GetCurrentBiome()) end),
@@ -520,14 +545,14 @@ local function TeleportSelf(Pawn, Target)
         if Attempt(function() return Pawn:K2_TeleportTo(Spot, Rot) end) == true then
             StopMovement(Pawn)
             KeepSafeSpot(Pawn, Spot, Rot)
-            return true, "K2_TeleportTo" .. AfterMove(Pawn)
+            return true, "K2_TeleportTo, momentum stopped, safe spot set" .. AfterMove(Pawn)
         end
     end
     local Ok, Err = pcall(function() Pawn:K2_SetActorLocationAndRotation(Target, Rot, false, {}, true) end)
     if Ok then
         StopMovement(Pawn)
         KeepSafeSpot(Pawn, Target, Rot)
-        return true, "K2_SetActorLocationAndRotation" .. AfterMove(Pawn)
+        return true, "K2_SetActorLocationAndRotation, momentum stopped, safe spot set" .. AfterMove(Pawn)
     end
     return false, "both teleport calls failed: " .. tostring(Err)
 end
@@ -632,48 +657,57 @@ local function FadeIn(PC, Screen)
     return Stopped and ScreenOk, (Stopped and "StopCameraFade" or tostring(Err)) .. Also
 end
 
--- What the game is moving on this PC: a ride or an instant transition on its copy of any Tower elevator
--- (RE-P066, RE-P067), or Pawn's cinematic mode. Read from the elevators noted at their begin play, never a
--- search (0.9.6). Its name, or nil.
+-- What the game is moving on this PC, as a list of { key, what }: a ride or an instant transition on its copy of
+-- any Tower elevator (RE-P066, RE-P067), and with Pawn its cinematic mode. Read from the elevators noted at their
+-- begin play, never a search (0.9.6).
 function Fade.Moving(Pawn)
-    local What = Fade.Transition()
-    if What then return What end
-    Found.Each("elevator", function(E)
-        if not What and Valid(Attempt(function() return E.RoutePlayer end)) then What = "an elevator ride" end
+    local List = {}
+    Found.Each("elevator", function(E, Entry)
+        if Attempt(function() return E.InstantTransitionActive end) == true then
+            List[#List + 1] = { key = Entry.name, what = "an instant transition" }
+        elseif Valid(Attempt(function() return E.RoutePlayer end)) then
+            List[#List + 1] = { key = Entry.name, what = "an elevator ride" }
+        end
     end)
-    if not What and Pawn and Attempt(function() return Pawn.bCinematicMode end) == true then What = "a cinematic" end
-    return What
+    if Pawn and Attempt(function() return Pawn.bCinematicMode end) == true then
+        List[#List + 1] = { key = "cinematic " .. tostring(NameOf(Pawn)), what = "a cinematic" }
+    end
+    return List
 end
 
--- An instant transition running on any elevator copy here (a Pylioid portal's, RE-P067), or nil.
+-- An instant transition running on any elevator copy here (a Pylioid portal's, RE-P067), not a leftover; or nil.
 function Fade.Transition()
-    local What = nil
-    Found.Each("elevator", function(E)
-        if not What and Attempt(function() return E.InstantTransitionActive end) == true then What = "an instant transition" end
-    end)
-    return What
+    for _, B in ipairs(Fade.Moving(nil)) do
+        if B.what == "an instant transition" and not Fade.leftover[B.key] then return B.what end
+    end
+    return nil
 end
 
--- The same as a wait, for Who ("the follow", "the fade-in", "the 8 s lift"): what has gone on for
--- Core.BUSY_STALE_SECONDS is taken as a leftover whose end was skipped, and waited for no more, so nothing is
--- held off for ever (0.9.6). Each waiter keeps its own count, as each asks with or without the cinematic, and
--- a count starts again when what runs changes or the waiter has not asked for a while (a new wait).
+-- The same as a wait, for Who ("the follow", "the fade-in", "the 8 s lift"). What has run Core.BUSY_STALE_SECONDS
+-- on end is taken as a leftover whose end was skipped: it is marked, by its own object, and no wait holds for it
+-- again until it is seen stopped, so nothing is held off for ever, nor twice by one leftover (0.9.6). Each waiter
+-- counts on its own, as each asks with or without the cinematic; a count starts again when what runs changes or
+-- the waiter has not asked for a while (a new wait).
 function Fade.Busy(Now, Pawn, Who)
-    local What = Fade.Moving(Pawn)
-    if not What then
-        Fade.waits[Who] = nil
-        return false
+    local List = Fade.Moving(Pawn)
+    local Running = {}
+    for _, B in ipairs(List) do Running[B.key] = true end
+    for Key in pairs(Fade.leftover) do -- seen stopped: forgiven (a cinematic only by an asker that looks at it)
+        if not Running[Key] and (Pawn or not Key:find("^cinematic ")) then Fade.leftover[Key] = nil end
     end
-    local W = Fade.waits[Who]
-    if not W or W.what ~= What or Now - W.at > 3 then W = { since = Now, stale = false, what = What } end
-    W.at = Now
-    Fade.waits[Who] = W
-    if not Core.BusyStale(W.since, Now) then return true end
-    if not W.stale then
-        W.stale = true
-        Event(string.format("%s has run on this PC for %d s: taken as a leftover, %s no longer waits for it", What,
-            Core.BUSY_STALE_SECONDS, tostring(Who)))
+    for _, B in ipairs(List) do
+        if not Fade.leftover[B.key] then
+            local W = Fade.waits[Who]
+            if not W or W.key ~= B.key or Now - W.at > 3 then W = { since = Now, key = B.key } end
+            W.at = Now
+            Fade.waits[Who] = W
+            if not Core.BusyStale(W.since, Now) then return true end
+            Fade.leftover[B.key], Fade.waits[Who] = B.what, nil
+            Event(string.format("%s has run on this PC for %d s: taken as a leftover, waited for no more until it stops",
+                B.what, Core.BUSY_STALE_SECONDS))
+        end
     end
+    Fade.waits[Who] = nil
     return false
 end
 
@@ -773,7 +807,10 @@ local function StatsTick(Now, PC, Other)
 end
 
 local function RemovePanel()
-    if StillIs(Panel.widget, Panel.name) then pcall(function() Panel.widget:RemoveFromParent() end) end
+    if StillIs(Panel.widget, Panel.name) then
+        pcall(function() Panel.widget:RemoveFromParent() end)
+        Out(nil, "panel: taken off the screen")
+    end
     Panel.widget, Panel.text, Panel.name = nil, nil, nil
 end
 
@@ -810,6 +847,7 @@ local function EnsurePanel(PC)
     pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 }) end)
     if Valid(Text) then pcall(function() Text:SetJustification(0) end) end
     Panel.widget, Panel.text, Panel.name = W, nil, NameOf(W)
+    Out(nil, "panel: put on the screen, " .. Corner)
     return W
 end
 
@@ -892,6 +930,7 @@ function Found.Note(Object)
     if Had and Had.name == Name and Kind ~= "boss" then return Kind end
     Found[Kind][Address] = { obj = Object, name = Name, at = os.clock() }
     Found.new[Kind] = true
+    G.act.notes = G.act.notes + 1
     -- His full name holds his room level's package name, whose _b<n> must be the same on both PCs for the host's
     -- copy to reach the guest's (RE-P068 1e): each PC's goes to both logs.
     if Kind == "boss" then Event("boss: noted at his begin play on this PC: " .. Name) end
@@ -923,19 +962,21 @@ function Found.HookTick(Now)
             if Address == nil then
                 B.fn = nil -- its class is not in memory (now, or any more)
             elseif Address ~= B.fn then
-                if B.ids then pcall(UnregisterHook, B.path, B.ids[1], B.ids[2]) end
-                local Ok, Pre, Post = pcall(RegisterHook, B.path, function(Context)
+                local Again = B.ids ~= nil
+                if Again then pcall(UnregisterHook, B.path, B.ids[1], B.ids[2]) end
+                local Ok, Pre, Post = pcall(RegisterHook, B.path, Found.Counted(function(Context)
                     pcall(function() Found.Note(Context:get()) end)
-                end)
+                end))
                 if Ok then
                     B.fn, B.ids = Address, { Pre, Post }
                     local Before = 0
                     if B.search then
-                        for _, O in ipairs(Attempt(function() return FindAllOf(B.search) end) or {}) do
+                        for _, O in ipairs(Found.Search(B.search, "what began play before its hook went in")) do
                             if Valid(O) and Found.Note(O) then Before = Before + 1 end
                         end
                     end
-                    Out(nil, "hook " .. B.path .. ": true" .. (B.search and (", " .. Before .. " already there") or ""))
+                    Out(nil, "hook " .. B.path .. ": true" .. (B.search and (", " .. Before .. " already there") or "")
+                        .. (Again and " (again: its class was loaded anew)" or ""))
                 else
                     Once("begin:" .. Key .. ":" .. tostring(Pre), "hook " .. B.path .. ": false (" .. tostring(Pre) .. "); tried again")
                 end
@@ -987,7 +1028,10 @@ local function ClassOf(Package)
     for _, Asset in ipairs({ Package .. "." .. Package:match("([^/]+)$"), Path }) do
         local Ok, Err = pcall(LoadAsset, Asset)
         Class = Cdo(Path)
-        if Class then return Class end
+        if Class then
+            Out(nil, "loaded " .. Asset .. " (its class was not in memory)")
+            return Class
+        end
         Why = Why or (Ok and ("LoadAsset " .. Asset .. " found nothing") or tostring(Err))
     end
     return nil, Why
@@ -1006,7 +1050,7 @@ local function SetKept(Object, Field, Value, What, Gate, Kind)
     local Key = Address .. ":" .. Field
     local Had = Gates.changed[Key]
     if Had == nil or Had.name ~= Name then
-        Gates.changed[Key] = { object = Object, name = Name, field = Field, original = Now, gate = Gate, kind = Kind }
+        Gates.changed[Key] = { object = Object, name = Name, field = Field, original = Now, gate = Gate, kind = Kind, what = What }
     end
     pcall(function() Object[Field] = Value end)
     local Back = Attempt(function() return Object[Field] end)
@@ -1015,11 +1059,17 @@ local function SetKept(Object, Field, Value, What, Gate, Kind)
     return Back == Value
 end
 
--- Puts back every value the mod set for which Keep says no, to an object that is still the one it was.
+-- Puts back every value the mod set for which Keep says no, to an object that is still the one it was; each
+-- one logged (0.9.6).
 local function PutBack(Keep)
     for Key, C in pairs(Gates.changed) do
         if not Keep(C) then
-            if StillIs(C.object, C.name) then pcall(function() C.object[C.field] = C.original end) end
+            if StillIs(C.object, C.name) then
+                local Ok = pcall(function() C.object[C.field] = C.original end)
+                Event(string.format("%s: %s put back to %s%s", tostring(C.what), C.field, tostring(C.original), Ok and "" or " (FAILED)"))
+            else
+                Out(nil, tostring(C.what) .. ": " .. C.field .. " not put back: its object is gone with its room")
+            end
             Gates.changed[Key] = nil
         end
     end
@@ -1186,7 +1236,7 @@ HookGateWaits = function()
     end
     local function Try(Field, Name, Handler)
         if GateHooks[Field] then return end
-        local Ok, Err = pcall(RegisterHook, Base .. ":" .. Name, Handler)
+        local Ok, Err = pcall(RegisterHook, Base .. ":" .. Name, Found.Counted(Handler))
         GateHooks[Field] = Ok
         if Ok then
             Out(nil, "hook " .. Base .. ":" .. Name .. ": true")
@@ -1247,9 +1297,14 @@ local function TendGates(Now, PC, Host)
         end
         if Host and not IsBusy then
             if T.gate == "TT" and T.box then
-                local A, Z = GateLanding(T.gate, T.box, Attempt(function() return PC.Pawn end))
+                local A, Z, Point = GateLanding(T.gate, T.box, Attempt(function() return PC.Pawn end))
                 pcall(function() T.actor.TetherTeleportLocation = Core.ToLocal(T.box.center, T.box.yaw, A) end)
                 pcall(function() T.actor.TetherTeleportLocation2 = Core.ToLocal(T.box.center, T.box.yaw, Z) end)
+                -- Logged when it has moved 1 m or more, at most every 10 s (it follows the host's safe spot).
+                if Point and (not T.landingLogged or (Core.Distance(T.landingLogged, Point) or 0) >= 100) and Now - (T.landingAt or -1e9) >= 10 then
+                    T.landingLogged, T.landingAt = Point, Now
+                    Out(nil, "gate TT: its landing follows the host's safe spot, now " .. Fmt(Point))
+                end
             end
         end
     end
@@ -1292,6 +1347,8 @@ local function GatesTick(Now, PC)
                 pcall(function() Enter.BiomeTransitionTetherTrigger = nil end)
             end
             if Mine then pcall(function() T.actor:K2_DestroyActor() end) end
+            Event("gate " .. T.gate .. ": its tether trigger " .. (Mine and "removed" or "is gone") .. " ("
+                .. (not Ours and "its gate is gone" or (not Mine and "with its room" or "no longer wanted: not the host, or gate_tether off")) .. ")")
             Gates.tethers[Address] = nil
         end
     end
@@ -1318,9 +1375,10 @@ local function GatesStatus(Ar)
         Set.gate_tether and "on" or "off", Set.client_triggers, Found.HookText()))
     Found.Each("door", function(D)
         local C = Attempt(function() return D.BPC_InteractConditionMultiplayer end)
+        local Requires = "(no condition)"
+        if Valid(C) then Requires = tostring(Attempt(function() return C.RequiresMultiplayer end)) end
         Out(Ar, "  the door: AllowMultiplePlayers " .. tostring(Attempt(function() return D.AllowMultiplePlayers end)) ..
-            ", its condition's RequiresMultiplayer " .. tostring(Valid(C) and Attempt(function() return C.RequiresMultiplayer end) or "(no condition)") ..
-            " at " .. Fmt(Location(D)))
+            ", its condition's RequiresMultiplayer " .. Requires .. " at " .. Fmt(Location(D)))
     end)
     for _, Kind in ipairs({ "enter", "load" }) do
         Found.Each(Kind, function(T, _, Address)
@@ -1364,7 +1422,7 @@ end
 
 -- A Chronosis in use anywhere in the world, and its state; nil when none is.
 local function ChronosisInUse()
-    for _, D in ipairs(Attempt(function() return FindAllOf("BP_SocialLobbyDevice_C") end) or {}) do
+    for _, D in ipairs(Found.Search("BP_SocialLobbyDevice_C", "a Chronosis in use, at the co-op key")) do
         local State = Valid(D) and DeviceState(D) or nil
         if State and State >= IN_USE then return D, State end
     end
@@ -1403,6 +1461,7 @@ local function UseChronosis(PC, Device, Try, Tries)
         return
     end
     pcall(function() Device:OnInteract(PC) end)
+    if Tries > 0 then Out(nil, "coop: the Chronosis used again (try " .. (Tries + 1) .. " of 10, it opens only once the game is online)") end
     ExecuteWithDelay(2000, function()
         ExecuteInGameThread(function() UseChronosis(PC, Device, Try, Tries + 1) end)
     end)
@@ -1442,7 +1501,7 @@ local function OpenCoop(Ar)
         return
     end
     -- No Chronosis is in use, so the mod's previous one can go without breaking a join (RE-P053).
-    if StillIs(Coop.device, Coop.deviceName) then pcall(function() Coop.device:K2_DestroyActor() end) end
+    local Removed = StillIs(Coop.device, Coop.deviceName) and pcall(function() Coop.device:K2_DestroyActor() end)
     Coop.device, Coop.deviceName = nil, nil
     local Rot = Attempt(function() return Pawn:K2_GetActorRotation() end)
     local Yaw = Rot and tonumber(Attempt(function() return Rot.Yaw end)) or 0
@@ -1464,7 +1523,7 @@ local function OpenCoop(Ar)
     end
     Coop.device, Coop.deviceName = Device, NameOf(Device)
     Coop.try = Coop.try + 1
-    Coop.last = "a Chronosis put at " .. Fmt(Spot)
+    Coop.last = "a Chronosis put at " .. Fmt(Spot) .. (Removed and " (the previous one removed)" or "")
     Event("coop: " .. Coop.last .. ", used in a second")
     Out(Ar, "coop: a Chronosis is in front of you; its lobby screen opens in a second")
     local Try = Coop.try
@@ -1556,6 +1615,7 @@ function Keep.FreshClass(Class, FullName)
         if StillIs(Again, FullName) then break end
         pcall(LoadAsset, Asset)
         Again = Attempt(function() return StaticFindObject(Path) end)
+        if StillIs(Again, FullName) then Out(nil, "loaded " .. Asset .. " again (the kept class had gone from memory)") end
     end
     return StillIs(Again, FullName) and Again or nil
 end
@@ -1598,7 +1658,10 @@ local function GunSpawner(Other)
     if Valid(Spawner) then return Spawner end
     local Helpers = Cdo(PATH.helpers)
     local Added = Helpers and Attempt(function() return Helpers:AddInstanceComponentFromClass(Class, GameState) end)
-    if Valid(Added) then return Added end
+    if Valid(Added) then
+        Event("loadout: the developers' weapon spawner added to the game state, for the gun's give")
+        return Added
+    end
     Spawner = Attempt(function() return GameState:GetComponentByClass(Class) end)
     if Valid(Spawner) then return Spawner end
     return nil, "it couldn't be added to the game state"
@@ -1743,21 +1806,26 @@ local function GivePockets(Other, Kept)
     local Held = {}
     for _, St in ipairs(Own and Own.stacks or {}) do Held[#Held + 1] = St.key end
     for i in ipairs(Own and Own.unread or {}) do Held[#Held + 1] = "an unread item " .. i end
-    local Plan, Left = Core.PocketPlan(Kept.stacks, Count, Held)
-    local Given, Failed, Gone = 0, nil, {}
-    for _, St in ipairs(Plan) do
+    -- Each kept class as it is now, before the plan: a kind whose class is gone takes no pocket (0.9.6).
+    local Fresh, Gone = {}, {}
+    for _, St in ipairs(Kept.stacks) do
         local Item, Pickup = Keep.FreshClass(St.item, St.key), Keep.FreshClass(St.pickup, St.pickupKey)
-        if not (Item and Pickup) then
-            Gone[#Gone + 1] = St.name
+        if Item and Pickup then
+            Fresh[#Fresh + 1] = { index = St.index, key = St.key, count = St.count, name = St.name, item = Item, pickup = Pickup }
         else
-            for _ = 1, St.count do
-                local Ok, Err = pcall(function() Other.Inventory:Server_CollectItem(Pickup, Item, nil) end)
-                if not Ok then
-                    Failed = St.name .. ": " .. tostring(Err)
-                    break
-                end
-                Given = Given + 1
+            Gone[#Gone + 1] = St.name
+        end
+    end
+    local Plan, Left = Core.PocketPlan(Fresh, Count, Held)
+    local Given, Failed = 0, nil
+    for _, St in ipairs(Plan) do
+        for _ = 1, St.count do
+            local Ok, Err = pcall(function() Other.Inventory:Server_CollectItem(St.pickup, St.item, nil) end)
+            if not Ok then
+                Failed = St.name .. ": " .. tostring(Err)
+                break
             end
+            Given = Given + 1
         end
         if Failed then break end
     end
@@ -1772,22 +1840,31 @@ local function GivePockets(Other, Kept)
 end
 
 -- The kept obolites, once the partner's save data is in (it overwrites the keys when it comes), or after
--- SAVE_DATA_WAIT_SECONDS anyway. Checked every 2 s by KeepTick. A character that goes first passes them on
--- (0.9.6): to the same partner's next character on this connection (a level load), waiting for its save
--- data again, or back into the snapshot for their next rejoin.
+-- SAVE_DATA_WAIT_SECONDS anyway. Checked every 2 s by KeepTick, after it has seen what went. When the character
+-- goes first (0.9.6): in a new world (a new cycle or a reload) the game's loadout stands and nothing is given;
+-- when the partner left the session the amount stays in the snapshot for their rejoin; else it waits, up to
+-- SAVE_DATA_WAIT_SECONDS, for their next character on this connection (a level load) and its save data.
 local function MoneyTick(Now, Other)
     local Due = Keep.money
     if not Due then return end
+    local S = Keep.snaps[Due.name]
+    if S and S.newWorld then
+        Keep.money = nil
+        Event("loadout: " .. Due.name .. "'s obolites NOT given back: a new world, where the game's own loadout stands")
+        return
+    end
     if not StillIs(Due.pawnObj, Due.pawnName) then
-        if Valid(Other) and PlayerNameOf(Other) == Due.name then
-            Due.pawnObj, Due.pawnName, Due.since = Other, NameOf(Other), Now
+        if Valid(Other) and PlayerNameOf(Other) == Due.name and not (S and S.left) then
+            Due.pawnObj, Due.pawnName, Due.since, Due.gone = Other, NameOf(Other), Now, nil
             Out(nil, "loadout: " .. Due.name .. "'s kept obolites wait for their new character's save data")
             return
         end
+        Due.gone = Due.gone or Now
+        if not (S and S.left) and Now - Due.gone < Core.SAVE_DATA_WAIT_SECONDS then return end
         Keep.money = nil
-        local S = Keep.snaps[Due.name]
         if S then S.money = math.max(tonumber(S.money) or 0, Due.amount) end
-        Event("loadout: " .. Due.name .. "'s obolites NOT given back yet: their character went first (" .. Due.amount .. " kept for their next one)")
+        Event("loadout: " .. Due.name .. "'s obolites NOT given back yet: their character went first (" .. Due.amount
+            .. " kept for their next rejoin)")
         return
     end
     local In = SaveDataIn(Due.pawnObj)
@@ -2079,10 +2156,12 @@ function Lifts.GuestTick(Now)
     local Fresh = Found.new.elevator
     Found.new.elevator = nil
     if not (G.role == "guest" and G.inTower) then
+        local Back = 0
         for Name, E in pairs(Lifts.off) do
-            if StillIs(E, Name) then pcall(function() E.Interactable:SetLocalInteractionsEnabled(true) end) end
+            if StillIs(E, Name) and pcall(function() E.Interactable:SetLocalInteractionsEnabled(true) end) then Back = Back + 1 end
             Lifts.off[Name] = nil
         end
+        if Back > 0 then Out(nil, "lift: " .. Back .. " elevator prompt(s) given back on this PC") end
         return
     end
     if Now - Lifts.checked >= 2 then
@@ -2095,6 +2174,10 @@ function Lifts.GuestTick(Now)
     Found.Each("elevator", function(E, Entry)
         local I = Attempt(function() return E.Interactable end)
         if Valid(I) and pcall(function() I:SetLocalInteractionsEnabled(false) end) then
+            if not Lifts.off[Entry.name] then
+                Out(nil, "lift: the prompt of room " .. tostring(Attempt(function() return tonumber(E.ElevatorRoomIndex) end))
+                    .. "'s elevator switched off on this PC")
+            end
             Lifts.off[Entry.name] = E
         else
             Once("lift-off", "lift: an elevator's prompt can't be switched off on this PC (no Interactable, or the call failed): the guest can still press it")
@@ -2185,7 +2268,7 @@ function Lifts.BossTick(Now)
         Lifts.bossLooked = nil
     elseif not next(Found.boss) and Lifts.bossLooked ~= Room and Found.Hooked("boss") then -- no boss without his class
         Lifts.bossLooked = Room
-        local B = Attempt(function() return FindFirstOf("BP_TTBoss_C") end)
+        local B = Found.Search("BP_TTBoss_C", "a boss whose begin play the hook missed, once in his room", true)
         local Kind = Valid(B) and Found.Note(B) or nil
         Out(nil, "boss: in his room with no begin play of his seen; looked for him once: " .. (Kind and "found" or "not there"))
     end
@@ -2248,7 +2331,7 @@ function Lifts.RoomScript(B)
     local Script = Valid(Level) and Attempt(function() return Level.LevelScriptActor end) or nil
     local Name = NameOf(Script)
     if Name and Name:find("^TT_Boss_06_C ") then return Script end
-    Script = Attempt(function() return FindFirstOf("TT_Boss_06_C") end)
+    Script = Found.Search("TT_Boss_06_C", "the boss room's script, not read from his level", true)
     return Valid(Script) and Script or nil
 end
 
@@ -2553,7 +2636,7 @@ end
 local function RegisterBoardHooks()
     local function Mark(Key, Ok) if Ok then Board.hooked[Key] = true end end
     if not Board.hooked.begin then
-        local Ok = pcall(RegisterHook, HOOK.towerBegin, function()
+        local Ok = pcall(RegisterHook, HOOK.towerBegin, Found.Counted(function()
             -- Before the begin: a new climb, co-op or not from its first moment.
             Board.coop, Board.ended = InCoopNow(), false
             Stats.kills, Stats.otherKills, Stats.partner = 0, 0, nil
@@ -2565,11 +2648,11 @@ local function RegisterBoardHooks()
                     if Manager then EmptyPlayMode(Manager, NoScoreWhy("a climb begun in co-op: no score at all")) end
                 end)
             end
-        end, function(Context)
+        end), Found.Counted(function(Context)
             if Board.coop and NoScoreHere() then
                 pcall(EmptyPlayMode, Context:get(), NoScoreWhy("a climb begun in co-op: no score at all"))
             end
-        end)
+        end))
         Out(nil, "hook " .. HOOK.towerBegin .. ": " .. tostring(Ok))
         Mark("begin", Ok)
     end
@@ -2577,14 +2660,14 @@ local function RegisterBoardHooks()
         -- Each PC ends its own climb here (RE-P054): the dying player's at once, and a second time later,
         -- which finds nothing left; the downed partner's when the game over arrives from the host, a round
         -- trip later. Each logs its end once, and the partner's log gets it as a partner line.
-        local Ok = pcall(RegisterHook, HOOK.towerEnd, function(Context)
+        local Ok = pcall(RegisterHook, HOOK.towerEnd, Found.Counted(function(Context)
             if not Board.coop then return end
             local Manager = Attempt(function() return Context:get() end)
             local HadMode = Manager ~= nil and Valid(Attempt(function() return Manager:GetPlayMode() end))
             if Manager then EmptyPlayMode(Manager, "a co-op climb ended: nothing sent to the leaderboard") end
             if not HadMode then Event("leaderboard: a co-op climb ended, with no play mode left: nothing to send") end
             Board.coop, Board.ended = false, true
-        end)
+        end))
         Out(nil, "hook " .. HOOK.towerEnd .. ": " .. tostring(Ok))
         Mark("end", Ok)
     end
@@ -2982,12 +3065,32 @@ local function AtTick(F)
     ExecuteInGameThread(F)
 end
 
+-- Once a minute, what the mod ran (0.9.6): its polls and the time they took on the game thread (os.clock, in
+-- whole milliseconds), its hook callbacks, begin-play notes, searches of every object, and events; in both logs.
+local function ActivityTick(Now, Took)
+    local A = G.act
+    A.since = A.since or Now
+    A.sent = A.sent or (Shared.sent + Stats.seq)
+    A.polls, A.time = A.polls + 1, A.time + Took
+    if Took > A.longest then A.longest = Took end
+    if Now - A.since < 60 then return end
+    local Sent = Shared.sent + Stats.seq
+    A.last = string.format("%d polls in %.0f s, %.2f ms each on average, %.0f ms the longest; %d hook calls, %d begin-play notes, "
+        .. "%d searches, %d events, %d lines sent to the partner", A.polls, Now - A.since, A.time * 1000 / A.polls, A.longest * 1000,
+        A.hooks, A.notes, A.searches, A.events, Sent - A.sent)
+    Out(nil, "activity: " .. A.last)
+    if Share then Share("activity", A.last) end
+    A.since, A.polls, A.time, A.longest, A.hooks, A.notes, A.searches, A.events, A.sent = Now, 0, 0, 0, 0, 0, 0, 0, Sent
+end
+
 local function Loop(Mine)
     ExecuteWithDelay(POLL_MS, function()
         AtTick(function()
             if G.loop ~= Mine then return end
+            local Start = os.clock()
             local Ok, Err = pcall(Poll)
             if not Ok then Once("poll:" .. tostring(Err), "the poll stopped on an error (logged once): " .. tostring(Err)) end
+            pcall(ActivityTick, os.clock(), os.clock() - Start)
             Loop(Mine)
         end)
     end)
@@ -2998,6 +3101,7 @@ end
 local function Hook(Path, Handler)
     if G.hooks[Path] then return true end
     local Ok, Err = pcall(RegisterHook, Path, function(Context, A, B, C)
+        G.act.hooks = G.act.hooks + 1
         local Okay, Problem = pcall(Handler, Context, A, B, C)
         if not Okay then Once("hook:" .. Path, "hook " .. Path .. ": " .. tostring(Problem) .. " (logged once)") end
     end)
@@ -3072,7 +3176,7 @@ end)
 -- first pawn restart (ClientRestart), once; the begin-play hooks go in at the polls (Found.HookTick).
 -- The controller restarted is this PC's own (a client call runs where its controller is local): kept, so
 -- the poll needs no search for it (0.9.6). A new pawn: a black or hold marked for the old one is no one's.
-local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, function(Context)
+local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, Found.Counted(function(Context)
     local Restarted = Attempt(function() return Context:get() end)
     if Valid(Restarted) and IsLocal(Restarted) ~= false then G.pc = Restarted end
     Fade.screenAt, Fade.screenCause, Fade.heldAt, Fade.quietSince = nil, nil, nil, nil
@@ -3087,7 +3191,7 @@ local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, function(Context
         Loop(G.loop)
         Out(nil, "started: polling every " .. POLL_MS .. " ms")
     end)
-end)
+end))
 if not OkRestart then Out(nil, "hook ClientRestart failed, so nothing will start: " .. tostring(ErrRestart)) end
 
 -- The go key and the console -------------------------------------------------------------------------
@@ -3110,6 +3214,7 @@ local function Status(Ar)
         tostring(G.biome), tostring(G.biomeState), G.inTower and "in the Tower" or "not in the Tower"))
     Out(Ar, string.format("found at begin play: %d elevators, %d doors, %d enter and %d load triggers, %d bosses; hooks: %s",
         Found.Count("elevator"), Found.Count("door"), Found.Count("enter"), Found.Count("load"), Found.Count("boss"), Found.HookText()))
+    Out(Ar, "activity, the last minute: " .. G.act.last)
     Out(Ar, "tether: " .. Tether.last .. (Tether.override and (" (redux_coop tether " .. Tether.override .. ")") or "")
         .. "; your tether state: " .. tostring(G.tetherState))
     local Armed = Follow.armed
