@@ -46,6 +46,17 @@ My recommendation is B if two submissions are acceptable to the user, and otherw
 3. Choice B: what `BeginTimelessTower()` on the guest's PC sets up, and what the guest's play mode writes during and at the end of a climb (the profile's best, Stats, flags, the submission).
 4. Whether a level's elevator has the same object name on both PCs, so the guest's PC can match the host's elevator by name, not by distance.
 
+## Also planned: the partner's own loadout after a rejoin (the user's item 3)
+
+The game gives every joining partner the Chronosis's client loadout, whatever they had before they dropped: maximum health 3, proficiency 0, one consumable slot (RE-P051, RE-244). The co-op key (0.3.0) gets the partner back in; this item gives them back what they had.
+
+- **Remember** on the host's PC, while the partner is in the game: the partner character's maximum and current health, proficiency level, consumable slots, weapon (class, traits, level), artifacts, parasites, consumables, money and keys. Every few seconds, and at the moment they leave.
+- **Give back**, when the same partner arrives through the mod's Chronosis:
+  - set the three loadout numbers on that Chronosis's `ClientLoadout` before the partner arrives, if the game reads it at the arrival;
+  - give the rest with reflected calls on the host, such as `ProficiencyComponent:SetLevel(n)` (RE-P014), the weapon set-up the host already runs for the guest's weapons (`MulticastSetupWeaponForPlayer`, RE-P031), and `SpawnMetaModifier` for artifacts and parasites (RE-P020).
+- **The rule:** none of it may write Stats. A pickup collected writes its thing statistic (RE-P039), so nothing is given back as a pickup.
+- **Open, with priority RE:** `ClientLoadout`'s fields and when it is read; a call for each part above that writes no Stats; how to tell the same partner arriving again (their player state's id).
+
 ## Size
 
 - Steps 1 to 3 of the plan: about a day to build, with the `tc-sim` scenarios extended, and then one or two two-player sessions to settle what the reading can't, such as whether the guest's copy rides when asked.
