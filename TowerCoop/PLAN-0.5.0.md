@@ -1,5 +1,7 @@
 # TowerCoop 0.5.0: a real co-op Tower (step 3), the plan
 
+**Built as TowerCoop 0.5.0 (25 Dec 2026)**, the user's go-ahead: the guest rides along (`ride_along`), the host holds the rooms (`hold_rooms`), and the follow is the fallback. The points under "Open" are for the first two-player test.
+
 Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/reverse-engineering/priority/README.md`). Nothing here is built yet: it waits for the user's go-ahead and for the answers listed under "Open". Steps 1 and 2 are TowerCoop 0.1.0 to 0.2.1; 0.3.x adds the co-op key and the partner's loadout, and 0.4.0 keeps co-op climbs off the leaderboard.
 
 ## What "real co-op" needs, and what the game offers

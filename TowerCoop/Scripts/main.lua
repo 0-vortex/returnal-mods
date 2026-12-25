@@ -1,4 +1,4 @@
--- TowerCoop 0.4.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.5.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -30,6 +30,8 @@
 --   fresh one each press, the previous one removed only while no Chronosis is in use (RE-P053): also the way
 --   back in after a partner dropped.
 -- The partner's loadout kept (0.3.1, host): maximum health, proficiency and modifiers given back at a rejoin.
+-- Riding together (0.5.0, step 3): the guest's PC rides its own copy of the elevator the host's ride starts
+--   from (ExecuteRoute, RE-P055), and the host's PC holds that ride's two rooms until the guest is there.
 -- Off the leaderboard (0.4.0, both PCs): a climb that had a partner at any point sends no score when it ends,
 --   since TimelessTowerManager.PlayMode is emptied just before the manager's end (RE-P054). With
 --   coop_scoring "none", the user's choice (no score at all in co-op), a climb has no play mode from the
@@ -1251,6 +1253,145 @@ local function KeepTick(Now, Other)
     Keep.current = Name
 end
 
+-- Riding together (0.5.0) ---------------------------------------------------------------------------------
+-- A Tower elevator's ride runs only on the PC that runs it, for one pawn, and has no network leg. None of
+-- its Blueprint's 108 functions tests authority, local control or co-op (RE-P049, RE-P055). So the guest's
+-- PC can ride its own copy of the elevator the host's ride starts from: ExecuteRoute(Controller, Pawn)
+-- moves the guest's own pawn, which the server takes as the client's position (RE-P050). It tests only
+-- that its destination actor exists, which needs the destination room loaded on that PC, so
+-- IsDestinationLoaded() is waited for first, up to 3 s. The copy is matched by its ElevatorRoomIndex,
+-- the nearest one to the host where a room has two (only TT_Reward_10 does).
+-- A section elevator also gets MarkPhaseAsComplete(), which only Interact calls otherwise. The ride pays
+-- nothing (the reward's payout runs from Interact only), and the start elevator's Tower begin on the
+-- guest's PC is met by the leaderboard guard below.
+-- The host's PC holds its ride's two ends (TouristGameplayStatics:ModifyRoomActiveCountAtLocation), as
+-- the base ride holds a room, since the guest's PC can only load what the host's has loaded (RE-095,
+-- RE-P049). They are let go once the guest stands in the host's arrival room, after 30 s, or are dropped
+-- with the section at a biome change.
+
+local Ride = { hostRiding = false, hostFrom = nil, hostFromPos = nil, pending = nil, done = 0, missed = 0,
+    myRiding = false, myFrom = nil, myFromPos = nil, holds = {}, holdBiome = nil, last = "nothing yet" }
+
+local function ModeOf(Pawn)
+    return Attempt(function() return tonumber(Pawn.CharacterMovement.MovementMode) end)
+end
+
+local function RoomOf(Pawn)
+    return Attempt(function() return tonumber(Pawn:GetCurrentRoomIndex()) end)
+end
+
+-- This PC's copies of a room's elevators, nearest to Pos first. A search of the game's objects, made once
+-- per ride.
+local function ElevatorsIn(Room, Pos)
+    local List = {}
+    for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
+        if Valid(E) and tonumber(Attempt(function() return E.ElevatorRoomIndex end)) == Room then
+            List[#List + 1] = { e = E, d = (Pos and Core.Distance(Location(E), Pos)) or 1e12 }
+        end
+    end
+    table.sort(List, function(A, B) return A.d < B.d end)
+    return List
+end
+
+local function RideNote(Text)
+    Ride.last = Text
+    Event("ride: " .. Text)
+end
+
+-- The guest's PC, at each poll in the Tower.
+local function RideTick(Now, PC, Pawn, Other)
+    if not (G.role == "guest" and G.inTower and Set.ride_along and Valid(Pawn) and Valid(Other)) then
+        Ride.hostRiding, Ride.pending = false, nil
+        return
+    end
+    local HostMode = ModeOf(Other)
+    if Core.RideStarted(Ride.hostRiding, HostMode) then
+        Ride.hostRiding = true
+        local Me = { room = RoomOf(Pawn), mode = ModeOf(Pawn), downed = Attempt(function() return tonumber(Pawn.DownedState) end) }
+        local Go, WhyNot = Core.RideAlong(Ride.hostFrom, Me)
+        if not Go then
+            RideNote("the host rides from room " .. tostring(Ride.hostFrom) .. "; not along: " .. WhyNot .. " (the follow brings you)")
+        else
+            local Copy = ElevatorsIn(Ride.hostFrom, Ride.hostFromPos)[1]
+            if not Copy then
+                Ride.missed = Ride.missed + 1
+                RideNote("the host rides from room " .. tostring(Ride.hostFrom) .. ", but no elevator of that room is here (the follow brings you)")
+            else
+                Ride.pending = { e = Copy.e, from = Ride.hostFrom, until_ = Now + Core.RIDE_WAIT_SECONDS }
+            end
+        end
+    elseif HostMode ~= nil and not Core.RIDING[HostMode] then
+        Ride.hostRiding = false
+        local Room = RoomOf(Other)
+        if Room ~= nil and Room >= 0 then Ride.hostFrom, Ride.hostFromPos = Room, Location(Other) end
+    end
+    local P = Ride.pending
+    if not P then return end
+    if not Valid(P.e) or Now > P.until_ then
+        Ride.pending = nil
+        Ride.missed = Ride.missed + 1
+        RideNote("the elevator's destination was not loaded here in time (the follow brings you)")
+        return
+    end
+    if Attempt(function() return P.e:IsDestinationLoaded() end) ~= true then return end
+    Ride.pending = nil
+    local Ok, Result = pcall(function() return P.e:ExecuteRoute(PC, Pawn) end)
+    if not Ok or Result == false then
+        Ride.missed = Ride.missed + 1
+        RideNote("riding along FAILED (" .. tostring(Ok and "the elevator had no destination" or Result) .. "; the follow brings you)")
+        return
+    end
+    local Section = tonumber(Attempt(function() return P.e.TransitionMode end)) == Core.SECTION_RIDE
+    if Section then pcall(function() P.e:MarkPhaseAsComplete() end) end
+    Ride.done = Ride.done + 1
+    RideNote("riding along with the host from room " .. tostring(P.from) .. (Section and " (a section elevator)" or ""))
+end
+
+local function Hold(PC, At, On)
+    return pcall(function() Cdo(PATH.statics):ModifyRoomActiveCountAtLocation(PC, At, On) end)
+end
+
+-- The host's PC, at each poll in the Tower.
+local function HoldTick(Now, PC, Pawn, Other)
+    if G.biome ~= Ride.holdBiome then -- a new section: its holds went with the old one's rooms
+        Ride.holds, Ride.holdBiome = {}, G.biome
+    end
+    if not (G.role == "host" and G.inTower and Set.hold_rooms and Valid(Pawn)) then return end
+    local Mode = ModeOf(Pawn)
+    if Core.RideStarted(Ride.myRiding, Mode) then
+        Ride.myRiding = true
+        if Valid(Other) and Ride.myFromPos then
+            local Copy = ElevatorsIn(Ride.myFrom, Ride.myFromPos)[1]
+            local Dest = Copy and Location(Attempt(function() return Copy.e:GetDestinationActor() end)) or nil
+            local H = { at = Now, src = Ride.myFromPos, dst = Dest, arrival = nil }
+            H.srcHeld = Hold(PC, H.src, true)
+            H.dstHeld = Dest ~= nil and Hold(PC, Dest, true)
+            Ride.holds[#Ride.holds + 1] = H
+            Event(string.format("ride: holding room %s%s for the guest", tostring(Ride.myFrom), Dest and " and the destination" or ""))
+        end
+    elseif Mode ~= nil and not Core.RIDING[Mode] then
+        if Ride.myRiding then
+            Ride.myRiding = false
+            local Arrival = RoomOf(Pawn)
+            for _, H in ipairs(Ride.holds) do H.arrival = H.arrival or Arrival end
+        end
+        local Room = RoomOf(Pawn)
+        if Room ~= nil and Room >= 0 then Ride.myFrom, Ride.myFromPos = Room, Location(Pawn) end
+    end
+    for i = #Ride.holds, 1, -1 do
+        local H = Ride.holds[i]
+        local GuestMode = Valid(Other) and ModeOf(Other) or nil
+        local Arrived = H.arrival ~= nil and Valid(Other) and RoomOf(Other) == H.arrival
+            and not (GuestMode ~= nil and Core.RIDING[GuestMode])
+        if Arrived or Now - H.at > Core.HOLD_SECONDS or not Valid(Other) then
+            if H.srcHeld then Hold(PC, H.src, false) end
+            if H.dstHeld then Hold(PC, H.dst, false) end
+            table.remove(Ride.holds, i)
+            Event("ride: let go of the held rooms (" .. (Arrived and "the guest is there" or "30 s, or the guest left") .. ")")
+        end
+    end
+end
+
 -- Off the leaderboard (0.4.0) ---------------------------------------------------------------------------
 -- The user's decision: a modded co-op climb never reaches the Tower's leaderboard, which is for solo climbs.
 -- Nothing in the game's own path tests for co-op. A scored climb's play mode is made by
@@ -1365,6 +1506,8 @@ local function Poll()
     G.tetherState = TetherState
     FadeTick(Now, PC, TetherState)
     FollowTick(Now, PC, Pawn, Other, TetherState)
+    RideTick(Now, PC, Pawn, Other)
+    HoldTick(Now, PC, Pawn, Other)
     if G.inTower and InCoopNow() then
         if not Board.coop and Valid(PlayMode(PC)) then Event("leaderboard: a partner in this climb: it will send nothing when it ends") end
         Board.coop = true
@@ -1503,6 +1646,8 @@ local function Status(Ar)
         for _, N in pairs(S.mods) do Mods = Mods + N end
         Kept[#Kept + 1] = string.format("%s: max health %s, proficiency %s, %d modifiers", Name, tostring(S.maxHealth), tostring(S.level), Mods)
     end
+    Out(Ar, string.format("riding together: %s (guest), rooms held: %s (host); %d rides along, %d missed; %d holds now; last: %s",
+        Set.ride_along and "on" or "off", Set.hold_rooms and "on" or "off", Ride.done, Ride.missed, #Ride.holds, Ride.last))
     Out(Ar, string.format("leaderboard: co-op climbs kept off (coop_scoring %s, hooks %s/%s); this climb %s; %d play modes emptied; last: %s",
         Set.coop_scoring, Board.hooked.begin and "in" or "OUT", Board.hooked["end"] and "in" or "OUT",
         Board.coop and "had a partner" or "solo so far", Board.emptied, Board.last))

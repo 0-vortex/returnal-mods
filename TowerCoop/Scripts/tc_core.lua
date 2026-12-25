@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.4.1"
+Core.VERSION = "0.5.0"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -64,6 +64,8 @@ Core.DEFAULTS = {
     coop_modifier = "none",
     keep_loadout = true,
     coop_scoring = "none",
+    ride_along = true,
+    hold_rooms = true,
 }
 
 local SPECS = {
@@ -92,6 +94,8 @@ local SPECS = {
     coop_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
     keep_loadout = { kind = "boolean" },
     coop_scoring = { kind = "choice", choices = { "none", "display" } },
+    ride_along = { kind = "boolean" },
+    hold_rooms = { kind = "boolean" },
 }
 
 local function Has(List, Value)
@@ -227,6 +231,28 @@ end
 -- A box's half-extents grown by Margin on every side.
 function Core.GrowBox(Extent, Margin)
     return { X = Extent.X + Margin, Y = Extent.Y + Margin, Z = Extent.Z + Margin }
+end
+
+-- Riding together (0.5.0) ---------------------------------------------------------------------------
+
+Core.RIDE_WAIT_SECONDS = 3  -- how long the guest's copy may take to have its destination loaded
+Core.HOLD_SECONDS = 30      -- the most the host holds a ride's two ends for the guest
+Core.SECTION_RIDE = 2       -- E_TimelessTowerElevatorReturnMode BiomeTransition (RE-P044)
+
+-- A player's ride just started: it rides now and did not at the last look.
+function Core.RideStarted(WasRiding, Mode)
+    return not WasRiding and Mode ~= nil and Core.RIDING[Mode] == true
+end
+
+-- Whether the guest's PC should ride along with the host's ride that just started from room From.
+-- Returns true, or false and why not.
+function Core.RideAlong(From, Me)
+    if From == nil or From < 0 then return false, "the host's room was not known" end
+    if not Me then return false, "no character of yours" end
+    if Me.downed ~= nil and Me.downed ~= 0 then return false, "you are down" end
+    if Me.mode ~= nil and Core.RIDING[Me.mode] then return false, "you are riding already" end
+    if Me.room ~= From then return false, "you are not in the host's room" end
+    return true
 end
 
 -- The co-op key (0.3.0) ------------------------------------------------------------------------------

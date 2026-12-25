@@ -71,4 +71,12 @@ return {
     -- Either way a climb with a partner at any point sends nothing at its end. "none" is the user's choice
     -- (25 Dec): no score at all in co-op, and the panel shows kills only.
     coop_scoring = "none",
+
+    -- 0.5.0, step 3: riding together (README, "Riding together").
+    -- Guest's PC: when the host's elevator ride starts from the room the guest is in, the guest's PC rides
+    -- its own copy of that elevator, so both arrive together. The follow stays the fallback.
+    ride_along = true,
+    -- Host's PC: while the guest rides, the host's PC holds the ride's two rooms, since the guest's PC
+    -- can only load a room the host's has loaded. Let go when the guest arrives, or after 30 s.
+    hold_rooms = true,
 }

@@ -89,7 +89,7 @@ end
 local W = {
     multi = Scenario ~= "solo", client = Scenario == "guest", biome = 1, state = 2, tether = 0,
     loaded = { [0] = true, [1] = true }, score = nil, mult = nil, snapBack = false,
-    fades = {}, notices = {}, signals = {}, messages = {}, tethers = {},
+    fades = {}, notices = {}, signals = {}, messages = {}, tethers = {}, holds = {},
 }
 
 local function Movement(Mode)
@@ -171,6 +171,7 @@ Obj("TouristGameplayStatics", nil, {
     GetOtherPlayerCharacter = function() return W.other end,
     IsRoomLoaded = function(_, _, Room) return W.loaded[Room] == true end,
     IsParasite = function(_, Name) return Name:ToString():find("^Parasite") ~= nil end,
+    ModifyRoomActiveCountAtLocation = function(_, _, At, On) W.holds[#W.holds + 1] = { at = { X = At.X, Y = At.Y, Z = At.Z }, on = On } end,
 }, "/Script/Returnal.Default__TouristGameplayStatics")
 Obj("TouristMultiplayerStatics", nil, {
     IsMultiplayer = function() return W.multi end,
@@ -260,8 +261,23 @@ local ConditionClass = Fake.Class("BPC_InteractConditionMultiplayer_C",
     GAME .. "Components/BPC_InteractConditionMultiplayer.BPC_InteractConditionMultiplayer_C", {})
 local DoorClass = Fake.Class("BP_MistElevatorNode_Tower_C", GAME .. "LevelDesign/BP_MistElevatorNode_Tower.BP_MistElevatorNode_Tower_C",
     { K2_GetActorLocation = function() return { X = -27000, Y = -6000, Z = 107000 } end })
-local ElevatorClass = Fake.Class("BP_TimelessTowerElevator_C", nil,
-    { K2_GetActorLocation = function() return { X = 76000, Y = 0, Z = 0 } end })
+local ElevatorClass = Fake.Class("BP_TimelessTowerElevator_C", nil, {
+    K2_GetActorLocation = function(Self) return Self.__at or { X = 76000, Y = 0, Z = 0 } end,
+    IsDestinationLoaded = function(Self) return Self.__loaded ~= false end,
+    -- The ride on this PC: the pawn it is given rides (RE-P055).
+    ExecuteRoute = function(Self, Who, What)
+        Self.__rodeBy = What
+        What.CharacterMovement.MovementMode = 5
+        return true
+    end,
+    MarkPhaseAsComplete = function(Self) Self.__phaseMarked = (Self.__phaseMarked or 0) + 1 end,
+    GetDestinationActor = function(Self) return Self.__dest end,
+})
+local function Elevator(Room, At, Mode)
+    local E = ElevatorClass.Make(nil)
+    E.ElevatorRoomIndex, E.__at, E.TransitionMode = Room, At, Mode or 0
+    return E
+end
 local Engine = Fake.paths["/Script/Engine.Default__GameplayStatics"]
 rawget(Engine, "__methods").BeginDeferredActorSpawnFromClass = function(_, _, Class, Transform)
     local A = Class.Make(nil)
@@ -509,6 +525,46 @@ if Scenario == "guest" then
     Check("the go key moves at once", Distance(Me.__pos, Other.__pos) < 200)
     Check("the go key also clears a black screen", #W.fades == 3)
 
+    -- Riding together (0.5.0): the host's ride starts in the guest's room, so the guest's PC rides its copy.
+    W.loaded[2], W.loaded[3], W.loaded[5], W.loaded[7] = true, true, true, true
+    local E2 = Elevator(2, { X = 26000, Y = 0, Z = 0 })
+    Other.__pos, Other.CharacterMovement.MovementMode = { X = 25000, Y = 0, Z = 0 }, 1
+    Me.__pos, Me.CharacterMovement.MovementMode = { X = 25500, Y = 0, Z = 0 }, 1
+    Fake.Run(2)
+    Other.CharacterMovement.MovementMode = 5
+    Fake.Run(0.5)
+    Check("the guest rides its own copy of the host's elevator", E2.__rodeBy == Me and Logged("riding along with the host from room 2") ~= nil)
+    Check("an ordinary elevator gets no phase mark", E2.__phaseMarked == nil)
+    -- Both arrive; then the host rides again while the guest is elsewhere.
+    Other.__pos, Other.CharacterMovement.MovementMode = { X = 35000, Y = 0, Z = 0 }, 1
+    Me.__pos, Me.CharacterMovement.MovementMode = { X = 25500, Y = 0, Z = 0 }, 1
+    local E3 = Elevator(3, { X = 36000, Y = 0, Z = 0 })
+    Fake.Run(1)
+    Other.CharacterMovement.MovementMode = 5
+    Fake.Run(0.5)
+    Check("not along from another room", E3.__rodeBy == nil and Logged("not along: you are not in the host's room") ~= nil)
+    -- The destination not loaded here in time: the follow is left to do it.
+    Other.CharacterMovement.MovementMode = 1
+    Me.__pos = { X = 35500, Y = 0, Z = 0 }
+    Fake.Run(1)
+    E3.__loaded = false
+    Other.CharacterMovement.MovementMode = 5
+    Fake.Run(4)
+    Check("not along when the destination is not loaded in 3 s", E3.__rodeBy == nil
+        and Logged("the elevator's destination was not loaded here in time") ~= nil)
+    -- A section elevator also gets its phase mark; of two in a room, the nearer one to the host.
+    Other.__pos, Other.CharacterMovement.MovementMode = { X = 75000, Y = 0, Z = 0 }, 1
+    Me.__pos, Me.CharacterMovement.MovementMode = { X = 75500, Y = 0, Z = 0 }, 1
+    local Far = Elevator(7, { X = 79000, Y = 0, Z = 0 }, 2)
+    local Near = Elevator(7, { X = 75200, Y = 0, Z = 0 }, 2)
+    Fake.Run(1.5)
+    Other.CharacterMovement.MovementMode = 5
+    Fake.Run(0.5)
+    Check("of two elevators in a room, the one nearer the host", Near.__rodeBy == Me and Far.__rodeBy == nil)
+    Check("a section elevator gets MarkPhaseAsComplete", Near.__phaseMarked == 1)
+    Other.CharacterMovement.MovementMode, Me.CharacterMovement.MovementMode = 1, 1
+    Fake.Run(1)
+
     -- The tether by hand, then back to auto.
     local Lines = table.concat(Fake.Command("towercoop tether game") or {}, "\n")
     Check("towercoop tether game puts the game's values back", Game(), Lines)
@@ -644,6 +700,45 @@ elseif Scenario == "host" then
     Check("the panel shows no score for it", Panel3 and not Panel3.__text:find("SCORE", 1, true), Panel3 and Panel3.__text)
     EndClimb()
     Check("its end sends nothing", W.submitted == false)
+    -- Riding together (0.5.0): the host's PC holds its ride's two rooms until the guest is there.
+    local Dest = Obj("BP_TimelessTowerElevatorTarget", { __at = { X = 35000, Y = 0, Z = 0 } }, {
+        K2_GetActorLocation = function(Self) return Self.__at end })
+    local E0 = Elevator(0, { X = 600, Y = 0, Z = 0 })
+    E0.__dest = Dest
+    Me.__pos, Me.CharacterMovement.MovementMode = { X = 500, Y = 0, Z = 0 }, 1
+    Back.__pos, Back.CharacterMovement.MovementMode = { X = 700, Y = 0, Z = 0 }, 1
+    Fake.Run(1)
+    Me.CharacterMovement.MovementMode = 5
+    Fake.Run(0.5)
+    Check("the host's ride holds its source and its destination", #W.holds == 2 and W.holds[1].on == true
+        and W.holds[1].at.X == 500 and W.holds[2].at.X == 35000, #W.holds)
+    Me.__pos, Me.CharacterMovement.MovementMode = { X = 35000, Y = 0, Z = 0 }, 1
+    Fake.Run(1)
+    Check("not let go while the guest is not there", #W.holds == 2)
+    Back.__pos = { X = 35500, Y = 0, Z = 0 }
+    Fake.Run(0.5)
+    Check("let go once the guest is in the host's arrival room", #W.holds == 4 and W.holds[3].on == false and W.holds[4].on == false)
+    -- A guest who never arrives: let go after 30 s.
+    local E3h = Elevator(3, { X = 35100, Y = 0, Z = 0 })
+    E3h.__dest = Dest
+    Back.__pos = { X = 500, Y = 0, Z = 0 }
+    Fake.Run(1)
+    Me.CharacterMovement.MovementMode = 5
+    Fake.Run(0.5)
+    Me.CharacterMovement.MovementMode = 1
+    Fake.Run(31)
+    Check("let go after 30 s without the guest", #W.holds == 8 and W.holds[7].on == false and W.holds[8].on == false, #W.holds)
+    -- A section change drops the holds with the old section's rooms, without a call.
+    Fake.Run(1)
+    Me.CharacterMovement.MovementMode = 5
+    Fake.Run(0.5)
+    local Held = #W.holds
+    W.biome = 14
+    Fake.Run(31)
+    Check("a new section drops the holds without letting go of rooms that are gone", #W.holds == Held, #W.holds - Held)
+    W.biome = 13
+    Me.CharacterMovement.MovementMode = 1
+    Fake.Run(1)
 elseif Scenario == "gates" then
     -- The host in the boss room: the section ride's end is read off the exit elevator.
     local Exit = ElevatorClass.Make(nil)
