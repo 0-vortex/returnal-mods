@@ -330,6 +330,13 @@ local Social = Fake.Class("TouristSocialManager", nil, {
 }).Make(nil, "TouristSocialManager_0")
 Obj("TouristSocialManager", nil, { GetSocialManager = function() return Social end }, "/Script/Returnal.Default__TouristSocialManager")
 
+-- The game instance's flags (HMQGameBlueprintLibrary).
+W.flags = {}
+Obj("HMQGameBlueprintLibrary", nil, {
+    SetGameInstanceFlag = function(_, _, Name, On) W.flags[Name:ToString()] = On end,
+    HasGameInstanceFlag = function(_, _, Name) return W.flags[Name:ToString()] == true end,
+}, "/Script/HMQGame.Default__HMQGameBlueprintLibrary")
+
 local Panels = {}
 local TextBlock = Fake.Class("TextBlock", nil, { SetJustification = function(Self, J) Self.Justification = J end })
 Fake.Class("WBP_BorderHeadingText_C", "/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C", {
@@ -409,6 +416,7 @@ Check("in the Tower: logged with the game's own values", Logged("tether off: all
 if Scenario == "guest" then
     -- The guest arrives in the Tower biome away from the host: a section follow moves it after 1.5 s.
     Fake.Run(2.5)
+    Check("in the Tower the guest is held still during its own rides", W.flags.MEFClientPlrManipOn == true)
     Check("entering the Tower moves the guest to the host", Distance(Me.__pos, Other.__pos) < 200,
         string.format("%.0f cm", Distance(Me.__pos, Other.__pos)))
     Check("that move stopped the guest's momentum", (Me.CharacterMovement.__stopped or 0) >= 1)
@@ -881,6 +889,8 @@ end
 -- Out of the Tower again.
 W.biome = 1
 Fake.Run(0.6)
+Check("out of the Tower the game's hold on a guest is off again", W.flags.MEFClientPlrManipOn ~= true)
+if Scenario ~= "guest" then Check("only a guest's PC ever sets it", W.flags.MEFClientPlrManipOn == nil) end
 Check("out of the Tower: the game's distances back", Game(), Asset.DefaultSettings.TriggerDistanceHorizontal)
 Check("out of the Tower: the panel goes", Panel() == nil)
 

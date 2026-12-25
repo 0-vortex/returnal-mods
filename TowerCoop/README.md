@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.5.0. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.5.1. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -32,7 +32,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.5.0 loaded`, and at the first spawn `[TowerCoop] started`.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.5.1 loaded`, and at the first spawn `[TowerCoop] started`.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -76,6 +76,7 @@ The output goes to the console and to `UE4SS.log`, prefixed `[TowerCoop]`.
 | `coop_key`, `coop_modifier` | `"HOME"`, `"none"` | either | The co-op key; a key equal to the go key leaves it off |
 | `coop_scoring` | `"none"` | both | `"none"` (your choice): a climb with a partner has no score at all from the moment the partner is there, and the panel shows kills only. `"display"`: its score shows and the local best is kept, but nothing is sent. Either way nothing goes to the leaderboard |
 | `ride_along` | `true` | guest | When the host's elevator ride starts from the guest's room, the guest's PC rides its own copy of that elevator |
+| `ride_held` | `true` | guest | In the Tower, the game holds the guest still and invulnerable during the guest's own rides, as it holds the host (below) |
 | `hold_rooms` | `true` | host | While the guest rides, the host's PC keeps the ride's two rooms loaded, until the guest is there or for 30 s |
 | `keep_loadout` | `true` | host | A partner who comes back gets their maximum health, proficiency and modifiers back (below) |
 | `client_triggers` | `"door"` | host | Which Tower biome triggers count the guest: `"off"`, `"door"` (the door room's load trigger) or `"all"` (every load trigger, and the sections' enter triggers) |
@@ -163,13 +164,17 @@ A Tower elevator's ride runs only on the PC that runs it and moves one pawn. It 
   - It marks the room cleared there (the minimap and the run's counts).
   - A section elevator raises the guest's own phase counter, so the guest's HUD phase keeps up. The mod also calls `MarkPhaseAsComplete()` for it, which otherwise only the elevator's prompt does.
   - It shows that copy's obolite reward, but pays nothing: the payout runs only from the prompt.
+- **Held during the ride** (`ride_held`, 0.5.1):
+  - A ride's mist effect holds its rider: movement and interact off, and cinematic mode, which makes the character invulnerable. It does that on the host or alone, but on a co-op client only when the game-instance flag `MEFClientPlrManipOn` is set, and nothing in the game sets it (RE-P055).
+  - Without it, a guest riding their own copy would keep movement input while the ride moved them every frame, and could be hurt. So on the guest's PC, in the Tower, the mod sets that flag with the game's own `SetGameInstanceFlag`, and clears it outside.
+  - The flag lives in the game instance's memory, not in the save. Whether the host's PC honours the invulnerability the guest's PC asks for was not read.
 - **The start elevator** makes the guest's PC begin a Tower of its own, with its own score, written to the guest's profile and submitted from the guest's account (RE-P055). The leaderboard guard runs on both PCs and empties it at once (below).
 - **The host holds both rooms:**
   - The guest's PC can only load a room the host's has loaded (RE-095), and the host's elevator lets go of both ends five frames after its own ride.
   - So when the host's ride starts with the guest there, the host's PC holds the room it left and the ride's destination with `TouristGameplayStatics:ModifyRoomActiveCountAtLocation`.
   - It lets them go once the guest stands in the room the host arrived in, or after 30 s. At a section change the holds go with the old section's rooms.
 - **The fallback:** if the guest isn't in the host's room, is down, or the destination doesn't load in 3 s, the follow moves the guest to the host at the arrival, as before. The follow also covers a copy that chooses another destination.
-- **Not read yet,** so for the first test: what the ride's mist effect does to a pawn without authority (its invulnerability during the ride); whether the reward is shared; whether both PCs' copies always choose the same destination; what the start elevator's `ResetStats()` does on the guest's PC.
+- **Not read yet,** so for the first test: whether the host's PC honours a riding guest's invulnerability; whether the reward is shared; whether both PCs' copies always choose the same destination; what the start elevator's `ResetStats()` does on the guest's PC.
 
 ## Off the leaderboard (0.4.0)
 
@@ -186,7 +191,7 @@ Nothing in the game tests a climb for co-op: a scored climb's play mode, made by
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees.
 
-1. **Start.** Both logs: `[TowerCoop] 0.5.0 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
+1. **Start.** Both logs: `[TowerCoop] 0.5.1 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -228,6 +233,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.5.1** (25 Dec 2026): in the Tower the guest's PC turns on the game's own hold on a client rider (`MEFClientPlrManipOn`, `ride_held`), so the guest is held still and invulnerable during their own rides as the host is (RE-P055, second pass). Untested.
 - **0.5.0** (25 Dec 2026): step 3, riding together. The guest's PC rides its own copy of the host's elevator (`ride_along`), with `MarkPhaseAsComplete` for a section elevator. The host's PC holds the ride's two rooms until the guest is there (`hold_rooms`). The follow stays the fallback. Untested.
 - **0.4.1** (25 Dec 2026): your choice, no score at all in co-op: a climb a partner joins halfway loses its play mode then too, the panel shows kills only, and the host sends no score line. Untested.
 - **0.4.0** (25 Dec 2026): co-op climbs are kept off the leaderboard (`coop_scoring`, both PCs): the play mode is emptied before the end of any climb that had a partner, and with `"none"` right after a co-op begin, followed by a garbage collection (RE-P054). Untested.

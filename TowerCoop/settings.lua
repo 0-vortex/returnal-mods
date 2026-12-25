@@ -76,6 +76,10 @@ return {
     -- Guest's PC: when the host's elevator ride starts from the room the guest is in, the guest's PC rides
     -- its own copy of that elevator, so both arrive together. The follow stays the fallback.
     ride_along = true,
+    -- Guest's PC, in the Tower: during the guest's own rides the game holds the guest still and
+    -- invulnerable, as it holds the host (its game-instance flag MEFClientPlrManipOn, RE-P055). Without it
+    -- a guest keeps movement input during a ride and can be hurt.
+    ride_held = true,
     -- Host's PC: while the guest rides, the host's PC holds the ride's two rooms, since the guest's PC
     -- can only load a room the host's has loaded. Let go when the guest arrives, or after 30 s.
     hold_rooms = true,

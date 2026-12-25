@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.5.0"
+Core.VERSION = "0.5.1"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -65,6 +65,7 @@ Core.DEFAULTS = {
     keep_loadout = true,
     coop_scoring = "none",
     ride_along = true,
+    ride_held = true,
     hold_rooms = true,
 }
 
@@ -95,6 +96,7 @@ local SPECS = {
     keep_loadout = { kind = "boolean" },
     coop_scoring = { kind = "choice", choices = { "none", "display" } },
     ride_along = { kind = "boolean" },
+    ride_held = { kind = "boolean" },
     hold_rooms = { kind = "boolean" },
 }
 

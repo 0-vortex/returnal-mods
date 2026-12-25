@@ -1,4 +1,4 @@
--- TowerCoop 0.5.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.5.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -1269,7 +1269,7 @@ end
 -- RE-P049). They are let go once the guest stands in the host's arrival room, after 30 s, or are dropped
 -- with the section at a biome change.
 
-local Ride = { hostRiding = false, hostFrom = nil, hostFromPos = nil, pending = nil, done = 0, missed = 0,
+local Ride = { hostRiding = false, hostFrom = nil, hostFromPos = nil, pending = nil, done = 0, missed = 0, held = false,
     myRiding = false, myFrom = nil, myFromPos = nil, holds = {}, holdBiome = nil, last = "nothing yet" }
 
 local function ModeOf(Pawn)
@@ -1345,6 +1345,28 @@ local function RideTick(Now, PC, Pawn, Other)
     if Section then pcall(function() P.e:MarkPhaseAsComplete() end) end
     Ride.done = Ride.done + 1
     RideNote("riding along with the host from room " .. tostring(P.from) .. (Section and " (a section elevator)" or ""))
+end
+
+-- The mist effect of a ride manipulates the player (movement off, interact off, cinematic mode, which makes
+-- the character invulnerable) on a host or alone, and on a multiplayer client only with the game-instance
+-- flag MEFClientPlrManipOn, which nothing in the game sets (RE-P055, second pass). A guest's own copy then
+-- moves the pawn every frame while the guest keeps movement input and can be hurt. So on the guest's PC,
+-- in the Tower, the flag is on; elsewhere the mod puts it back off. It lives in the game instance's memory,
+-- not in the save.
+local HMQ_LIBRARY = "/Script/HMQGame.Default__HMQGameBlueprintLibrary"
+local function HeldTick(PC)
+    local Want = Set.ride_along and Set.ride_held and G.role == "guest" and G.inTower
+    if Want == Ride.held then return end
+    local Lib = Cdo(HMQ_LIBRARY)
+    if not Lib then
+        Once("hmq-library", "HMQGameBlueprintLibrary was not found, so the guest is not held still during rides")
+        return
+    end
+    local Ok = pcall(function() Lib:SetGameInstanceFlag(PC, FName("MEFClientPlrManipOn"), Want) end)
+    local Now = Attempt(function() return Lib:HasGameInstanceFlag(PC, FName("MEFClientPlrManipOn")) end)
+    Ride.held = Want
+    Event("ride: the game's hold on the guest during rides " .. (Want and "on" or "off") ..
+        ((Ok and Now == Want) and "" or (" (NOT confirmed: the flag reads " .. tostring(Now) .. ")")))
 end
 
 local function Hold(PC, At, On)
@@ -1507,6 +1529,7 @@ local function Poll()
     FadeTick(Now, PC, TetherState)
     FollowTick(Now, PC, Pawn, Other, TetherState)
     RideTick(Now, PC, Pawn, Other)
+    HeldTick(PC)
     HoldTick(Now, PC, Pawn, Other)
     if G.inTower and InCoopNow() then
         if not Board.coop and Valid(PlayMode(PC)) then Event("leaderboard: a partner in this climb: it will send nothing when it ends") end
