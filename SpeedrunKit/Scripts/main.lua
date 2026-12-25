@@ -2899,7 +2899,7 @@ local function SetMode(Mode, Quiet)
     Refresh(View.loop)
     if Quiet then return end
     Layout.noted = nil -- a mode change always shows
-    Layout.Notify("SpeedrunKit overlay: " .. Mode, 1.5)
+    Layout.Notify("SpeedrunKit overlay: " .. Mode, 3) -- as long as a room's popup (the user, 25 Dec 2026)
 end
 
 local function OverlayStatus(Ar)
