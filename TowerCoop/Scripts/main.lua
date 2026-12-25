@@ -1,4 +1,4 @@
--- TowerCoop 0.9.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.9.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -1785,6 +1785,94 @@ local function RideNote(Text)
     Event("ride: " .. Text)
 end
 
+-- Tower elevators and the guest's own press (0.9.1, RE-P066) ----------------------------------------------------
+-- A guest's press on a Tower elevator runs the whole ride on the host's PC for the guest's pawn, and leaves the
+-- host's copy at state 2, LOADING: the ride takes its destination off the streamer but keeps DestinationSelected,
+-- and only a room change would reset that. So:
+-- * the guest's PC switches each Tower elevator copy's prompt off on that PC only, every 2 s in the Tower
+--   (Interactable:SetLocalInteractionsEnabled(false); nothing is sent, and the copy still rides along);
+-- * the host's PC takes a ride on an elevator of its room while the host isn't riding for the guest's, and once
+--   it is over restarts that elevator with its own StartFast(), as a player entering its room does. The host
+--   gets a notice. `redux_coop lift` restarts the room's elevators by hand.
+local Lifts = { off = {}, checked = -1e9, near = {}, nearRoom = nil, nearAt = -1e9, watch = {}, restarted = 0, last = "nothing yet",
+    states = { [0] = "None", [1] = "Combat", [2] = "Loading", [3] = "Loaded", [4] = "NoDestination" } }
+
+function Lifts.StateOf(E) return Attempt(function() return tonumber(E.State) end) end
+function Lifts.Riding(E) return Valid(Attempt(function() return E.RoutePlayer end)) end
+
+function Lifts.Restart(E, Why)
+    local Before = Lifts.StateOf(E)
+    local Ok, Err = pcall(function() E:StartFast() end)
+    if Ok then Lifts.restarted = Lifts.restarted + 1 end
+    Lifts.last = string.format("room %s elevator %s (state %s, %s): %s%s", tostring(Attempt(function() return E.ElevatorRoomIndex end)),
+        Ok and "restarted" or "NOT restarted", tostring(Before), Lifts.states[Before] or "?", Why, Ok and "" or (": " .. tostring(Err)))
+    Event("lift: " .. Lifts.last)
+    return Ok
+end
+
+-- The guest's PC: no Tower elevator prompts while a guest in the Tower; given back after.
+function Lifts.GuestTick(Now)
+    if Now - Lifts.checked < 2 then return end
+    Lifts.checked = Now
+    if not (G.role == "guest" and G.inTower) then
+        for Name, E in pairs(Lifts.off) do
+            if StillIs(E, Name) then pcall(function() E.Interactable:SetLocalInteractionsEnabled(true) end) end
+            Lifts.off[Name] = nil
+        end
+        return
+    end
+    for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
+        local Name = Valid(E) and NameOf(E) or nil
+        local I = Name and Attempt(function() return E.Interactable end) or nil
+        if Valid(I) and pcall(function() I:SetLocalInteractionsEnabled(false) end) then
+            Lifts.off[Name] = E
+        elseif Name then
+            Once("lift-off", "lift: an elevator's prompt can't be switched off on this PC (no Interactable, or the call failed): the guest can still press it")
+        end
+    end
+end
+
+-- The host's PC: an elevator of the host's room ridden while the host isn't riding is the guest's press.
+function Lifts.HostTick(Now, Pawn)
+    if not (G.role == "host" and G.inTower and Valid(Pawn)) then
+        Lifts.watch, Lifts.near, Lifts.nearRoom = {}, {}, nil
+        return
+    end
+    local Room = RoomOf(Pawn)
+    if Room ~= Lifts.nearRoom then Lifts.watch = {} end
+    if Room ~= Lifts.nearRoom or Now - Lifts.nearAt >= 2 then
+        Lifts.near, Lifts.nearRoom, Lifts.nearAt = ElevatorsIn(Room, nil), Room, Now
+    end
+    local HostRiding = ModeOf(Pawn) == 0 or Ride.myRiding
+    for _, N in ipairs(Lifts.near) do
+        local Name = Valid(N.e) and NameOf(N.e) or nil
+        if Name then
+            local Go
+            Lifts.watch[Name], Go = Core.LiftStep(Lifts.watch[Name], Lifts.Riding(N.e), HostRiding, Now)
+            if Go and Lifts.Restart(N.e, "the guest's own ride on it is over") and Valid(G.pc) then
+                Notify(G.pc, "the guest used an elevator: only the host should. It works again.")
+            end
+        end
+    end
+end
+
+function Lifts.ByHand(Ar)
+    local Pawn = Valid(G.pc) and Attempt(function() return G.pc.Pawn end) or nil
+    if G.role ~= "host" or not Valid(Pawn) then
+        Out(Ar, "lift: only the host's PC restarts its elevators (this PC: " .. tostring(G.role) .. ")")
+        return
+    end
+    local Done = 0
+    for _, N in ipairs(ElevatorsIn(RoomOf(Pawn), nil)) do
+        if Lifts.Riding(N.e) then
+            Out(Ar, "lift: an elevator here is still on a ride; try again once it is over")
+        elseif Lifts.Restart(N.e, "by hand") then
+            Done = Done + 1
+        end
+    end
+    Out(Ar, "lift: " .. Done .. " elevator(s) of room " .. tostring(RoomOf(Pawn)) .. " restarted")
+end
+
 -- The guest's PC, at each poll in the Tower.
 local function RideTick(Now, PC, Pawn, Other)
     if not (G.role == "guest" and G.inTower and Set.ride_along and Valid(Pawn) and Valid(Other)) then
@@ -2417,6 +2505,8 @@ local function Poll()
     RideTick(Now, PC, Pawn, Other)
     HeldTick(Now, PC)
     HoldTick(Now, PC, Pawn, Other)
+    Lifts.GuestTick(Now)
+    Lifts.HostTick(Now, Pawn)
     -- An ended climb has no partner to gain until the next one begins (its play mode, if the begin's hook is not in).
     if Board.ended and Valid(PlayMode(PC)) then Board.ended = false end
     if G.inTower and InCoopNow() and not Board.ended then
@@ -2585,6 +2675,9 @@ local function Status(Ar)
     Out(Ar, string.format("leaderboard: co-op climbs kept off (coop_scoring %s, hooks %s/%s); this climb %s; %d play modes emptied; last: %s",
         Set.coop_scoring, Board.hooked.begin and "in" or "OUT", Board.hooked["end"] and "in" or "OUT",
         Board.ended and "ended" or (Board.coop and "had a partner" or "solo so far"), Board.emptied, Board.last))
+    local LiftsOff = 0
+    for _ in pairs(Lifts.off) do LiftsOff = LiftsOff + 1 end
+    Out(Ar, string.format("lifts: prompts off on %d elevators here (guest); %d restarted (host); last: %s", LiftsOff, Lifts.restarted, Lifts.last))
     Out(Ar, "partner loadout: " .. (Set.keep_loadout and "kept" or "off") .. (#Kept > 0 and ("; " .. table.concat(Kept, "; ")) or "; nothing kept yet")
         .. "; last: " .. Keep.last)
     local P = Stats.partner
@@ -2631,6 +2724,8 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             Set.panel = Arg == "on"
             if not Set.panel then RemovePanel() end
             Out(Ar, "panel " .. Arg .. " for this session")
+        elseif Word == "lift" then
+            Lifts.ByHand(Ar)
         elseif Word == "reload" then
             LoadSettings(Ar)
             SyncLog()
@@ -2638,7 +2733,7 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             RemovePanel()
             Out(Ar, "settings.lua read again (a new go key needs a restart)")
         else
-            Out(Ar, "usage: " .. COMMAND .. " [status|go|coop|mark <note>|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload]")
+            Out(Ar, "usage: " .. COMMAND .. " [status|go|coop|mark <note>|fadein|gates|lift|tether off|tether game|tether auto|panel on|panel off|reload]")
         end
     end)
     if not Ok then Out(Ar, COMMAND .. " " .. Word .. " failed: " .. tostring(Err)) end

@@ -341,11 +341,14 @@ local ElevatorClass = Fake.Class("BP_TimelessTowerElevator_C", nil, {
         return true
     end,
     MarkPhaseAsComplete = function(Self) Self.__phaseMarked = (Self.__phaseMarked or 0) + 1 end,
+    -- RE-P066: StartFast restarts it; a ride leaves RoutePlayer set until it is over.
+    StartFast = function(Self) Self.__started, Self.State = (Self.__started or 0) + 1, 3 end,
     GetDestinationActor = function(Self) return Self.__dest end,
 })
 local function Elevator(Room, At, Mode)
     local E = ElevatorClass.Make(nil)
-    E.ElevatorRoomIndex, E.__at, E.TransitionMode = Room, At, Mode or 0
+    E.ElevatorRoomIndex, E.__at, E.TransitionMode, E.State = Room, At, Mode or 0, 3
+    E.Interactable = Obj("InteractableComponent", nil, { SetLocalInteractionsEnabled = function(Self, V) Self.__local = V end })
     return E
 end
 local Engine = Fake.paths["/Script/Engine.Default__GameplayStatics"]
@@ -651,6 +654,7 @@ if Scenario == "guest" then
     Check("not along in the first second: it could still be a grapple", E2.__rodeBy == nil)
     Fake.Run(1)
     Check("the guest rides its own copy of the host's elevator", E2.__rodeBy == Me and Logged("riding along with the host from room 2") ~= nil)
+    Check("the guest's PC switches the Tower elevators' prompts off, on this PC only (0.9.1)", E2.Interactable.__local == false)
     Check("an ordinary elevator gets no phase mark", E2.__phaseMarked == nil)
     -- Both arrive; then the host rides again while the guest is elsewhere.
     Other.__pos, Other.CharacterMovement.MovementMode = { X = 35000, Y = 0, Z = 0 }, 1
@@ -1215,6 +1219,27 @@ elseif Scenario == "host" then
     Fake.Command("redux_coop reload")
     Me.CharacterMovement.MovementMode = 1
     Fake.Run(1)
+    -- The guest's own press on an elevator of the host's room (0.9.1, RE-P066): the ride runs on the host's PC,
+    -- leaves the elevator at LOADING, and is restarted once it is over. The host's own ride is left alone.
+    Fake.Run(2.5)
+    Check("the host's PC leaves the prompts alone", E3h.Interactable.__local == nil)
+    E3h.RoutePlayer = Obj("BP_TimelessTowerElevatorPlayer_C")
+    Fake.Run(0.5)
+    E3h.RoutePlayer, E3h.State = nil, 2
+    Fake.Run(0.5)
+    Check("not restarted the moment the guest's ride is over", E3h.__started == nil)
+    Fake.Run(1)
+    Check("the guest's own ride: the elevator restarted once it is over", E3h.__started == 1 and E3h.State == 3
+        and Logged("lift: room 3 elevator restarted (state 2, Loading): the guest's own ride on it is over") ~= nil)
+    Check("and the host is told", W.notices[#W.notices]:find("only the host should", 1, true) ~= nil, W.notices[#W.notices])
+    E3h.RoutePlayer, Me.CharacterMovement.MovementMode = Obj("BP_TimelessTowerElevatorPlayer_C"), 0
+    Fake.Run(0.5)
+    E3h.RoutePlayer, Me.CharacterMovement.MovementMode = nil, 1
+    Fake.Run(2)
+    Check("the host's own ride is left alone", E3h.__started == 1)
+    E3h.State = 2
+    Fake.Command("redux_coop lift")
+    Check("redux_coop lift restarts the room's elevators by hand", E3h.__started == 2 and Logged("lift: 1 elevator(s) of room 3 restarted") ~= nil)
     -- A burst of lines goes out a few at a poll, all of them, in order.
     Fake.Run(0.1)
     local Sent0 = #LogLines(W.messages)

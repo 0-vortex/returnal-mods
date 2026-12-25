@@ -526,6 +526,23 @@ return function(Core, Print)
             and Core.GunText(nil) == "none kept")
         local S = Core.Settings({ keep_weapon = false })
         Check("settings: keep_weapon", S.keep_weapon == false and Core.Settings(nil).keep_weapon == true)
+        -- A guest's own elevator ride on the host (0.9.1).
+        local Lw, Go = Core.LiftStep(nil, true, false, 10)
+        Check("lift: a ride while the host walks is the guest's", Lw and Lw.guest == true and Go == false)
+        Lw, Go = Core.LiftStep(Lw, false, false, 11)
+        Check("lift: not restarted the moment it is over", Lw ~= nil and Go == false)
+        Lw, Go = Core.LiftStep(Lw, false, false, 12.1)
+        Check("lift: restarted a second after it is over", Lw == nil and Go == true)
+        Lw = Core.LiftStep(nil, true, true, 20)
+        Lw = Core.LiftStep(Lw, false, false, 21)
+        Lw, Go = Core.LiftStep(Lw, false, false, 23)
+        Check("lift: the host's own ride is left alone", Lw == nil and Go == false)
+        Lw = Core.LiftStep(nil, true, false, 30)
+        Lw = Core.LiftStep(Lw, true, true, 30.5)
+        Lw = Core.LiftStep(Lw, false, false, 31)
+        Go = select(2, Core.LiftStep(Lw, false, false, 33))
+        Check("lift: a ride the host joins counts as the host's", Go == false)
+        Check("lift: no ride, nothing to do", select(2, Core.LiftStep(nil, false, false, 40)) == false)
     end
 
     return Passed, Failed

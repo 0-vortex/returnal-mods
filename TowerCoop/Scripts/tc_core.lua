@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.0"
+Core.VERSION = "0.9.1"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -767,6 +767,25 @@ function Core.GunText(G)
     end
     local N = #(G.traits or {})
     return string.format("level %d, %d trait%s%s", G.level, N, N == 1 and "" or "s", Alt and " with an alt-fire" or "")
+end
+
+-- A Tower elevator of the host's room, each poll (0.9.1, RE-P066). A guest's own press runs the whole ride on
+-- the host's PC and leaves the elevator at state 2, LOADING. A ride while the host isn't riding is the guest's;
+-- once it is over (RoutePlayer empty) and a moment more, the elevator is restarted. Returns the new record and
+-- whether to restart now.
+Core.LIFT_SETTLE_SECONDS = 1
+
+function Core.LiftStep(W, Riding, HostRiding, Now)
+    if Riding then
+        if not W then return { since = Now, guest = not HostRiding }, false end
+        if HostRiding then W.guest = false end
+        W.over = nil
+        return W, false
+    end
+    if not W then return nil, false end
+    W.over = W.over or Now
+    if Now - W.over < Core.LIFT_SETTLE_SECONDS then return W, false end
+    return nil, W.guest == true
 end
 
 -- The stacks to give back, in rising pocket order, to a character with Pockets pockets. A kind already
