@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.8.0"
+Core.VERSION = "0.9.0"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -63,6 +63,7 @@ Core.DEFAULTS = {
     coop_key = "F7",
     coop_modifier = "none",
     keep_loadout = true,
+    keep_weapon = true,
     coop_scoring = "none",
     ride_along = true,
     ride_near = 1000,
@@ -100,6 +101,7 @@ local SPECS = {
     coop_key = { kind = "key" },
     coop_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
     keep_loadout = { kind = "boolean" },
+    keep_weapon = { kind = "boolean" },
     coop_scoring = { kind = "choice", choices = { "none", "display" } },
     ride_along = { kind = "boolean" },
     ride_near = { kind = "number", min = 100, max = 10000 },
@@ -345,9 +347,9 @@ local function OnOff(B) return B and "on" or "off" end
 -- The settings that matter for reading a log, on one line.
 function Core.SettingsDigest(S)
     return string.format("follow=%s ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
-        .. "scoring=%s keep_loadout=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_held), OnOff(S.hold_rooms),
+        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_held), OnOff(S.hold_rooms),
         OnOff(S.tether_off), OnOff(S.fade_fix), OnOff(S.gate_tether), tostring(S.client_triggers), OnOff(S.door),
-        tostring(S.coop_scoring), OnOff(S.keep_loadout), tostring(S.method))
+        tostring(S.coop_scoring), OnOff(S.keep_loadout), OnOff(S.keep_weapon), tostring(S.method))
 end
 
 local MODE_NAMES = { [0] = "none", [1] = "walking", [2] = "navwalking", [3] = "falling", [4] = "swimming", [5] = "flying", [6] = "custom" }
@@ -718,6 +720,54 @@ end
 
 Core.CURRENCY = 5                -- EInventoryKeyType Currency, the obolites (RE-P039)
 Core.SAVE_DATA_WAIT_SECONDS = 30 -- the obolites wait this long for the partner's save data, then go anyway
+
+-- The partner's gun (0.9.0, host) -----------------------------------------------------------------------------
+-- RE-P060 1d: the gun goes back through the developers' own weapon spawner, with plain values. Its list,
+-- AddTrait(Type, Level, Slot), takes a level of 0 or less as "level 1, locked", and can't hold a locked trait
+-- above level 1; those go on afterwards with the gun's own GiveTrait. A trait is locked while its unlock
+-- goal is above 0 (RE-073, as SpeedrunKit reads it in game). The three stat blocks go back through the game's
+-- stat block tweakables, levels 0 to 15.
+
+Core.STAT_BLOCKS = 3
+Core.STAT_BLOCK_MAX = 15
+
+-- The spawner's list and the traits for GiveTrait, from a kept gun's traits ({ type, slot, level, goal }).
+function Core.GunPlan(Traits)
+    local List, Later = {}, {}
+    for _, T in ipairs(Traits or {}) do
+        local Locked = (tonumber(T.goal) or 0) > 0
+        local Level = math.max(math.floor(tonumber(T.level) or 1), 1)
+        if Locked and Level > 1 then
+            Later[#Later + 1] = { type = T.type, slot = T.slot, level = Level }
+        else
+            List[#List + 1] = { type = T.type, slot = T.slot, level = Locked and 0 or Level }
+        end
+    end
+    return List, Later
+end
+
+-- The three stat block levels to give a gun, from what was kept: whole, 0 to 15, missing ones 0. Nil when
+-- nothing was kept, so the gun keeps the game's own.
+function Core.BlockValues(Blocks)
+    if not Blocks or #Blocks == 0 then return nil end
+    local Out = {}
+    for i = 1, Core.STAT_BLOCKS do
+        local V = math.floor(tonumber(Blocks[i]) or 0)
+        Out[i] = math.min(math.max(V, 0), Core.STAT_BLOCK_MAX)
+    end
+    return Out
+end
+
+-- "level 12, 3 traits with an alt-fire": a kept gun for the log; main.lua puts its class name first.
+function Core.GunText(G)
+    if not G then return "none kept" end
+    local Alt = false
+    for _, T in ipairs(G.traits or {}) do
+        if T.slot == 2 then Alt = true end
+    end
+    local N = #(G.traits or {})
+    return string.format("level %d, %d trait%s%s", G.level, N, N == 1 and "" or "s", Alt and " with an alt-fire" or "")
+end
 
 -- The stacks to give back, in rising pocket order, to a character with Pockets pockets. A kind already
 -- given stacks onto its pocket. A new kind needs a pocket of its own, and one that finds none makes the game

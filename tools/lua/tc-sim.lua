@@ -857,6 +857,65 @@ elseif Scenario == "host" then
     KeyOf("F3").handler()
     Fake.Run(0.3)
     Check("the go key on the host says it is the guest's", W.notices[#W.notices]:find("only the guest", 1, true) ~= nil)
+    -- The partner's gun (0.9.0), by RE-P060 1d: TraitsRuntime entries with RE-073's member names, the stat
+    -- blocks in ReplicatedStatBlockLevels, the developers' weapon spawner on the game state, the stat block
+    -- tweakables, and CollectWeaponClass, whose set-up takes the spawner's list and rolls none (a fresh roll
+    -- when the list is empty) at the character's proficiency.
+    local TF = { type = "TraitType_7_998D77C74288F868908BB094AC1CCB1A", slot = "Slot_15_DB6BB1F34B25472F20A608947CA61696",
+        level = "Level_10_D9E7A39B447E7DE780005CACAD5C037A", goal = "UnlockGoal_36_4F22F7454D7CC9107555F6888A15AFDB" }
+    local function Entry(T) return { [TF.type] = T.type, [TF.slot] = T.slot, [TF.level] = T.level, [TF.goal] = T.goal } end
+    local function GunClass(Name)
+        return Fake.Class(Name, nil, {
+            OnRep_WeaponProficiencyLevel = function(Self) Self.__onRep = (Self.__onRep or 0) + 1 end,
+            GiveTrait = function(Self, Type, Level, Slot, Locked, Player)
+                if Player == nil then error("GiveTrait without its player") end
+                local Items = rawget(Self.TraitsRuntime, "items")
+                Items[#Items + 1] = Entry({ type = Type, slot = Slot, level = Level, goal = Locked and 150 or 0 })
+            end,
+        })
+    end
+    local Hollowseeker, Pistol = GunClass("BP_Gun_Hollowseeker_C"), GunClass("BP_Gun_Pistol_C")
+    local function Gun(Class, Level, Traits, Blocks)
+        local G = Class.Make(nil)
+        local Entries = {}
+        for i, T in ipairs(Traits) do Entries[i] = Entry(T) end
+        G.WeaponProficiencyLevel, G.TraitsRuntime, G.ReplicatedStatBlockLevels, G.TraitsFound = Level, Fake.Array(Entries), Fake.Array(Blocks), false
+        return G
+    end
+    W.tweaks = {}
+    Obj("HMQTweakableBlueprintLibrary", nil, {
+        SetTweakableValueBool = function(_, Name, V) W.tweaks[Name:ToString()] = V end,
+        SetTweakableValueInt = function(_, Name, V) W.tweaks[Name:ToString()] = V end,
+        GetTweakableValueBool = function(_, Name, Default) local V = W.tweaks[Name:ToString()]; if V == nil then return Default end; return V end,
+    }, "/Script/Returnal.Default__HMQTweakableBlueprintLibrary")
+    Obj("NetPushModelHelpers", nil, {
+        MarkPropertyDirtyFromRepIndex = function(_, O, Index, Name) O.__dirty = Index .. " " .. Name:ToString() end,
+    }, "/Script/Engine.Default__NetPushModelHelpers")
+    local SpawnerClass = Fake.Class("BPC_DebugWeaponSpawner_C", GAME .. "PlayerWeapons/BPC_DebugWeaponSpawner.BPC_DebugWeaponSpawner_C", {
+        Clear = function(Self) Self.__list = {} end,
+        AddTrait = function(Self, Type, Level, Slot) Self.__list[#Self.__list + 1] = { type = Type, level = Level, slot = Slot } end,
+    })
+    rawget(GameState, "__methods").GetComponentByClass = function(Self, C) return C == SpawnerClass and Self.__spawner or nil end
+    rawget(Fake.paths["/Script/Returnal.Default__TouristHelperLibrary"], "__methods").AddInstanceComponentFromClass = function(_, C, Owner)
+        if C ~= SpawnerClass then error("not the spawner") end
+        Owner.__spawner = SpawnerClass.Make(Owner)
+        Owner.__spawner.__list, W.spawnersAdded = {}, (W.spawnersAdded or 0) + 1
+        return Owner.__spawner
+    end
+    rawget(Other, "__methods").CollectWeaponClass = function(Self, Class, Destroy)
+        local List = GameState.__spawner and GameState.__spawner.__list or {}
+        local Traits = {}
+        for i, T in ipairs(List) do Traits[i] = { type = T.type, slot = T.slot, level = T.level <= 0 and 1 or T.level, goal = T.level <= 0 and 150 or 0 } end
+        if #List == 0 then Traits = { { type = 99, slot = 0, level = 1, goal = 0 } } end
+        local Blocks = W.tweaks["tourist__weapons__stat_blocks__override_stat_blocks"] and {
+            W.tweaks["tourist__weapons__stat_blocks__stat_block_value_1"], W.tweaks["tourist__weapons__stat_blocks__stat_block_value_2"],
+            W.tweaks["tourist__weapons__stat_blocks__stat_block_value_3"] } or { 1, 1, 1 }
+        if Destroy and Self.CurrentGun then rawset(Self.CurrentGun, "__alive", false) end
+        Self.CurrentGun = Gun(Class, Self.ProficiencyComponent.__level, Traits, Blocks)
+        Self.__gunGiven, W.listAtGive = (Self.__gunGiven or 0) + 1, #List
+    end
+    local KeptTraits = { { type = 7, slot = 0, level = 2, goal = 0 }, { type = 40, slot = 2, level = 1, goal = 300 }, { type = 12, slot = 1, level = 3, goal = 150 } }
+
     -- The partner's pockets and obolites (0.8.0), as RE-P060 read them. A consumable is an item actor with a
     -- pocket item component and the HMQ item component that keeps its pickup class; Server_CollectItem
     -- places it by RE-P060's rule. The obolites are key type 5.
@@ -939,6 +998,7 @@ elseif Scenario == "host" then
         Who.Inventory.SaveData = { UnlockedItems = Fake.Array({ "BP_Gun_Pistol_C" }) }
     end
     Loadout(Other, 15, 15, 4.5)
+    Other.CurrentGun = Gun(Hollowseeker, 12, KeptTraits, { 3, 5, 4 })
     Pockets(Other, 3, { { Resin, 3 }, { Syringe, 1 }, { Cube, 1 } })
     Other.Inventory.__money = 350
     Fake.Run(2.5)
@@ -951,10 +1011,12 @@ elseif Scenario == "host" then
     Fake.Run(2.5)
     local Status = table.concat(Fake.Command("redux_coop") or {}, "\n")
     Check("the partner's loadout is kept", Status:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Status)
-    Check("their consumables and obolites are kept (0.8.0)", Status:find("8 modifiers, 5 consumables in 3 pockets, obolites 350", 1, true) ~= nil, Status)
+    Check("their gun, consumables and obolites are kept", Status:find("8 modifiers, gun BP_Gun_Hollowseeker level 12, 3 traits with an alt-fire, "
+        .. "5 consumables in 3 pockets, obolites 350", 1, true) ~= nil, Status)
     -- A respawn or a level load (0.6.1): a new character, the same player and connection; nothing is given.
     local Again = Pawn("OtherRespawned", { X = 2000, Y = 0, Z = 0 }, 3)
     Loadout(Again, 15, 15, 4.5)
+    Again.CurrentGun = Gun(Hollowseeker, 12, KeptTraits, { 3, 5, 4 })
     Pockets(Again, 3, { { Resin, 3 }, { Syringe, 1 }, { Cube, 1 } })
     Again.Inventory.__money = 350
     Again.PlayerState, Again.Controller = Other.PlayerState, GuestPC
@@ -981,6 +1043,8 @@ elseif Scenario == "host" then
     Check("the partner's controller gone: they left", Logged("loadout: Partner left the session") ~= nil)
     local Back = Pawn("OtherAgain", { X = 2000, Y = 0, Z = 0 }, 3)
     Loadout(Back, 0, 15, 3)
+    local DefaultGun = Gun(Pistol, 0, {}, {})
+    Back.CurrentGun = DefaultGun
     Pockets(Back, 2)
     Back.Inventory.__money = 0
     Back.Inventory.SaveData.UnlockedItems = Fake.Array({})
@@ -1010,6 +1074,21 @@ elseif Scenario == "host" then
     Check("its maximum health comes back", Back.HealthComponent.__set == 4.5)
     Check("its proficiency comes back one level under the maximum", Back.ProficiencyComponent.__set == 14)
     Check("once", (function() local N = #Given; Fake.Run(5); return #(Back.Inventory.__given or {}) == N end)())
+    -- The gun (0.9.0): through the developers' weapon spawner, the level written back, the locked level-3 trait
+    -- by GiveTrait, the stat blocks through the tweakables, and nothing left behind for another gun.
+    local NewGun = Back.CurrentGun
+    local function TraitOf(G, i) local E = rawget(G.TraitsRuntime, "items")[i]; return E and (E[TF.type] .. "/" .. E[TF.slot] .. "/" .. E[TF.level] .. "/" .. (E[TF.goal] > 0 and "locked" or "open")) end
+    Check("its gun comes back through the weapon spawner", NewGun ~= DefaultGun and NewGun:GetClass() == Hollowseeker and Back.__gunGiven == 1
+        and W.listAtGive == 2 and W.spawnersAdded == 1 and DefaultGun:IsValid() == false)
+    Check("with its traits: two from the list, the locked level-3 one by GiveTrait", NewGun.TraitsRuntime:GetArrayNum() == 3
+        and TraitOf(NewGun, 1) == "7/0/2/open" and TraitOf(NewGun, 2) == "40/2/1/locked" and TraitOf(NewGun, 3) == "12/1/3/locked",
+        (TraitOf(NewGun, 1) or "-") .. " " .. (TraitOf(NewGun, 2) or "-") .. " " .. (TraitOf(NewGun, 3) or "-"))
+    Check("its level written back over the proficiency's, and sent", NewGun.WeaponProficiencyLevel == 12 and NewGun.__onRep == 1
+        and NewGun.__dirty == "22 WeaponProficiencyLevel" and NewGun.TraitsFound == true)
+    Check("its stat blocks through the tweakables, the override put back", rawget(NewGun.ReplicatedStatBlockLevels, "items")[2] == 5
+        and W.tweaks["tourist__weapons__stat_blocks__override_stat_blocks"] == false)
+    Check("the spawner's list left empty", #GameState.__spawner.__list == 0)
+    Check("the give logged", Logged("gun BP_Gun_Hollowseeker, level 12 of 12, 3 of 3 traits, stat blocks 3/5/4") ~= nil)
     -- The consumables and the obolites (0.8.0).
     Check("its consumables come back in their pockets, no more kinds than pockets", PocketText(Back) == "BP_Consumable_Resin_C x3, BP_Consumable_Syringe_C x1"
         and (Back.__dropped or 0) == 0, PocketText(Back))
@@ -1021,7 +1100,7 @@ elseif Scenario == "host" then
     Fake.Run(2.5)
     Check("then the obolites come back", Back.Inventory.__added == 350 and Back.Inventory.__money == 350
         and Logged("Partner's obolites back: 350 added (kept 350, had 0)") ~= nil)
-    Check("once each", (function() Fake.Run(5); return Back.Inventory.__added == 350 and Back.Inventory.__items == 4 end)())
+    Check("once each", (function() Fake.Run(5); return Back.Inventory.__added == 350 and Back.Inventory.__items == 4 and Back.__gunGiven == 1 end)())
     Other = Back
     -- A new climb (another play mode): kills start again.
     TowerManager.PlayMode = Obj("TimelessTowerPlayMode", nil, { GetCurrentScore = function() return 0 end, GetCurrentScoreMultiplier = function() return 1 end })

@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.8.0, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113) (mod 113). **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.9.0, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113) (mod 113). **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -10,7 +10,7 @@ Version 0.8.0, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returna
 - **the Tower's door opens in a session** (0.2.0), and both players can ride it;
 - **the game's own gates** (0.2.0): a tether trigger at each of the Tower's three gates, as the story's co-op exits have, so the game brings the guest beside the gate before the next section is entered;
 - **the co-op key** (0.3.0): F7 puts a Chronosis in front of you and opens its lobby screen, wherever you are. It is also the way back in for a partner who dropped;
-- **the partner's loadout kept** (0.3.1, 0.8.0): a partner who comes back gets their maximum health, proficiency, modifiers, consumables and obolites back;
+- **the partner's loadout kept** (0.3.1 to 0.9.0): a partner who comes back gets their maximum health, proficiency, modifiers, gun, consumables and obolites back;
 - **co-op climbs kept off the leaderboard** (0.4.0): a climb with a partner never sends its score;
 - **both ride the elevators** (0.5.0): when the host's ride starts, the guest's PC rides its own copy of that elevator, and the host's PC keeps both rooms loaded until the guest is there;
 - **one log tells the whole run** (0.6.0): each PC's TowerCoop sends its events, snapshots and marks to the partner's log, and logs what it sees of the partner itself, so the log of whoever tests is enough ("Reading the logs", below).
@@ -34,7 +34,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.8.0 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.9.0 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `redux_coop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, that's a fault in TowerCoop: send your log ("Reading the logs", below). To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -84,7 +84,8 @@ UE4SS's key binds fire even while the console is open, so keep TowerCoop's keys 
 | `ride_near` | `1000` | both | In cm: how near its room's elevator the rider stood for a riding movement to count as a ride (below). 100 to 10000 |
 | `ride_held` | `true` | guest | In the Tower, the game holds the guest still and invulnerable during the guest's own rides, as it holds the host (below) |
 | `hold_rooms` | `true` | host | While the guest rides, the host's PC keeps the ride's two rooms loaded, until the guest is there or for 30 s |
-| `keep_loadout` | `true` | host | A partner who comes back gets their maximum health, proficiency, modifiers, consumables and obolites back (below) |
+| `keep_loadout` | `true` | host | A partner who comes back gets their maximum health, proficiency, modifiers, gun, consumables and obolites back (below) |
+| `keep_weapon` | `true` | host | The gun is part of that; `false` leaves it out and keeps the rest |
 | `share_log` | `true` | both | This PC's events, marks and snapshots go to the partner's log, and the partner's come here |
 | `log_file` | `true` | both | TowerCoop's lines also go to a file of their own, `logs/towercoop-<date>_<time>.log`, one per game session |
 | `snapshot_s` | `15` | both | A snapshot of both players every this many seconds, in co-op or in the Tower; 5 to 300 |
@@ -141,7 +142,7 @@ The game lets a partner connect to a host only while the host's player is in a C
 - **Rejoining:** a partner who drops can't come back by the game's own means, because the host's game lets nobody in once its player has left the Chronosis. Press the key again on both PCs.
 - **Not in co-op:** in a running co-op game every Chronosis is off, so the key only says so.
 
-## The partner's loadout (0.3.1, 0.8.0)
+## The partner's loadout (0.3.1 to 0.9.0)
 
 A partner who comes back is a new character with the Chronosis's client loadout, whatever they had: maximum health 3, proficiency 0, one consumable slot. After a drop the host's game keeps nothing of the old character (RE-P053). With `keep_loadout`, the host's PC keeps what the game drops, per partner name:
 
@@ -163,9 +164,17 @@ A partner who comes back is a new character with the Chronosis's client loadout,
 - **The consumables and the obolites** (0.8.0, RE-P060). Neither writes a statistic, a flag, an unlock or a trophy on either PC. The host's PC keeps them every 2 s with the rest, and gives them back after the modifiers, which can add pockets:
   - **The consumables** are kept pocket by pocket: each pocket's count, its item's class, and the pickup class the item keeps (`HMQInventoryItemComponent.SpawnerClass`). They come back 1 s after the rest, one `Server_CollectItem(PickupClass, ItemClass, nil)` per item, in rising pocket order, which fills pockets 0, 1, 2 in turn when the selected pocket is 0. A kind given before stacks onto its pocket. A new kind needs a pocket of its own, and the game drops the selected pocket's item for one that finds none, so kinds past the new character's pocket count are left out and named in the log. An empty pocket between two filled ones isn't kept. A pocket whose item or pickup class can't be read is left out, and the log names it once.
   - **The obolites** come back with `AddMoney` once the partner's save data has reached the host, since the host copies the saved keys over the inventory's when it comes (`Inventory.SaveData.UnlockedItems` filled tells it). After 30 s without it they are given anyway, and the log says the save data may still take them.
-- **Not given back:**
-  - **The gun.** RE-P060 found its path: the game's own save of a gun, `SerializeWeaponData(Data, true)`, read before the drop, and the resume's own restore after the rejoin (the class spawned as the partner's, `SerializeWeaponData(Data, false)`, `CollectWeaponObject(Gun, true, nil)`), with no statistic, flag, unlock or trophy written. But the saved gun holds its traits in a list inside that struct, and UE4SS 4.0.0 turns a Lua list inside a struct the wrong way: the list stays empty and Lua's stack is left one value short, so the restore would crash the game or run as a save instead. UE4SS fixed it after 4.0.0 (commit 8a586eae30), in no release yet. So the partner gets the game's default gun until a way around it is found.
-  - the door, boss and biome keys.
+- **The gun** (0.9.0, RE-P060 1d). Kept every 2 s from its reflected fields: its class, `WeaponProficiencyLevel`, its traits from `TraitsRuntime` (type, slot, level, and locked while its unlock goal is above 0, as SpeedrunKit reads them in game) and its three stat block levels from `ReplicatedStatBlockLevels`. Given back right after the modifiers, through the developers' own weapon spawner, `BPC_DebugWeaponSpawner`, which the mod adds to the game state the first time:
+  - the spawner's list is cleared and filled with the kept traits (`AddTrait(Type, Level, Slot)`; a locked trait at level 1 goes in as level 0, the list's "level 1, locked");
+  - the stat block tweakables get the kept levels, with their override switched on just for the give;
+  - the partner's character gets the gun's class with `CollectWeaponClass(Class, true)`, which destroys the default gun. Its set-up takes exactly the listed traits and rolls none, and fills the stat blocks the guest's PC takes. The class give runs no collect code, so no trait is registered in the partner's data;
+  - at once, whatever happened, the list is cleared and the override put back, so no other gun takes them; all of it runs in one game-thread call, so no other gun sets itself up in between;
+  - the gun's level is written back (`WeaponProficiencyLevel`, `OnRep_WeaponProficiencyLevel`, and marked for replication), since the give makes it the partner's proficiency; `TraitsFound` is set so a second set-up can't roll on top; and a locked trait above level 1, which the list can't hold, goes on with the gun's own `GiveTrait`.
+
+  None of it writes a statistic, a flag, an unlock or a trophy (RE-P060 1d). A gun without traits isn't given, since an empty list lets the game roll fresh ones. The log line says the class, the level and the traits that came back. `keep_weapon = false` leaves the gun out.
+
+  Not by the game's own restore, `SerializeWeaponData(Data, false)`: its struct holds the traits in a list, and UE4SS 4.0.0 turns a Lua table into a list inside a struct wrongly (the list stays empty and Lua's stack is left one value short, so the call would crash the game or run as a save; UE4SS fixed it after 4.0.0, commit 8a586eae30). That restore wouldn't send the stat blocks to the guest's PC either.
+- **Not given back:** the door, boss and biome keys.
 
 ## Riding together (0.5.0, step 3)
 
@@ -237,7 +246,7 @@ Whoever tests reads their own log, and the partner's may never come back. So eac
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session. Each step says what to look for; `redux_coop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press F8 at each moment worth a note, and keep notes against the mark numbers.
 
-1. **Start.** Both logs: `[TowerCoop] 0.8.0 loaded` and `started`. `redux_coop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.8.0 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
+1. **Start.** Both logs: `[TowerCoop] 0.9.0 loaded` and `started`. `redux_coop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.9.0 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `redux_coop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -255,7 +264,7 @@ Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op s
 
 12. **The co-op key (0.3.0):** alone, press F7. A Chronosis appears in front of you and its lobby screen opens. Host from there, and let the partner join with F7 on their PC (join, or accept the invite). Note where the partner appears. Then let the partner quit, press F7 on both PCs again, and check that they can rejoin. Also try once inside the Tower.
 
-13. **The partner's loadout (0.3.1, 0.8.0):** let the partner collect a few artifacts, level their proficiency, fill two pockets and gather some obolites. Then quit, and rejoin with F7. The host's log has `loadout: Partner back: … modifiers, maximum health …, proficiency …, consumables … in 1 s, obolites … when their save data is in`, then `consumables back: …` and `obolites back: … added`. The partner should have the consumables in the same pockets, and the obolites. A line with `NOT given back` says why.
+13. **The partner's loadout (0.3.1, 0.8.0):** let the partner collect a few artifacts, level their proficiency, pick up a gun with traits (an alt-fire, and a locked trait if one comes), fill two pockets and gather some obolites. Then quit, and rejoin with F7. The host's log has `loadout: Partner back: … modifiers, maximum health …, proficiency …, gun <class>, level … of …, … of … traits, stat blocks …, consumables … in 1 s, obolites … when their save data is in`, then `consumables back: …` and `obolites back: … added`. The partner should have the same gun (class, level, traits, alt-fire, and the stat blocks on its screen), the consumables in the same pockets, and the obolites. A line with `NOT given back` says why.
 
 14. **Off the leaderboard (0.4.0):** test this with a short climb first, dying early, so that if the stop fails only a low score goes out. In co-op, start a climb at the bottom room's elevator. Both logs should say `leaderboard: a climb begun in co-op: no score at all; the play mode is gone`, and the HUD should show no score. Die or quit: each log says once that the co-op climb ended with nothing to send, the downed partner's a moment after the dying player's, and it also shows the partner's as a `partner event`. The Tower's leaderboard should show no new entry. A solo climb afterwards should score and post as usual.
 
@@ -281,6 +290,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.9.0** (25 Dec 2026): the gun comes back too, through the developers' own weapon spawner with plain values, by RE-P060 1d: its traits, level and stat blocks, with nothing left behind for another gun. New setting `keep_weapon`. Untested.
 - **0.8.0** (25 Dec 2026): a partner who comes back also gets their consumables and obolites back, by the paths RE-P060 found writing no statistic, flag, unlock or trophy on either PC: the consumables one item at a time in rising pocket order, the obolites once the partner's save data is in. Not the gun: UE4SS 4.0.0 can't hand its traits back to the game ("Not given back", above). Untested.
 - **0.7.0** (25 Dec 2026): the console command is `redux_coop`, as the Nexus page is Redux Tower Co-Op. It was `towercoop`, which is gone. The folder, the log lines and the log files keep the name TowerCoop. Untested.
 - **0.6.4** (25 Dec 2026): fixes from a max code review. Untested.

@@ -508,6 +508,24 @@ return function(Core, Print)
         Check("obolites: never negative", Core.MoneyToGive(100, 350) == 0 and Core.MoneyToGive(nil, 0) == 0
             and Core.MoneyToGive(0, 0) == 0 and Core.MoneyToGive(350, nil) == 350)
 
+        -- The gun (0.9.0).
+        local List, Later = Core.GunPlan({ { type = 7, slot = 0, level = 2, goal = 0 }, { type = 40, slot = 2, level = 1, goal = 300 },
+            { type = 12, slot = 1, level = 3, goal = 150 }, { type = 9, slot = 1, level = 0, goal = 0 } })
+        Check("gun: unlocked traits listed at their level", List[1].type == 7 and List[1].level == 2 and List[1].slot == 0)
+        Check("gun: a locked level-1 trait listed at 0, its slot kept", List[2].type == 40 and List[2].level == 0 and List[2].slot == 2)
+        Check("gun: a locked trait above level 1 left to GiveTrait", #Later == 1 and Later[1].type == 12 and Later[1].level == 3 and Later[1].slot == 1)
+        Check("gun: a level of 0 counts as 1", List[3].type == 9 and List[3].level == 1 and #List == 3)
+        List, Later = Core.GunPlan({})
+        Check("gun: no traits, an empty list", #List == 0 and #Later == 0)
+        local B = Core.BlockValues({ 3, 20, -1 })
+        Check("gun: stat blocks clamped to 0..15", B[1] == 3 and B[2] == 15 and B[3] == 0)
+        B = Core.BlockValues({ 4 })
+        Check("gun: missing stat blocks are 0", B[1] == 4 and B[2] == 0 and B[3] == 0)
+        Check("gun: no stat blocks kept, none given", Core.BlockValues({}) == nil and Core.BlockValues(nil) == nil)
+        Check("gun: text", Core.GunText({ level = 12, traits = { { slot = 0 }, { slot = 2 } } }) == "level 12, 2 traits with an alt-fire"
+            and Core.GunText(nil) == "none kept")
+        local S = Core.Settings({ keep_weapon = false })
+        Check("settings: keep_weapon", S.keep_weapon == false and Core.Settings(nil).keep_weapon == true)
     end
 
     return Passed, Failed

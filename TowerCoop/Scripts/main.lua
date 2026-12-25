@@ -1,4 +1,4 @@
--- TowerCoop 0.8.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.9.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -1280,7 +1280,7 @@ end
 -- new character appears. Every call is one RE-P053 found writing no flag and no statistic. Two trophies
 -- are steered around: proficiency comes back at most one level under the maximum (OnRep_Level reports
 -- MaxProficiency), and at most four parasites (a count of exactly 5 reports MaxParasites). Since 0.8.0 also
--- the consumables and the obolites (below). Not the gun: UE4SS 4.0.0 can't hand its traits back.
+-- the consumables and the obolites, since 0.9.0 the gun (below).
 
 local MAX_PARASITES = 4
 local Keep = { snaps = {}, current = nil, last = "nothing kept yet" }
@@ -1305,17 +1305,136 @@ end
 -- read from the item's HMQInventoryItemComponent.SpawnerClass, given in rising pocket order. The obolites
 -- are AddMoney, once the partner's save data has reached the host, since it overwrites the keys when it
 -- comes. Neither writes a statistic, a flag, an unlock or a trophy on either PC.
--- Not the gun. RE-P060's path is the game's own restore, SerializeWeaponData(Data, false), whose struct holds
--- the traits in a list. UE4SS 4.0.0 turns a Lua table into a list inside a struct wrongly: the list stays
--- empty and the Lua stack is left one value short, so the call crashes or runs as a save (UE4SS fixed it
--- after 4.0.0, in 8a586eae30). So the gun is left to the game until a path without that is found.
+-- The gun (0.9.0, RE-P060 1d). Not by the game's own restore, SerializeWeaponData(Data, false): its struct
+-- holds the traits in a list, and UE4SS 4.0.0 turns a Lua table into a list inside a struct wrongly (the list
+-- stays empty and the Lua stack is left one value short, so the call crashes or runs as a save; fixed after
+-- 4.0.0, in 8a586eae30). Instead, by the developers' own weapon spawner, BPC_DebugWeaponSpawner, with plain
+-- values: on the game state, Clear(), AddTrait(Type, Level, Slot) for each kept trait, then the partner's
+-- CollectWeaponClass(Class, true). The next gun that sets itself up takes exactly the listed traits and
+-- rolls none, through FindTraits, which also fills the stat blocks the guest's PC takes. The class give runs
+-- no collect code, so no trait is registered in the partner's data. Then the level is written back
+-- (WeaponProficiencyLevel, OnRep_WeaponProficiencyLevel, marked dirty for replication), TraitsFound is set so
+-- a second set-up can't roll on top, and a locked trait above level 1, which the list can't hold, goes on
+-- with the gun's own GiveTrait. The three stat blocks come through the game's stat block tweakables, switched
+-- on just for the give. All of it in one game-thread call, so no other gun sets itself up in between, and the
+-- list is cleared and the override put back whatever happens. The gun is read from its reflected fields
+-- every 2 s: class, WeaponProficiencyLevel, TraitsRuntime (RE-073's member names, as SpeedrunKit reads them
+-- in game) and ReplicatedStatBlockLevels.
 
 local ITEM_COMPONENT = "/Script/HMQGameEx.HMQInventoryItemComponent"
 local POCKETS_COMPONENT = "/Script/Returnal.PocketsComponent"
+local GUN_SPAWNER = "/Game/Gameplay/PlayerWeapons/BPC_DebugWeaponSpawner"
+local TWEAK_CDO = "/Script/Returnal.Default__HMQTweakableBlueprintLibrary"
+local PUSH_CDO = "/Script/Engine.Default__NetPushModelHelpers"
+local STAT_OVERRIDE = "tourist__weapons__stat_blocks__override_stat_blocks"
+local STAT_VALUE = "tourist__weapons__stat_blocks__stat_block_value_"
+local LEVEL_REP_INDEX = 22 -- WeaponProficiencyLevel's replication index, as the Blueprint marks it (RE-P060 1d)
+-- The member names of a TraitsRuntime entry (RE-073), as SpeedrunKit reads them in game.
+local TRAIT_FIELDS = {
+    type = "TraitType_7_998D77C74288F868908BB094AC1CCB1A",
+    slot = "Slot_15_DB6BB1F34B25472F20A608947CA61696",
+    level = "Level_10_D9E7A39B447E7DE780005CACAD5C037A",
+    goal = "UnlockGoal_36_4F22F7454D7CC9107555F6888A15AFDB",
+}
 
 local function ShortClassName(Class)
     local Name = Attempt(function() return Class:GetFName():ToString() end) or NameOf(Class) or "?"
     return (Name:gsub("^.*[%./]", ""):gsub("_C$", ""))
+end
+
+-- The gun in a character's hand as plain data, { class, className, level, traits = { { type, slot, level,
+-- goal } }, blocks = { levels } }, or nil and why. All reflected fields: no struct passes through UE4SS.
+local function ReadGun(Pawn)
+    local Gun = Attempt(function() return Pawn.CurrentGun end)
+    if not Valid(Gun) then return nil, "no gun in hand" end
+    local Class = Attempt(function() return Gun:GetClass() end)
+    local Level = Attempt(function() return tonumber(Gun.WeaponProficiencyLevel) end)
+    if not (Valid(Class) and Level) then return nil, "its class or level can't be read" end
+    local Traits = {}
+    local Ok, Err = pcall(function()
+        local A = Gun.TraitsRuntime
+        for i = 1, A:GetArrayNum() do
+            local E = A[i]
+            local T = { type = tonumber(E[TRAIT_FIELDS.type]), slot = tonumber(E[TRAIT_FIELDS.slot]),
+                level = tonumber(E[TRAIT_FIELDS.level]), goal = tonumber(E[TRAIT_FIELDS.goal]) or 0 }
+            if not (T.type and T.slot and T.level) then error("trait " .. i .. " has no type, slot or level") end
+            Traits[i] = T
+        end
+    end)
+    if not Ok then return nil, "its traits can't be read: " .. tostring(Err) end
+    local Blocks = {}
+    pcall(function()
+        local A = Gun.ReplicatedStatBlockLevels
+        for i = 1, A:GetArrayNum() do Blocks[i] = tonumber(A[i]) end
+    end)
+    return { class = Class, classPath = NameOf(Class), className = ShortClassName(Class), level = Level, traits = Traits, blocks = Blocks }
+end
+
+-- The developers' weapon spawner on the game state: the one there, or one added (RE-P060 1d).
+local function GunSpawner(Other)
+    local Class, Why = ClassOf(GUN_SPAWNER)
+    if not Class then return nil, "its class can't be loaded: " .. tostring(Why) end
+    local GameState = Attempt(function() return Cdo(PATH.engineStatics):GetGameState(Other) end)
+    if not Valid(GameState) then return nil, "no game state" end
+    local Spawner = Attempt(function() return GameState:GetComponentByClass(Class) end)
+    if Valid(Spawner) then return Spawner end
+    local Helpers = Cdo(PATH.helpers)
+    local Added = Helpers and Attempt(function() return Helpers:AddInstanceComponentFromClass(Class, GameState) end)
+    if Valid(Added) then return Added end
+    Spawner = Attempt(function() return GameState:GetComponentByClass(Class) end)
+    if Valid(Spawner) then return Spawner end
+    return nil, "it couldn't be added to the game state"
+end
+
+-- The kept gun into the partner's hand; the text says how it went.
+local function GiveGun(Other, Kept)
+    local List, Later = Core.GunPlan(Kept.traits)
+    if #List == 0 and #Later == 0 then
+        -- An empty list lets the game roll fresh traits: a gun without traits isn't given.
+        return "NOT given back (a gun without traits would roll fresh ones)"
+    end
+    if #List == 0 then
+        return "NOT given back (only locked traits above level 1, which the spawner's list can't hold)"
+    end
+    local Spawner, Why = GunSpawner(Other)
+    if not Spawner then return "NOT given back (the weapon spawner: " .. Why .. ")" end
+    local Tweak, Blocks = Cdo(TWEAK_CDO), Core.BlockValues(Kept.blocks)
+    local OverrideWas = nil
+    if Tweak and Blocks then
+        OverrideWas = Attempt(function() return Tweak:GetTweakableValueBool(FName(STAT_OVERRIDE), false, {}) end)
+    end
+    local Ok, Err = pcall(function()
+        Spawner:Clear()
+        for _, T in ipairs(List) do Spawner:AddTrait(T.type, T.level, T.slot) end
+        if Tweak and Blocks then
+            for i = 1, Core.STAT_BLOCKS do Tweak:SetTweakableValueInt(FName(STAT_VALUE .. i), Blocks[i], {}) end
+            Tweak:SetTweakableValueBool(FName(STAT_OVERRIDE), true, {})
+        end
+        Other:CollectWeaponClass(Kept.class, true)
+    end)
+    -- Whatever happened: the list empty and the override as it was, so no other gun takes them.
+    pcall(function() Spawner:Clear() end)
+    if Tweak and Blocks then pcall(function() Tweak:SetTweakableValueBool(FName(STAT_OVERRIDE), OverrideWas == true, {}) end) end
+    if not Ok then return "NOT given back (" .. tostring(Err) .. ")" end
+    local Gun = Attempt(function() return Other.CurrentGun end)
+    local GunClass = Valid(Gun) and NameOf(Attempt(function() return Gun:GetClass() end)) or nil
+    if GunClass == nil or GunClass ~= Kept.classPath then
+        return "NOT given back (the partner holds " .. tostring(GunClass) .. " after the give)"
+    end
+    pcall(function() Gun.WeaponProficiencyLevel = Kept.level end)
+    pcall(function() Gun:OnRep_WeaponProficiencyLevel() end)
+    local Push = Cdo(PUSH_CDO)
+    if Push then pcall(function() Push:MarkPropertyDirtyFromRepIndex(Gun, LEVEL_REP_INDEX, FName("WeaponProficiencyLevel")) end) end
+    pcall(function() Gun.TraitsFound = true end)
+    local Failed = 0
+    for _, T in ipairs(Later) do
+        if not pcall(function() Gun:GiveTrait(T.type, T.level, T.slot, true, Other) end) then Failed = Failed + 1 end
+    end
+    local Level = Attempt(function() return tonumber(Gun.WeaponProficiencyLevel) end)
+    local Count = Attempt(function() return tonumber(Gun.TraitsRuntime:GetArrayNum()) end)
+    return string.format("%s, level %s of %d, %s of %d traits%s%s", Kept.className, tostring(Level), Kept.level, tostring(Count),
+        #Kept.traits, Blocks and (", stat blocks " .. table.concat(Blocks, "/")) or "",
+        Failed > 0 and (" (" .. Failed .. " locked traits NOT given)") or "")
 end
 
 local function PocketsOf(Pawn)
@@ -1481,7 +1600,13 @@ local function GiveBack(Other, S, Name, Now)
             LevelText = "NOT given back" .. (Max == nil and " (its maximum could not be read)" or "")
         end
     end
-    -- RE-P060's order: the modifiers first (they can add pockets), then the consumables.
+    -- RE-P060's order: the modifiers first (they can add pockets), then the gun, then the consumables.
+    local GunText = "none kept"
+    if not Set.keep_weapon then
+        GunText = "left out (keep_weapon off)"
+    elseif S.gun then
+        GunText = GiveGun(Other, S.gun)
+    end
     local Pockets = S.pockets
     local PocketText = "none kept"
     if Pockets and #Pockets.stacks > 0 then
@@ -1504,9 +1629,9 @@ local function GiveBack(Other, S, Name, Now)
         Keep.money = { name = Name, pawnObj = Other, pawnName = NameOf(Other), amount = S.money, since = Now }
         MoneyText = S.money .. " when their save data is in"
     end
-    Keep.last = string.format("%s back: %d modifiers%s, maximum health %s, proficiency %s, consumables %s, obolites %s",
+    Keep.last = string.format("%s back: %d modifiers%s, maximum health %s, proficiency %s, gun %s, consumables %s, obolites %s",
         Name, Given, #Skipped > 0 and (" (left out: " .. table.concat(Skipped, ", ") .. ")") or "",
-        Health and tostring(S.maxHealth) or "NOT given back", LevelText, PocketText, MoneyText)
+        Health and tostring(S.maxHealth) or "NOT given back", LevelText, GunText, PocketText, MoneyText)
     Event("loadout: " .. Keep.last)
 end
 
@@ -1588,6 +1713,14 @@ local function KeepTick(Now, Pawn, Other)
     S.settle = nil
     S.maxHealth = MaxHealthOf(Other) or S.maxHealth
     S.level = Attempt(function() return tonumber(Other.ProficiencyComponent:GetLevel()) end) or S.level
+    if Set.keep_weapon then
+        local Kept, GunWhy = ReadGun(Other)
+        if Kept then
+            S.gun = Kept
+        elseif GunWhy ~= "no gun in hand" then
+            Once("gun-read:" .. tostring(GunWhy):sub(1, 60), "loadout: the partner's gun can't be kept: " .. tostring(GunWhy))
+        end
+    end
     local Pockets, Why = ReadPockets(Other)
     if Pockets then
         S.pockets = Pockets
@@ -2438,8 +2571,8 @@ local function Status(Ar)
     for Name, S in pairs(Keep.snaps) do
         local Mods = 0
         for _, N in pairs(S.mods) do Mods = Mods + N end
-        Kept[#Kept + 1] = string.format("%s: max health %s, proficiency %s, %d modifiers, %s, obolites %s", Name,
-            tostring(S.maxHealth), tostring(S.level), Mods,
+        Kept[#Kept + 1] = string.format("%s: max health %s, proficiency %s, %d modifiers, gun %s, %s, obolites %s", Name,
+            tostring(S.maxHealth), tostring(S.level), Mods, S.gun and (S.gun.className .. " " .. Core.GunText(S.gun)) or "none kept",
             S.pockets and (ItemCount(S.pockets) .. " consumables in " .. S.pockets.pockets .. " pockets") or "consumables not kept",
             tostring(S.money))
     end
