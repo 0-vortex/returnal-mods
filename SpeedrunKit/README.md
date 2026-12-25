@@ -72,7 +72,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
-| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Derelict Citadel's first visit is one of its 103 fast-tower layouts, drawn at random at each read of the rules; every other layout is the game's own (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Derelict Citadel's first visit is one of its 103 fast-tower layouts, drawn at random at each read of the rules; every other layout is the game's own (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). Since 0.10.0 Echoing Ruins' boss tower, the room before Hyperion, loads version H only (below, [Room versions](#room-versions)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `tower` | The Tower of Sisyphus only, and only while the game is offline: the Tower's door hands out the Modified Sidearm as in the game (the runners set no start weapon), its Disgorgers are only Absolution and Dire-Beam, and the Tower's weapons roll with the runners' picks from their `phase3` file: the sidearm Homing Missile, Piercing, Shrapnel and Voidbeam, Dreadbound Fourth Shard, Expanding Shards, Explosive Shards, Damage Steal and Shieldbreaker, the others as in `glitchless`. Since 0.7.0 no trait comes locked, and every trait and alt-fire has the level speedrun.com's table gives for the weapon's level. The main game is left to the game (below, "The Tower of Sisyphus"). |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
@@ -252,7 +252,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `086580` (`d74165` in 0.4.3 to 0.4.5, `ad9d91` in 0.4.0);
+  - `glitched`: `0cbbef` (`086580` in 0.5.0 to 0.9.0, `d74165` in 0.4.3 to 0.4.5, `ad9d91` in 0.4.0);
   - `glitchless`: `869cab` (`5ae6ec` in 0.4.3 to 0.4.5, `fc966b` in 0.4.0);
   - `tower`: `0824cc` (`a7025c` in 0.7.0 to 0.8.1, `b56783` in 0.6.1, `d1e4dd` in 0.6.0);
   - `default`: `65c862`.
@@ -307,8 +307,8 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
 - The file is written whole, in one fixed form, 0.4 s after the last change on the page. Its header names the set it was copied from and the fingerprint of the rules as copied: the same rules always give the same file, whatever order the changes came in. You can edit it by hand like any set; `srk_apply` reads it again, and the page keeps your edit.
 
 **Checking a run's rules.** The overlay's first line shows `ui:glitched` for a `ui` that is `glitched` as copied, and `ui:glitched*` once any rule differs, with the fingerprint of `state/ui.lua` after it. A runner shares that file; anyone can load it, or hash it (FNV-1a, Windows line endings read as Unix ones), and compare the first six hex digits with the recording. An unchanged copy of a shipped set always has the same fingerprint, so a moderator doesn't even need the file. In 0.9.0 the overlay shows:
-- `ui:default` `6e4109`, `ui:glitched` `5eb215`, `ui:glitchless` `be51fe` and `ui:tower` `3cb16e` (`d08ac6` in 0.9.0 and `e454ac` in 0.8.0 and 0.8.1: since 0.9.0 the copy keeps the Tower layouts, and since 0.10.0 their switch only when it is off);
-- the shipped sets used as themselves keep theirs (`default` `65c862`, `glitched` `086580`, `glitchless` `869cab`, below under Overlay).
+- `ui:default` `6e4109`, `ui:glitched` `4444c2` (`5eb215` in 0.8.0 to 0.9.0: since 0.10.0 `glitched` has the boss tower's version), `ui:glitchless` `be51fe` and `ui:tower` `3cb16e` (`d08ac6` in 0.9.0 and `e454ac` in 0.8.0 and 0.8.1: since 0.9.0 the copy keeps the Tower layouts, and since 0.10.0 their switch only when it is off);
+- the shipped sets used as themselves keep theirs (`default` `65c862`, `glitched` `0cbbef`, `glitchless` `869cab`, below under Overlay).
 
   `srk_page prints` lists them in game for the sets in your `rules` folder, and `srk_status` gives the whole fingerprint and that of the rules as copied. A shipped set changed in a later version gives its copy a new fingerprint.
 

@@ -73,6 +73,7 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
         Check("glitched: weapons by row", G.weapons and G.weapons.BP_Player_BionicShotgun_WithTraits_C
             and G.weapons.BP_Player_BionicShotgun_WithTraits_C.altfire == "Trackerswarm")
         Check("glitched: seeds.enabled = true is left out", G.seeds and G.seeds.enabled == nil)
+        Check("glitched: the boss tower's H", G.rooms and G.rooms.SW_Boss_Tower_05 == "H")
         Check("glitched: the 103 seeds stay in order", G.seeds and #G.seeds["Derelict Citadel"] == 103
             and G.seeds["Derelict Citadel"][1] == 13089526)
     end

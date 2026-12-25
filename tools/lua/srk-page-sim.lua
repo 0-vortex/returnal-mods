@@ -166,14 +166,14 @@ Check("only glitched was copied", Logged("ui is a copy of glitchless") == nil an
     and Logged("ui is a copy of glitched") ~= nil)
 local Ui = Read("/tmp/srk/state/ui.lua")
 Check("ui.lua written", Ui ~= nil)
-Check("ui.lua names its template", Ui and Ui:find("\n-- from: glitched 086580f5\n", 1, true) ~= nil)
+Check("ui.lua names its template", Ui and Ui:find("\n-- from: glitched 0cbbeff9\n", 1, true) ~= nil)
 local Shipped = Read("/repo/SpeedrunKit/settings.lua")
 Check("settings.lua never written", Read("/tmp/srk/settings.lua") == Shipped)
 local function PageFile() return Read("/tmp/srk/state/page.lua") or "" end
 Check("state/page.lua: rules = ui", PageFile():find('rules = "ui"', 1, true) ~= nil, PageFile())
 Check("state/page.lua: settings.lua's fingerprint", PageFile():find('settings = "%x+"') ~= nil)
 Check("the status", Shown(Tab, "SpeedrunKit 0.9.0") == "ui:glitched", Shown(Tab, "SpeedrunKit 0.9.0"))
-Check("the fingerprint", Shown(Tab, "Fingerprint") == "5eb215", Shown(Tab, "Fingerprint"))
+Check("the fingerprint", Shown(Tab, "Fingerprint") == "4444c2", Shown(Tab, "Fingerprint"))
 Check("the rules set row", Shown(Tab, "Rules set") == "ui")
 Check("the template row", Shown(Tab, "Template of ui") == "glitched")
 Check("glitched's lockdowns", Shown(Tab, "Lockdowns") == "forced only")
@@ -191,13 +191,13 @@ Check("the template row says changed at once", Shown(Tab, "Template of ui") == "
 Fake.Run(0.6)
 Ui = Read("/tmp/srk/state/ui.lua") or ""
 Check("written after the pause", Ui:find('["Spitmaw Blaster"] = { altfire = "Trackerswarm", tier1 = "Slug Shot", tier2 = "Explosive Spit" },', 1, true) ~= nil)
-Check("the header kept", Ui:find("\n-- from: glitched 086580f5\n", 1, true) ~= nil)
+Check("the header kept", Ui:find("\n-- from: glitched 0cbbeff9\n", 1, true) ~= nil)
 Fake.Run(7)
 Check("ui:glitched*", Shown(Tab, "SpeedrunKit 0.9.0") == "ui:glitched*" and (Shown(Tab, "Fingerprint") or ""):find("^%x%x%x%x%x%x$") ~= nil
-    and Shown(Tab, "Fingerprint") ~= "5eb215", Shown(Tab, "SpeedrunKit 0.9.0"))
+    and Shown(Tab, "Fingerprint") ~= "4444c2", Shown(Tab, "SpeedrunKit 0.9.0"))
 Check("the same pick again", Pick(Tab, "Tier 2", "Rapid Spitter", 1))
 Fake.Run(7)
-Check("is the copy again", Shown(Tab, "SpeedrunKit 0.9.0") == "ui:glitched" and Shown(Tab, "Fingerprint") == "5eb215", Shown(Tab, "SpeedrunKit 0.9.0"))
+Check("is the copy again", Shown(Tab, "SpeedrunKit 0.9.0") == "ui:glitched" and Shown(Tab, "Fingerprint") == "4444c2", Shown(Tab, "SpeedrunKit 0.9.0"))
 Check("a custom value can't be picked", Row(Tab, "Tier 2") and #Row(Tab, "Tier 2").values == 3)
 
 -- Alt-fires, layouts, the Tower -----------------------------------------------------------------------
@@ -268,7 +268,7 @@ Check("tower in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find("trait_level
 
 -- The console ----------------------------------------------------------------------------------------
 local Prints = Output("srk_page prints")
-for Name, Print in pairs({ default = "6e4109", glitched = "5eb215", glitchless = "be51fe", tower = "3cb16e" }) do
+for Name, Print in pairs({ default = "6e4109", glitched = "4444c2", glitchless = "be51fe", tower = "3cb16e" }) do
     Check("srk_page prints " .. Name, Prints:find("ui copied from " .. Name .. ": " .. Print, 1, true) ~= nil, Prints)
 end
 local PageLines = Output("srk_page")
