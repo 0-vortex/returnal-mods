@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.3.2"
+Core.VERSION = "0.4.0"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -63,6 +63,7 @@ Core.DEFAULTS = {
     coop_key = "HOME",
     coop_modifier = "none",
     keep_loadout = true,
+    coop_scoring = "none",
 }
 
 local SPECS = {
@@ -90,6 +91,7 @@ local SPECS = {
     coop_key = { kind = "key" },
     coop_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
     keep_loadout = { kind = "boolean" },
+    coop_scoring = { kind = "choice", choices = { "none", "display" } },
 }
 
 local function Has(List, Value)

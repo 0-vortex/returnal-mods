@@ -1,4 +1,4 @@
--- TowerCoop 0.3.2 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.4.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -30,6 +30,9 @@
 --   fresh one each press, the previous one removed only while no Chronosis is in use (RE-P053): also the way
 --   back in after a partner dropped.
 -- The partner's loadout kept (0.3.1, host): maximum health, proficiency and modifiers given back at a rejoin.
+-- Off the leaderboard (0.4.0, both PCs): a climb that had a partner at any point sends no score when it ends,
+--   since TimelessTowerManager.PlayMode is emptied just before the manager's end (RE-P054); with
+--   coop_scoring "none" a climb started in co-op gets no play mode at all.
 --
 -- Console: towercoop [status|go|coop|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no files written, no save data. Every game call is in pcall.
@@ -48,6 +51,7 @@ local PATH = {
     mp = "/Script/Returnal.Default__TouristMultiplayerStatics",
     hud = "/Script/Returnal.Default__TouristHUD",
     engineStatics = "/Script/Engine.Default__GameplayStatics",
+    kismet = "/Script/Engine.Default__KismetSystemLibrary",
     widget = "/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C",
     widgetLib = "/Script/UMG.Default__WidgetBlueprintLibrary",
     layoutLib = "/Script/UMG.Default__WidgetLayoutLibrary",
@@ -57,6 +61,8 @@ local HOOK = {
     restart = "/Script/Engine.PlayerController:ClientRestart",
     message = "/Script/Engine.PlayerController:ClientMessage",
     killed = "/Script/Returnal.AdrenalineComponent:OnEnemyKilled",
+    towerBegin = "/Script/Returnal.TimelessTowerManager:BeginTimelessTower",
+    towerEnd = "/Script/Returnal.TimelessTowerManager:EndTimelessTower",
 }
 
 -- The shipped values of the four distances (RE-242), used only to put the tether back when the game's
@@ -529,12 +535,17 @@ end
 
 -- (e) The numbers and the panel ------------------------------------------------------------------------
 
-local function PlayMode(PC)
+local function TowerManager(PC)
     local GI = Attempt(function() return Cdo(PATH.engineStatics):GetGameInstance(PC) end)
     if not Valid(GI) then GI = Attempt(function() return UEHelpers.GetGameInstance() end) end
     if not Valid(GI) then return nil end
     local Manager = Attempt(function() return GI:GetTimelessTowerManager() end)
-    if not Valid(Manager) then return nil end
+    return Valid(Manager) and Manager or nil
+end
+
+local function PlayMode(PC)
+    local Manager = TowerManager(PC)
+    if not Manager then return nil end
     local Mode = Attempt(function() return Manager:GetPlayMode() end)
     return Valid(Mode) and Mode or nil
 end
@@ -1238,6 +1249,90 @@ local function KeepTick(Now, Other)
     Keep.current = Name
 end
 
+-- Off the leaderboard (0.4.0) ---------------------------------------------------------------------------
+-- The user's decision: a modded co-op climb never reaches the Tower's leaderboard, which is for solo climbs.
+-- Nothing in the game's own path tests for co-op. A scored climb's play mode is made by
+-- BeginTimelessTower and submits its score from its own end, which the manager's EndTimelessTower calls.
+-- That is so for every end: death, quit, restart, the biome-state route (RE-P029, RE-P054). The
+-- manager reaches the play mode only through its reflected PlayMode property, for its tick and for its
+-- end. So:
+-- * just before EndTimelessTower (a native function: the hook's callback runs before it), a climb that had
+--   a partner at any point has its PlayMode emptied. The end then skips the play mode's end: no final
+--   score, no submit, nothing half-sent, no record;
+-- * with coop_scoring "none", a climb that begins in co-op has its PlayMode emptied right after the begin.
+--   It never ticks either: no score on the HUD, no local best, none of the tick's flags.
+-- An emptied play mode is still bound to its handlers until it is collected (RE-P054), so a garbage
+-- collection follows at once and the log says whether it is gone.
+
+local Board = { coop = false, emptied = 0, hooked = { begin = false, ["end"] = false }, last = "nothing kept off yet" }
+
+local function CollectNow(Old, Why)
+    ExecuteWithDelay(300, function()
+        ExecuteInGameThread(function()
+            pcall(function() Cdo(PATH.kismet):CollectGarbage() end)
+            local Gone = not Valid(Old)
+            Board.last = Why .. (Gone and "; the play mode is gone" or "; the play mode is still there, and its handlers with it")
+            Event("leaderboard: " .. Board.last)
+        end)
+    end)
+end
+
+-- Empties the manager's PlayMode. true when it reads empty afterwards.
+local function EmptyPlayMode(Manager, Why)
+    local Old = Attempt(function() return Manager:GetPlayMode() end)
+    if not Valid(Old) then return true end
+    if not pcall(function() Manager.PlayMode = nil end) or Valid(Attempt(function() return Manager:GetPlayMode() end)) then
+        pcall(function() Manager.PlayMode = CreateInvalidObject() end)
+    end
+    local Empty = not Valid(Attempt(function() return Manager:GetPlayMode() end))
+    Board.emptied = Board.emptied + (Empty and 1 or 0)
+    if Empty then
+        CollectNow(Old, Why)
+    else
+        Board.last = Why .. ": the play mode could NOT be emptied"
+        Event("leaderboard: " .. Board.last)
+        Once("board-fail", "the leaderboard stop failed: this climb may still send its score when it ends")
+    end
+    return Empty
+end
+
+local function InCoopNow()
+    return (G.role == "host" or G.role == "guest") and Valid(G.other)
+end
+
+local function RegisterBoardHooks()
+    local function Mark(Key, Ok) if Ok then Board.hooked[Key] = true end end
+    if not Board.hooked.begin then
+        local Ok = pcall(RegisterHook, HOOK.towerBegin, function()
+            -- Before the begin: a new climb, co-op or not from its first moment.
+            Board.coop = InCoopNow()
+            if Board.coop and Set.coop_scoring == "none" then
+                -- In case UE4SS gives no callback after it: the next game-thread turn, after the begin returns.
+                ExecuteInGameThread(function()
+                    local Manager = TowerManager(G.pc)
+                    if Manager then EmptyPlayMode(Manager, "a climb begun in co-op: no score at all") end
+                end)
+            end
+        end, function(Context)
+            if Board.coop and Set.coop_scoring == "none" then
+                pcall(EmptyPlayMode, Context:get(), "a climb begun in co-op: no score at all")
+            end
+        end)
+        Out(nil, "hook " .. HOOK.towerBegin .. ": " .. tostring(Ok))
+        Mark("begin", Ok)
+    end
+    if not Board.hooked["end"] then
+        local Ok = pcall(RegisterHook, HOOK.towerEnd, function(Context)
+            if not Board.coop then return end
+            local Manager = Attempt(function() return Context:get() end)
+            if Manager then EmptyPlayMode(Manager, "a co-op climb ended: nothing sent to the leaderboard") end
+            Board.coop = false
+        end)
+        Out(nil, "hook " .. HOOK.towerEnd .. ": " .. tostring(Ok))
+        Mark("end", Ok)
+    end
+end
+
 -- The poll ------------------------------------------------------------------------------------------
 
 local function Poll()
@@ -1268,6 +1363,11 @@ local function Poll()
     G.tetherState = TetherState
     FadeTick(Now, PC, TetherState)
     FollowTick(Now, PC, Pawn, Other, TetherState)
+    if G.inTower and InCoopNow() then
+        if not Board.coop and Valid(PlayMode(PC)) then Event("leaderboard: a partner in this climb: it will send nothing when it ends") end
+        Board.coop = true
+        if not (Board.hooked["end"]) then Once("board-hooks", "the leaderboard stop is NOT in (its hook failed): this co-op climb may send its score") end
+    end
     if G.inTower then StatsTick(Now, PC, Other) end
     PanelTick(Now, PC)
     DownTick(PC, Other)
@@ -1331,6 +1431,7 @@ local function RegisterGameHooks()
             Stats.otherKills = Stats.otherKills + 1
         end
     end)
+    RegisterBoardHooks()
     -- The partner's modifiers, as the inventory's own handlers report them (0.3.1).
     Hook("/Script/Returnal.Inventory:HandleMetaModifierAdded", function(Context, _, Name) NoteModifier(Context, Name, 1) end)
     Hook("/Script/Returnal.Inventory:HandleMetaModifierRemoved", function(Context, _, Name) NoteModifier(Context, Name, -1) end)
@@ -1396,6 +1497,9 @@ local function Status(Ar)
         for _, N in pairs(S.mods) do Mods = Mods + N end
         Kept[#Kept + 1] = string.format("%s: max health %s, proficiency %s, %d modifiers", Name, tostring(S.maxHealth), tostring(S.level), Mods)
     end
+    Out(Ar, string.format("leaderboard: co-op climbs kept off (coop_scoring %s, hooks %s/%s); this climb %s; %d play modes emptied; last: %s",
+        Set.coop_scoring, Board.hooked.begin and "in" or "OUT", Board.hooked["end"] and "in" or "OUT",
+        Board.coop and "had a partner" or "solo so far", Board.emptied, Board.last))
     Out(Ar, "partner loadout: " .. (Set.keep_loadout and "kept" or "off") .. (#Kept > 0 and ("; " .. table.concat(Kept, "; ")) or "; nothing kept yet")
         .. "; last: " .. Keep.last)
     local P = Stats.partner

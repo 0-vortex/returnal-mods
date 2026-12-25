@@ -1,6 +1,6 @@
-# TowerCoop 0.4.0: a real co-op Tower (step 3), the plan
+# TowerCoop 0.5.0: a real co-op Tower (step 3), the plan
 
-Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/reverse-engineering/priority/README.md`). Nothing here is built yet: it waits for the user's go-ahead and for the answers listed under "Open". Steps 1 and 2 are TowerCoop 0.1.0 to 0.2.1; 0.3.0 adds the co-op key the user asked for.
+Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/reverse-engineering/priority/README.md`). Nothing here is built yet: it waits for the user's go-ahead and for the answers listed under "Open". Steps 1 and 2 are TowerCoop 0.1.0 to 0.2.1; 0.3.x adds the co-op key and the partner's loadout, and 0.4.0 keeps co-op climbs off the leaderboard.
 
 ## What "real co-op" needs, and what the game offers
 
@@ -30,6 +30,8 @@ Written 25 Dec 2026 from RE-P046 to RE-P050 in returnal-save-editor (`research/r
 5. **A C++ plugin is not needed for this plan.** Every call above is reflected, so Lua reaches it. A UE4SS C++ mod is for hooking native code that isn't reflected: the exported functions of RE-P049 #14, such as the tether's block test, should the Lua route fail. The Tower elevator's own functions are Blueprint bytecode, with no native code to hook.
 
 ## The score: the user's decision, and what it needs first
+
+**Built in 0.4.0** (RE-P054): `coop_scoring` "none" (no play mode in a climb begun in co-op) or "display" (the score shown, nothing sent); either way the play mode is emptied just before the end of a climb that had a partner. What follows is how it was decided.
 
 **Decided (25 Dec): a modded co-op climb stays off the Tower's leaderboard.** That means neither the host's score nor a guest play mode's, because the board is for solo climbs. So the first piece of 0.4.0 is a stop on the submission, as narrow as it can be. It must not zero a score, as Str4ng3's mod does, and must write nothing else. From RE-P029, the chain is:
 

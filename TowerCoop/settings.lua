@@ -61,4 +61,13 @@ return {
     -- (artifacts, parasites, malfunctions) back, instead of the game's client loadout. At most four
     -- parasites and one proficiency level under the maximum, so no trophy is reported (README).
     keep_loadout = true,
+
+    -- 0.4.0, both PCs: a co-op climb never reaches the Tower's leaderboard, which is for solo climbs (the
+    -- user's decision). How it is kept off (README, "Off the leaderboard"):
+    -- "none": a climb started in co-op has no score at all, as a booted climb has none: no score or
+    --   multiplier on the HUD, no local best, none of the Tower's activity flags, nothing sent;
+    -- "display": the score shows during the climb, and the local best and the Tower's flags are written as
+    --   in a solo climb, but nothing is sent when it ends.
+    -- Either way a climb with a partner at any point sends nothing at its end.
+    coop_scoring = "none",
 }

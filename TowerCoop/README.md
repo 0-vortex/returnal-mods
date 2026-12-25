@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.3.2. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.4.0. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -10,7 +10,8 @@ Version 0.3.2. **Untested: it has never run in game, and it ships switched off.*
 - **the Tower's door opens in a session** (0.2.0), and both players can ride it;
 - **the game's own gates** (0.2.0): a tether trigger at each of the Tower's three gates, as the story's co-op exits have, so the game brings the guest beside the gate before the next section is entered;
 - **the co-op key** (0.3.0): HOME puts a Chronosis in front of you and opens its lobby screen, wherever you are. It is also the way back in for a partner who dropped;
-- **the partner's loadout kept** (0.3.1): a partner who comes back gets their maximum health, proficiency and modifiers back.
+- **the partner's loadout kept** (0.3.1): a partner who comes back gets their maximum health, proficiency and modifiers back;
+- **co-op climbs kept off the leaderboard** (0.4.0): a climb with a partner never sends its score.
 
 **Both players install it.** It writes no score, no statistics and no save data.
 
@@ -21,7 +22,7 @@ Version 0.3.2. **Untested: it has never run in game, and it ships switched off.*
 - **Revive a downed partner before you ride.** The host gets a notice when the guest goes down. TowerCoop does not move a downed guest.
 - **The guest has no score in the game.** The Tower's score is kept by a play mode that only the host's PC starts, for the host's character (RE-P050). The panel shows the guest's kills and "none" for the guest's score.
 - **A section change still drops the guest for a moment.** The host's PC changes the section, the old one unloads under the guest, and the guest is moved to the host once the new section runs. The guest may take a fall's damage once.
-- **Leaderboards: co-op climbs are to stay off the board** (the user's decision, 25 Dec). The board is for solo climbs. Today a scored climb still submits the host's score when it ends, however it ends, as a solo climb does (RE-P029), and co-op needs the game online. **TowerCoop doesn't stop that yet**: the stop comes first in 0.4.0 ([PLAN-0.4.0.md](PLAN-0.4.0.md)), worked out with priority RE. Until it ships, don't start a scored co-op climb: the scored run begins with the bottom room's start elevator (RE-P026). The door, the door room and the co-op key can be tried before that.
+- **Co-op climbs stay off the leaderboard** (the user's decision, 25 Dec), which is for solo climbs. Since 0.4.0 a climb that had a partner at any point sends nothing when it ends. With the default `coop_scoring = "none"`, a climb that begins in co-op has no score at all: nothing on the HUD's score, multiplier, phase and room counters, no local best, none of the Tower's activity flags. See "Off the leaderboard" below. TowerCoop has to be on both PCs for this: each PC sends its own climb's score.
 
 ## Install
 
@@ -30,7 +31,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.3.2 loaded`, and at the first spawn `[TowerCoop] started`.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.4.0 loaded`, and at the first spawn `[TowerCoop] started`.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -72,6 +73,7 @@ The output goes to the console and to `UE4SS.log`, prefixed `[TowerCoop]`.
 | `gate_margin` | `1000` | host | In cm: the tether trigger's boxes are the gate's grown by this on every side |
 | `gate_wait_s` | `15` | host | A gate still waiting for the guest after this long is let go, and the guest is moved after the switch |
 | `coop_key`, `coop_modifier` | `"HOME"`, `"none"` | either | The co-op key; a key equal to the go key leaves it off |
+| `coop_scoring` | `"none"` | both | `"none"`: a climb begun in co-op has no score at all. `"display"`: its score shows and the local best is kept, but nothing is sent. Either way nothing goes to the leaderboard |
 | `keep_loadout` | `true` | host | A partner who comes back gets their maximum health, proficiency and modifiers back (below) |
 | `client_triggers` | `"door"` | host | Which Tower biome triggers count the guest: `"off"`, `"door"` (the door room's load trigger) or `"all"` (every load trigger, and the sections' enter triggers) |
 
@@ -146,11 +148,22 @@ A partner who comes back is a new character with the Chronosis's client loadout,
   - consumables (their stacks' fields aren't read);
   - obolites (what the partner's own game writes when the money arrives isn't read).
 
+## Off the leaderboard (0.4.0)
+
+Nothing in the game tests a climb for co-op: a scored climb's play mode, made by `BeginTimelessTower`, sends its score from its own end. The Tower manager's `EndTimelessTower` calls that end, at every way a climb ends: death, quitting to the menu, a restart (RE-P029, RE-P054). The manager reaches the play mode only through its reflected `PlayMode` property. So:
+
+- **At the end:** the mod's callback runs just before the native `EndTimelessTower`. For a climb that had a partner at any point, it empties `PlayMode` there. The manager then skips the play mode's end: no final score, no submission, nothing half-sent, no record in the profile (RE-P054). A solo climb is the game's own, untouched.
+- **At the begin, with `coop_scoring = "none"`:** a climb that begins in co-op has its `PlayMode` emptied right after `BeginTimelessTower`. It never ticks: no score, multiplier or phase and room counters on the HUD, no local best, none of the tick's flags (`RapidAscent`, `HighScore`). The climb itself goes on as usual: its sections, elevators and difficulty don't belong to the play mode.
+- **With `coop_scoring = "display"`:** the score shows as usual, and the local best and the Tower's activity flags are written as in a solo climb, but nothing is sent at the end.
+- **The handlers:** an emptied play mode stays bound to its kill, room and item handlers until the garbage collector frees it. Until then its room-clear handler could still set the Tower's flags `CleanRoom`, `CleanRoomMelee`, `QuickKill` and `BossSurviver` (RE-P054). So the mod asks for a garbage collection at once, a short hitch, and the log says whether the play mode is gone.
+- **Both PCs:** each PC submits for its own play mode when its own player dies or quits. A guest has none today, but the plan for 0.5.0 would give one (RE-P054), so both PCs keep the guard.
+- **Not covered:** closing the game in the middle of a climb was not read.
+
 ## Testing with two players
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees.
 
-1. **Start.** Both logs: `[TowerCoop] 0.3.2 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
+1. **Start.** Both logs: `[TowerCoop] 0.4.0 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -170,6 +183,8 @@ Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op s
 
 13. **The partner's loadout (0.3.1):** let the partner collect a few artifacts and level their proficiency, quit, and rejoin with HOME. The host's log has `loadout: Partner back: … modifiers, maximum health …, proficiency …`, and the partner should have them again.
 
+14. **Off the leaderboard (0.4.0):** test this with a short climb first, dying early, so that if the stop fails only a low score goes out. In co-op, start a climb at the bottom room's elevator. Both logs should say `leaderboard: a climb begun in co-op: no score at all; the play mode is gone`, and the HUD should show no score. Die or quit: the host's log says nothing was sent, and the Tower's leaderboard should show no new entry. A solo climb afterwards should score and post as usual.
+
 What to send back: the `[TowerCoop]` lines of both `UE4SS.log` files, `towercoop` from both PCs at the end, and a screenshot of each panel (to see whether it sits well in each HUD).
 
 ## Checks outside the game
@@ -188,6 +203,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.4.0** (25 Dec 2026): co-op climbs are kept off the leaderboard (`coop_scoring`, both PCs): the play mode is emptied before the end of any climb that had a partner, and with `"none"` right after a co-op begin, followed by a garbage collection (RE-P054). Untested.
 - **0.3.2** (25 Dec 2026): the co-op key, from priority RE's answers:
   - the Chronosis now faces you (its front is +Y);
   - the key does nothing while any Chronosis is in use (`CurrentState`);

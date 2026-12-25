@@ -25,7 +25,7 @@ if Scenario == "gates" then
     local F = assert(io.open("/tmp/tc-gates/settings.lua", "rb"))
     local Text = F:read("a")
     F:close()
-    Text = Text:gsub('client_triggers = "door"', 'client_triggers = "all"')
+    Text = Text:gsub('client_triggers = "door"', 'client_triggers = "all"'):gsub('coop_scoring = "none"', 'coop_scoring = "display"')
     F = assert(io.open("/tmp/tc-gates/settings.lua", "wb"))
     F:write(Text)
     F:close()
@@ -186,7 +186,36 @@ local PlayMode = Obj("TimelessTowerPlayMode", nil, {
     GetCurrentScore = function() return W.score end,
     GetCurrentScoreMultiplier = function() return W.mult end,
 })
-local TowerManager = Obj("TimelessTowerManager", nil, { GetPlayMode = function() return W.playMode end })
+local TowerManager = Obj("TimelessTowerManager", nil, { GetPlayMode = function(Self) return rawget(Self, "PlayMode") end })
+-- The garbage collection: a play mode the manager no longer holds goes (RE-P054).
+W.playModes = {}
+Obj("KismetSystemLibrary", nil, {
+    CollectGarbage = function()
+        for _, M in ipairs(W.playModes) do
+            if rawget(TowerManager, "PlayMode") ~= M then rawset(M, "__alive", false) end
+        end
+    end,
+}, "/Script/Engine.Default__KismetSystemLibrary")
+-- A climb's begin and end, as the game runs them: the hooks' callbacks around the native bodies.
+local function BeginClimb()
+    local H = Fake.hooks["/Script/Returnal.TimelessTowerManager:BeginTimelessTower"]
+    H.pre(Param(TowerManager))
+    local Mode = Fake.Class("TimelessTowerPlayMode", nil, {
+        GetCurrentScore = function() return W.score end,
+        GetCurrentScoreMultiplier = function() return W.mult end,
+    }).Make(nil)
+    W.playModes[#W.playModes + 1] = Mode
+    TowerManager.PlayMode = Mode
+    if H.post then H.post(Param(TowerManager)) end
+    return Mode
+end
+local function EndClimb()
+    W.submitted = false
+    Fake.hooks["/Script/Returnal.TimelessTowerManager:EndTimelessTower"].pre(Param(TowerManager))
+    local Mode = rawget(TowerManager, "PlayMode")
+    if Mode and rawget(Mode, "__alive") ~= false then W.submitted = true end -- the play mode's end submits
+    TowerManager.PlayMode = nil
+end
 local GameInstance = Obj("BP_TouristGameInstance_C", nil, { GetTimelessTowerManager = function() return TowerManager end })
 rawget(Fake.paths["/Script/Engine.Default__GameplayStatics"], "__methods").GetGameInstance = function() return GameInstance end
 
@@ -478,7 +507,7 @@ elseif Scenario == "host" then
     local GuestAdrenaline = Obj("AdrenalineComponent", nil, { GetOwner = function() return Other end })
     Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(Adrenaline))
     for _ = 1, 3 do Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(GuestAdrenaline)) end
-    W.playMode, W.score, W.mult = PlayMode, 4200, 2
+    TowerManager.PlayMode, W.score, W.mult = PlayMode, 4200, 2
     Fake.Run(2)
     local M = W.messages[#W.messages]
     Check("the host's line goes to the guest with ClientMessage", M and M.text:find("k=1 s=4200 m=2.00", 1, true) ~= nil, M and M.text)
@@ -568,9 +597,20 @@ elseif Scenario == "host" then
     Check("once", (function() local N = #Given; Fake.Run(5); return #(Back.Inventory.__given or {}) == N end)())
     Other = Back
     -- A new climb (another play mode): kills start again.
-    W.playMode = Obj("TimelessTowerPlayMode", nil, { GetCurrentScore = function() return 0 end, GetCurrentScoreMultiplier = function() return 1 end })
+    TowerManager.PlayMode = Obj("TimelessTowerPlayMode", nil, { GetCurrentScore = function() return 0 end, GetCurrentScoreMultiplier = function() return 1 end })
     Fake.Run(1.5)
     Check("a new play mode starts the kills again", Logged("the kills start again from 0") ~= nil)
+    -- Off the leaderboard, coop_scoring "none": a climb begun in co-op has no play mode at all.
+    Check("the leaderboard stop's hooks are in", Logged("hook /Script/Returnal.TimelessTowerManager:EndTimelessTower: true") ~= nil)
+    local Mode = BeginClimb()
+    Check("a climb begun in co-op has its play mode emptied", rawget(TowerManager, "PlayMode") == nil)
+    Fake.Run(1)
+    Check("and collected, so its handlers are gone", rawget(Mode, "__alive") == false and Logged("the play mode is gone") ~= nil)
+    Fake.Run(2)
+    local Panel3 = Panel()
+    Check("the panel shows no score for it", Panel3 and Panel3.__text:find("^CO%-OP.-\nYou%s+%d+%s+%-") ~= nil, Panel3 and Panel3.__text)
+    EndClimb()
+    Check("its end sends nothing", W.submitted == false)
 elseif Scenario == "gates" then
     -- The host in the boss room: the section ride's end is read off the exit elevator.
     local Exit = ElevatorClass.Make(nil)
@@ -629,6 +669,14 @@ elseif Scenario == "gates" then
     rawset(Gate2, "__alive", false)
     Fake.Run(2.5)
     Check("the tether trigger goes with its gate", T ~= nil and rawget(T, "__alive") == false)
+    -- Off the leaderboard, coop_scoring "display": the play mode stays through the climb, and goes at its end.
+    local Shown = BeginClimb()
+    Fake.Run(1)
+    Check("display: the play mode stays through the co-op climb", rawget(TowerManager, "PlayMode") == Shown)
+    EndClimb()
+    Check("display: its end sends nothing", W.submitted == false)
+    Fake.Run(1)
+    Check("display: the play mode goes at the end", rawget(Shown, "__alive") == false)
     -- The session ends: everything the mod set is put back.
     W.multi = false
     Fake.Run(2.5)
@@ -636,6 +684,16 @@ elseif Scenario == "gates" then
     Check("alone again: the door room's triggers are host-only", Load1.CanBeTriggeredByClient == false and Gate1.CanBeTriggeredByClient == false)
     Check("alone again: no tether trigger", Gate1.BiomeTransitionTetherTrigger == nil)
 else -- solo
+    -- A solo climb is the game's own: its play mode stays, and its end submits.
+    W.biome = 13
+    Fake.Run(0.6)
+    local SoloMode = BeginClimb()
+    Fake.Run(1.5)
+    Check("a solo climb keeps its play mode", rawget(TowerManager, "PlayMode") == SoloMode)
+    EndClimb()
+    Check("and its end submits, as the game does", W.submitted == true)
+    W.biome = 1
+    Fake.Run(0.6)
     -- The co-op key: a Chronosis 6 m ahead, on the floor, its front (+Y) to the player, used a second later.
     KeyOf("HOME").handler()
     Fake.Run(0.5)
