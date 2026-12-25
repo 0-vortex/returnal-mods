@@ -1,6 +1,6 @@
 -- AtropianBlade: the Infinite Chaos Atropian Blade, a UE4SS Lua mod for Returnal on PC.
 --
--- This is 0.2.0, an experiment: one melee press makes up to three fast slashes (ab_blade.lua), in
+-- This is 0.2.1, an experiment: one melee press makes up to three fast slashes (ab_blade.lua), in
 -- one of three ways to compare in game: fan, hop, circle. Nothing else of the game's melee is changed.
 --
 --   F4               the move on or off (off is the game's own melee)
@@ -211,10 +211,28 @@ end
 
 -- The settings ------------------------------------------------------------------------------------
 
+-- A file that can't be read never switches the move on: at the start the move is off, and a reload
+-- leaves the settings as they were.
 local function ReadSettings(Ar)
     local Raw, Err = LoadTable("settings.lua")
+    local Before = Game.Settings
+    if Err and Before then
+        Out(Ar, "settings: " .. Err .. "; the settings stay as they were")
+        return
+    end
     Game.Settings, Game.Warnings = Core.Settings(Raw)
-    if Err then table.insert(Game.Warnings, 1, Err .. "; the defaults are used") end
+    if Err then
+        Game.Settings.enabled = false
+        table.insert(Game.Warnings, 1, Err .. "; the defaults are used and the move is off")
+    end
+    if Before then
+        -- The keys are bound once, when the game starts.
+        local Keys, Bound = Game.Settings.keys, Before.keys
+        if Keys.toggle ~= Bound.toggle or Keys.mode ~= Bound.mode then
+            table.insert(Game.Warnings, "keys: the new keys work after a restart of the game")
+        end
+        Game.Settings.keys = Bound
+    end
     for _, Warning in ipairs(Game.Warnings) do Out(Ar, "settings: " .. Warning) end
 end
 
@@ -250,6 +268,7 @@ RegisterConsoleCommandHandler("blade", function(FullCommand, Parameters, Ar)
         elseif First == "test" then
             SelfTest(Ar)
         elseif First == "reload" then
+            if Blade then Blade.Left("the settings are read again") end
             ReadSettings(Ar)
             Status(Ar)
         elseif First == "probe" then

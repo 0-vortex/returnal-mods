@@ -1,5 +1,6 @@
 -- AtropianBlade settings. Edit, save, and type "blade reload" in the console (or restart the game).
--- Each line can also be changed while you play, from the console: blade speed 3, blade hop, ...
+-- Most lines can also be changed while you play, from the console: blade speed 3, blade hop, ...
+-- enabled, keys and probe count only when the game starts.
 return {
     enabled = true,      -- the move is on at start-up; F4 switches it (off is the game's own melee)
     mode = "fan",        -- "fan", "hop" or "circle"; F3 steps through them
@@ -8,8 +9,7 @@ return {
     angle = 15,          -- fan: the second slash turns this far left, the third this far right
     reach = 1000,        -- hop and circle: how far away an enemy may be
     radius = 250,        -- hop and circle: how far from the enemy you appear
-    cut = "cancel",      -- how a slash makes room for the next: "cancel" or "end" (see README.md)
-    gap = 2,             -- with "cancel": frames between the cut and the next slash (0: none)
+    gap = 2,             -- frames between cutting a slash and starting the next: 1 to 12
     camera = "free",     -- "locked": the view turns with each slash
     iframes = true,      -- you can't be hurt from the first slash to the end of the last
 

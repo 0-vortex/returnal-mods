@@ -3,7 +3,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.2.0"
+Core.VERSION = "0.2.1"
 
 -- The three versions of the move, in the order the mode key steps through them.
 Core.MODES = { "fan", "hop", "circle" }
@@ -26,13 +26,14 @@ local NUMBERS = {
     speed = { 1, 4, 2, false },          -- how fast each slash plays
     angle = { 0, 90, 15, false },        -- fan: how far the second and third slash turn
     reach = { 100, 3000, 1000, false },  -- hop and circle: how far away an enemy may be
-    radius = { 100, 1000, 250, false },  -- hop and circle: how far from the enemy you appear
-    gap = { 0, 12, 2, true },            -- frames between cancelling a slash and starting the next
+    radius = { 100, 300, 250, false },   -- hop and circle: how far from the enemy you appear; a
+                                         -- standing slash finds no target much further off
+    gap = { 1, 12, 2, true },            -- frames between cancelling a slash and starting the next
 }
 local NUMBER_ORDER = { "swings", "speed", "angle", "reach", "radius", "gap" }
 local TOP_KEYS = {
     enabled = true, mode = true, swings = true, speed = true, angle = true, reach = true, radius = true,
-    gap = true, cut = true, camera = true, iframes = true, keys = true, probe = true, melee_key = true,
+    gap = true, camera = true, iframes = true, keys = true, probe = true, melee_key = true,
 }
 
 local function G(V) return string.format("%g", V) end
@@ -105,12 +106,6 @@ function Core.Settings(Raw)
         Warn("camera", Raw.camera, "\"free\" or \"locked\"", "\"free\"")
         S.camera = "free"
     end
-    if Raw.cut == nil or Raw.cut == "end" or Raw.cut == "cancel" then
-        S.cut = Raw.cut or "cancel"
-    else
-        Warn("cut", Raw.cut, "\"cancel\" or \"end\"", "\"cancel\"")
-        S.cut = "cancel"
-    end
     S.iframes = Bool("iframes", Raw.iframes, true)
     S.probe = Bool("probe", Raw.probe, false)
     S.melee_key = Text("melee_key", Raw.melee_key, "auto")
@@ -154,11 +149,6 @@ function Core.Set(S, Word, Value)
         S.camera = Value
         return true, "camera " .. Value
     end
-    if Word == "cut" then
-        if Value ~= "end" and Value ~= "cancel" then return false, "cut takes end or cancel" end
-        S.cut = Value
-        return true, "cut " .. Value
-    end
     if Word == "iframes" then
         if Value ~= "on" and Value ~= "off" then return false, "iframes takes on or off" end
         S.iframes = Value == "on"
@@ -180,9 +170,10 @@ function Core.StatusLines(S, Warnings, On)
     Warnings = Warnings or {}
     local L = {}
     L[#L + 1] = "AtropianBlade " .. Core.VERSION .. ": " .. (On and "on" or "off") .. ", mode " .. S.mode
-    L[#L + 1] = string.format("one melee press: %d slash(es) at speed x%s", S.swings, G(S.speed))
+    L[#L + 1] = S.swings < 2 and "one melee press: the game's own slash"
+        or string.format("one melee press: %d slashes at speed x%s", S.swings, G(S.speed))
     L[#L + 1] = string.format("fan angle %s, reach %s, radius %s, gap %s frame(s)", G(S.angle), G(S.reach), G(S.radius), G(S.gap))
-    L[#L + 1] = "cut " .. S.cut .. ", camera " .. S.camera .. ", iframes " .. (S.iframes and "on" or "off")
+    L[#L + 1] = "camera " .. S.camera .. ", iframes " .. (S.iframes and "on" or "off")
     L[#L + 1] = "keys: " .. S.keys.toggle .. " on/off, " .. S.keys.mode .. " next mode"
     L[#L + 1] = "warnings: " .. #Warnings
     for _, Warning in ipairs(Warnings) do L[#L + 1] = Warning end
@@ -233,12 +224,41 @@ function Core.Offset(S, N)
     return 0
 end
 
+-- Whether a montage is the second part of a slash, the one with the hit window. The name of the
+-- moving slash at high adrenaline goes on after "_End" (AM_melee2_0_Adrenaline_End_ShortHalf).
+function Core.IsSlash(MontageName)
+    return type(MontageName) == "string" and MontageName:find("melee", 1, true) ~= nil
+        and MontageName:find("_End", 1, true) ~= nil
+end
+
 -- Whether a hit window's end is the window closing by itself, and not the slash being broken off:
 -- the character still plays a slash's end montage, past the window's own end.
 function Core.NaturalClose(MontageName, Position)
-    if type(MontageName) ~= "string" or type(Position) ~= "number" then return false end
-    if not MontageName:find("melee", 1, true) or not MontageName:find("_End$") then return false end
-    return Position >= 0.2
+    return Core.IsSlash(MontageName) and type(Position) == "number" and Position >= 0.2
+end
+
+-- Hop and circle: how far an entry { x, y, id } is from a point, and how many degrees it lies off the
+-- way Yaw points.
+function Core.Off(X, Y, Yaw, E)
+    local DX, DY = E.x - X, E.y - Y
+    return math.sqrt(DX * DX + DY * DY), math.abs(Core.Wrap(Core.YawTo(X, Y, E.x, E.y) - Yaw))
+end
+
+-- Circle: the entry of List closest to the way Yaw points, within 30 degrees of it and within Reach:
+-- the enemy a slash that faces along Yaw went at. Gives its index, or nil.
+function Core.Ahead(X, Y, Yaw, List, Reach)
+    local Best, BestOff = nil, nil
+    for i, E in ipairs(List) do
+        local Distance, Off = Core.Off(X, Y, Yaw, E)
+        if Distance <= Reach and Off <= 30 and (BestOff == nil or Off < BestOff) then Best, BestOff = i, Off end
+    end
+    return Best
+end
+
+-- Hop: whether a slash that faces along Yaw sweeps over an entry.
+function Core.Swept(X, Y, Yaw, E)
+    local Distance, Off = Core.Off(X, Y, Yaw, E)
+    return Distance <= 300 and Off <= 90
 end
 
 -- Hop and circle: the nearest entry of List ({ x, y, id }) within Reach of a point, leaving out the

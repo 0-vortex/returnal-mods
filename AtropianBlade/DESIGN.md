@@ -1,6 +1,6 @@
 # AtropianBlade: Infinite Chaos Atropian Blade (design of 24 Dec 2026: off the point, see the note)
 
-> **24 Dec 2026, after check 1: this design is off the point, by the user's word.** What is wanted is an experiment: one action, an omnislash-style burst from a single melee, judged by eye first and by its mechanics second. It is a mod for Returnal as it plays, not a rework of its melee. The levels, the rate, the kit and the auto-repair below are parked. The experiment is built as 0.2.0: `README.md` says what it does.
+> **24 Dec 2026, after check 1: this design is off the point, by the user's word.** What is wanted is an experiment: one action, an omnislash-style burst from a single melee, judged by eye first and by its mechanics second. It is a mod for Returnal as it plays, not a rework of its melee. The levels, the rate, the kit and the auto-repair below are parked. The experiment is built: `README.md` says what it does.
 >
 > **The amendment below is withdrawn.** It read the user's "a maximum of 3 swings" as a cap they chose. It is what they saw in the game: with the probe's chain of six, more than three attacks is not possible, because the game breaks. What the user reports from the game is the fact to build on.
 
