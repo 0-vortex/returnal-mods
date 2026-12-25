@@ -38,7 +38,8 @@ if Scenario == "gates" then
 end
 package.path = "/repo/tools/lua/fake/?.lua;" .. Root .. "/Scripts/?.lua;" .. package.path
 local Fake = require("ue4ss")
-local Version = dofile(Root .. "/Scripts/tc_core.lua").VERSION
+local CoreSim = dofile(Root .. "/Scripts/tc_core.lua")
+local Version = CoreSim.VERSION
 
 local Passed, Failed = 0, 0
 local function Check(Name, Ok, Detail)
@@ -92,6 +93,53 @@ local W = {
     fades = {}, notices = {}, signals = {}, messages = {}, tethers = {}, holds = {},
 }
 
+-- TowerCoop's log lines for the partner (0.6.0) among the lines sent (W.messages or W.signals), and the rest.
+local function LogLines(List)
+    local Out = {}
+    for _, M in ipairs(List) do
+        local D = CoreSim.DecodeLog(M.text)
+        if D then Out[#Out + 1] = D end
+    end
+    return Out
+end
+local function OtherLines(List)
+    local Out = {}
+    for _, M in ipairs(List) do
+        if not CoreSim.DecodeLog(M.text) then Out[#Out + 1] = M end
+    end
+    return Out
+end
+local function AnyLine(Lines, Kind, Text)
+    for _, D in ipairs(Lines) do
+        if D.kind == Kind and D.text:find(Text, 1, true) then return D end
+    end
+    return nil
+end
+local function Numbered(Lines)
+    for i, D in ipairs(Lines) do
+        if D.seq ~= i then return false, "line " .. i .. " is numbered " .. tostring(D.seq) end
+    end
+    return #Lines > 0, #Lines
+end
+local function LogFiles()
+    local Files = {}
+    local P = io.popen("ls " .. Root .. "/logs 2>/dev/null")
+    if P then
+        for Name in P:lines() do
+            if Name:match("^towercoop%-.*%.log$") then Files[#Files + 1] = Root .. "/logs/" .. Name end
+        end
+        P:close()
+    end
+    return Files
+end
+local function FileText(Path)
+    local F = Path and io.open(Path, "rb")
+    if not F then return "" end
+    local Text = F:read("a")
+    F:close()
+    return Text
+end
+
 local function Movement(Mode)
     return Obj("CharacterMovementComponent", { MovementMode = Mode },
         { StopMovementImmediately = function(Self) Self.__stopped = (Self.__stopped or 0) + 1 end })
@@ -117,6 +165,8 @@ local function Pawn(Name, Pos, Role)
     }).Make(P)
     P.SafeLocationComponent.__safe = { X = Pos.X, Y = Pos.Y, Z = Pos.Z }
     P.CapsuleComponent = Fake.Class("CapsuleComponent", nil, { GetScaledCapsuleHalfHeight = function() return 90 end }).Make(P)
+    -- A player state of its own: a new one is a new player (a rejoin), as in game.
+    P.PlayerState = Fake.Class("TouristPlayerState", nil, { GetPlayerName = function() return Name == "Me" and "Me" or "Partner" end }).Make(P)
     return P
 end
 
@@ -182,6 +232,7 @@ local Relay = Obj("ServerRelay", nil, {
 })
 Obj("ServerRelay", nil, { Get = function() return Relay end }, "/Script/Returnal.Default__ServerRelay")
 Obj("TouristPlayerController", nil, { GetServerRelay = function() return Relay end })
+rawget(PC, "__methods").GetServerRelay = function() return Relay end
 Obj("TouristHUD", nil, {
     HUDShowOverlayNotification = function(_, _, Text) W.notices[#W.notices + 1] = Text:ToString() end,
 }, "/Script/Returnal.Default__TouristHUD")
@@ -310,6 +361,7 @@ end
 
 -- The Chronosis and the social manager (RE-P051).
 rawset(Key, "HOME", "HOME")
+rawset(Key, "END", "END")
 local Devices = {}
 -- OnInteract puts the Chronosis in use (Interacting, 3), unless the game is offline: then it only starts
 -- connecting (RE-P053).
@@ -385,6 +437,9 @@ local function KeyOf(Name)
 end
 Check("the go key", KeyOf("F3") ~= nil and Logged("go key F3: true") ~= nil)
 Check("the co-op key", KeyOf("HOME") ~= nil and Logged("co-op key HOME: true") ~= nil)
+Check("the mark key", KeyOf("END") ~= nil and Logged("mark key END: true") ~= nil)
+Check("its own log file, in logs/", #LogFiles() == 1 and FileText(LogFiles()[1]):find("TowerCoop " .. Version .. " log, ", 1, true) ~= nil,
+    #LogFiles())
 Check("ClientMessage hooked at load", Fake.hooks["/Script/Engine.PlayerController:ClientMessage"] ~= nil)
 Check("nothing polls before the first pawn restart", #Fake.queue == 0)
 
@@ -478,7 +533,7 @@ if Scenario == "guest" then
     Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(Adrenaline))
     Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(HostAdrenaline))
     Fake.Run(2)
-    Check("the guest's PC sends nothing", #W.signals == 0 and Logged("were not sent") == nil)
+    Check("the guest's PC sends no numbers, only its log lines", #OtherLines(W.signals) == 0 and Logged("were not sent") == nil)
     local P = Panel()
     local function RowsOf(W2)
         local Out2 = {}
@@ -573,6 +628,49 @@ if Scenario == "guest" then
     Other.CharacterMovement.MovementMode, Me.CharacterMovement.MovementMode = 1, 1
     Fake.Run(1)
 
+    -- One-sided testing (0.6.0). The guest's lines go to the host's log with the relay; the host has shown
+    -- no TowerCoop in 20 s, then its lines come with ClientMessage.
+    local Sent = LogLines(W.signals)
+    Check("the guest's first line to the host: its hello", Sent[1] and Sent[1].kind == "hello"
+        and Sent[1].text:find("TowerCoop " .. Version .. " as guest; follow=on", 1, true) ~= nil, Sent[1] and Sent[1].text)
+    Check("the guest's events go to the host's log", AnyLine(Sent, "event", "go to host") ~= nil)
+    Check("and its snapshots", AnyLine(Sent, "snap", "partner: room") ~= nil)
+    Check("numbered with no gap", Numbered(Sent))
+    Check("no TowerCoop heard from the host in 20 s: a warning, with the leaderboard",
+        Logged("the partner shows no TowerCoop (no line from it in 20 s") ~= nil
+        and Logged("if the host runs no TowerCoop, their climb is NOT kept off the leaderboard") ~= nil)
+    Check("what the guest saw of the host, in its own log", Logged("seen: the partner is here") ~= nil
+        and Logged("seen: the partner rides from room") ~= nil and Logged("seen: the partner moved") ~= nil)
+    Check("a snapshot of both players", Logged("snapshot: biome 13 state 2, guest; me: room ") ~= nil, Logged("snapshot:"))
+    local function FromHost(Seq, Kind, Text)
+        Fire("/Script/Engine.PlayerController:ClientMessage", Param(PC),
+            Param(CoreSim.EncodeLog(Seq, Kind, "21:00:0" .. Seq, Text)), Param(FName("TowerCoop")))
+    end
+    FromHost(1, "hello", CoreSim.HelloText(Version, "host", "follow=on scoring=none"))
+    FromHost(2, "event", "a partner in this climb: no score from here")
+    FromHost(5, "mark", "MARK 1: the boss")
+    Fake.Run(0.3)
+    Check("the host's hello, logged here", Logged("partner hello 21:00:01: TowerCoop " .. Version .. " as host; follow=on scoring=none") ~= nil)
+    Check("the host's event, logged here", Logged("partner event 21:00:02: a partner in this climb: no score from here") ~= nil)
+    Check("lines lost on the way, logged", Logged("partner lines 3 to 4 did not arrive") ~= nil)
+    local MarkNote = false
+    for _, N in ipairs(W.notices) do if N:find("your partner set MARK 1", 1, true) then MarkNote = true end end
+    Check("the host's mark, logged and shown", Logged("partner mark 21:00:05: MARK 1: the boss") ~= nil and MarkNote)
+    -- The mark key, then a mark with a note.
+    KeyOf("END").handler()
+    Fake.Run(0.6)
+    Fake.Command("towercoop mark the guest fell through the floor")
+    Fake.Run(1)
+    Sent = LogLines(W.signals)
+    Check("the mark key: MARK 1 here", Logged("[TowerCoop] MARK 1") ~= nil)
+    Check("and in the host's log, with a snapshot", AnyLine(Sent, "mark", "MARK 1") ~= nil and Sent[#Sent].kind == "snap", Sent[#Sent] and Sent[#Sent].kind)
+    Check("a mark with a note", Logged("[TowerCoop] MARK 2: the guest fell through the floor") ~= nil
+        and AnyLine(Sent, "mark", "MARK 2: the guest fell through the floor") ~= nil)
+    Check("still numbered with no gap", Numbered(Sent))
+    local File = FileText(LogFiles()[1])
+    Check("the log file has the run: the hello, the partner's lines, the marks", File:find("partner hello 21:00:01", 1, true) ~= nil
+        and File:find("MARK 2: the guest fell through the floor", 1, true) ~= nil and File:find("seen: the partner", 1, true) ~= nil)
+
     -- The tether by hand, then back to auto.
     local Lines = table.concat(Fake.Command("towercoop tether game") or {}, "\n")
     Check("towercoop tether game puts the game's values back", Game(), Lines)
@@ -580,6 +678,22 @@ if Scenario == "guest" then
     Check("towercoop tether auto: off again in the Tower", AllAt(9999999))
 elseif Scenario == "host" then
     Check("the local controller, not the guest's", Logged("this PC is host") ~= nil)
+    -- One-sided testing (0.6.0): the guest's lines come with the relay, a different version pointed out.
+    local function FromGuest(Seq, Kind, Text)
+        Fire("/Script/Returnal.ServerRelay:ServerSendGenericSignalFromClient", Param(Relay), Param(nil),
+            Param(CoreSim.EncodeLog(Seq, Kind, "21:00:0" .. Seq, Text)))
+    end
+    FromGuest(1, "hello", CoreSim.HelloText("0.5.9", "guest", "follow=on"))
+    FromGuest(2, "event", "go to host: the host changed rooms")
+    Fire("/Script/Returnal.ServerRelay:ServerSendGenericSignalFromClient", Param(Relay), Param(nil), Param("UpdateCheckpointForRemotePlayer"))
+    Fake.Run(0.3)
+    Check("the guest's hello, logged on the host", Logged("partner hello 21:00:01: TowerCoop 0.5.9 as guest; follow=on") ~= nil)
+    Check("another version, pointed out", Logged("the partner runs TowerCoop 0.5.9, this PC " .. Version) ~= nil)
+    Check("the guest's event, logged on the host", Logged("partner event 21:00:02: go to host: the host changed rooms") ~= nil)
+    Check("the game's own signals are left alone", Logged("UpdateCheckpointForRemotePlayer") == nil)
+    local HostSent = LogLines(W.messages)
+    Check("the host's first line to the guest: its hello", HostSent[1] and HostSent[1].kind == "hello"
+        and HostSent[1].text:find("TowerCoop " .. Version .. " as host", 1, true) ~= nil, HostSent[1] and HostSent[1].text)
     -- The host never moves anyone, however far apart.
     Other.__pos = { X = 95000, Y = 0, Z = 0 }
     Fake.Run(5)
@@ -595,7 +709,7 @@ elseif Scenario == "host" then
     Fake.Run(2)
     Check("no score: a climb a partner is in loses its play mode", rawget(TowerManager, "PlayMode") == nil
         and Logged("a partner in this climb: no score from here") ~= nil)
-    Check("no score: no line to the guest", #W.messages == 0, #W.messages)
+    Check("no score: no numbers to the guest", #OtherLines(W.messages) == 0, #OtherLines(W.messages))
     local P0 = Panel()
     Check("no score: kills only on the host's panel", P0 and P0.__text:find("^CO%-OP%s+KILLS\nYou%s+1\nGuest%s+3$") ~= nil, P0 and P0.__text)
     -- With coop_scoring "display": the host's numbers go to the guest's controller.
@@ -604,14 +718,15 @@ elseif Scenario == "host" then
     rawset(PlayMode, "__alive", true)
     TowerManager.PlayMode = PlayMode
     Fake.Run(2)
-    local M = W.messages[#W.messages]
+    local Numbers = OtherLines(W.messages)
+    local M = Numbers[#Numbers]
     Check("the host's line goes to the guest with ClientMessage", M and M.text:find("k=1 s=4200 m=2.00", 1, true) ~= nil, M and M.text)
     Check("no relay signal is sent from the host", #W.signals == 0)
-    local Before = #W.messages
+    local Before = #OtherLines(W.messages)
     Fake.Run(3)
-    Check("no line again before 5 s without a change", #W.messages == Before, #W.messages - Before)
+    Check("no line again before 5 s without a change", #OtherLines(W.messages) == Before, #OtherLines(W.messages) - Before)
     Fake.Run(2.5)
-    Check("a repeat after 5 s", #W.messages == Before + 1, #W.messages - Before)
+    Check("a repeat after 5 s", #OtherLines(W.messages) == Before + 1, #OtherLines(W.messages) - Before)
     -- A line on the host's own ClientMessage is not taken as the partner's.
     Fire("/Script/Engine.PlayerController:ClientMessage", Param(PC), Param("TowerCoop1 n=9 k=9 s=999 m=9.00"), Param(FName("TowerCoop")))
     Fake.Run(0.6)
@@ -639,7 +754,6 @@ elseif Scenario == "host" then
     Check("the go key on the host says it is the guest's", W.notices[#W.notices]:find("only the guest", 1, true) ~= nil)
     -- The partner's loadout: modifiers counted as the inventory reports them, max health and proficiency read.
     local function Loadout(Who, Level, Max, Health)
-        Who.PlayerState = Fake.Class("TouristPlayerState", nil, { GetPlayerName = function() return "Partner" end }).Make(Who)
         Who.HealthComponent = Fake.Class("HealthComponent", nil, {
             SetMaxHealth = function(Self, V) Self.MaxHealth, Self.__set = V, V end,
             GetMaxHealth = function(Self) return Self.MaxHealth end,
@@ -676,6 +790,8 @@ elseif Scenario == "host" then
     Loadout(Back, 0, 15, 3)
     Back.Controller = GuestPC
     W.multi, W.other = true, Back
+    -- The guest's TowerCoop sees a new host too, and says hello again; its numbers go on.
+    FromGuest(3, "hello", CoreSim.HelloText("0.5.9", "guest", "follow=on"))
     Fake.Run(1.5)
     Check("nothing given back in the first two seconds", Back.Inventory.__given == nil)
     Fake.Run(3)
@@ -747,6 +863,21 @@ elseif Scenario == "host" then
     W.biome = 13
     Me.CharacterMovement.MovementMode = 1
     Fake.Run(1)
+    -- A burst of lines goes out a few at a poll, all of them, in order.
+    Fake.Run(0.1)
+    local Sent0 = #LogLines(W.messages)
+    for _ = 1, 6 do Fake.Command("towercoop mark") end
+    Fake.Run(0.2)
+    local Sent1 = #LogLines(W.messages)
+    Fake.Run(4)
+    local All = LogLines(W.messages)
+    local Marks = 0
+    for _, D in ipairs(All) do if D.kind == "mark" then Marks = Marks + 1 end end
+    Check("a burst goes out at most 3 lines a poll", Sent1 - Sent0 <= 3, Sent1 - Sent0)
+    Check("and all of it arrives", Marks == 6 and #All - Sent0 >= 12, Marks)
+    Check("the host's lines are numbered with no gap", Numbered(All))
+    Check("a partner that said hello gets no warning", Logged("the partner shows no TowerCoop") == nil)
+    Check("the host's snapshots", Logged("snapshot: biome 13 state 2, host; me: room ") ~= nil)
 elseif Scenario == "gates" then
     -- The host in the boss room: the section ride's end is read off the exit elevator.
     local Exit = ElevatorClass.Make(nil)
@@ -883,6 +1014,14 @@ else -- solo
     Fake.Run(3)
     Check("alone: no panel", Panel() == nil)
     Check("alone: nothing sent", #W.signals == 0 and #W.messages == 0)
+    Check("alone: no hello, no warning, no partner seen", Logged("the partner shows no TowerCoop") == nil and Logged("seen: the partner") == nil)
+    EditSettings("log_file = true", "log_file = false")
+    Fake.Command("towercoop reload")
+    Check("log_file off: the file ends", Logged("log_file is off: this file ends here") ~= nil
+        and FileText(LogFiles()[1]):find("log_file is off: this file ends here", 1, true) ~= nil)
+    Fake.Command("towercoop mark after the file")
+    Check("then lines go to UE4SS.log only", Logged("MARK 1: after the file") ~= nil
+        and FileText(LogFiles()[1]):find("after the file", 1, true) == nil)
     Check("alone: nobody moved", (Me.__teleports or 0) == 0)
 end
 

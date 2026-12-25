@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.5.1"
+Core.VERSION = "0.6.0"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -67,6 +67,11 @@ Core.DEFAULTS = {
     ride_along = true,
     ride_held = true,
     hold_rooms = true,
+    share_log = true,
+    log_file = true,
+    snapshot_s = 15,
+    mark_key = "END",
+    mark_modifier = "none",
 }
 
 local SPECS = {
@@ -98,6 +103,11 @@ local SPECS = {
     ride_along = { kind = "boolean" },
     ride_held = { kind = "boolean" },
     hold_rooms = { kind = "boolean" },
+    share_log = { kind = "boolean" },
+    log_file = { kind = "boolean" },
+    snapshot_s = { kind = "number", min = 5, max = 300 },
+    mark_key = { kind = "key" },
+    mark_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
 }
 
 local function Has(List, Value)
@@ -255,6 +265,70 @@ function Core.RideAlong(From, Me)
     if Me.mode ~= nil and Core.RIDING[Me.mode] then return false, "you are riding already" end
     if Me.room ~= From then return false, "you are not in the host's room" end
     return true
+end
+
+-- One-sided testing (0.6.0) -------------------------------------------------------------------------
+-- The log of the PC of whoever tests has to tell the whole run, since the partner's log may never come
+-- back. So each PC sends its own events, marks and snapshots to the other's log as lines of text:
+-- "TowerCoopLog1 <seq> <kind> <HH:MM:SS> <text>", the time being the sender's clock.
+
+Core.LOG_MESSAGE = "TowerCoopLog1"
+Core.LOG_TEXT_MAX = 300
+Core.HELLO_WAIT_SECONDS = 20 -- after the partner appears, how long to wait for their TowerCoop's hello
+
+function Core.EncodeLog(Seq, Kind, Time, Text)
+    local Clean = tostring(Text):gsub("%c", " ")
+    if #Clean > Core.LOG_TEXT_MAX then Clean = Clean:sub(1, Core.LOG_TEXT_MAX - 3) .. "..." end
+    return string.format("%s %d %s %s %s", Core.LOG_MESSAGE, Seq, Kind, Time, Clean)
+end
+
+-- A line from the partner's TowerCoop, or nil for anything else.
+function Core.DecodeLog(Line)
+    if type(Line) ~= "string" or #Line > Core.LOG_TEXT_MAX + 60 then return nil end
+    local Seq, Kind, Time, Text = Line:match("^" .. Core.LOG_MESSAGE .. " (%d+) (%a+) (%d%d:%d%d:%d%d) (.*)$")
+    if not Seq then return nil end
+    return { seq = math.tointeger(tonumber(Seq)), kind = Kind, time = Time, text = Text }
+end
+
+-- The hello's text and back: "TowerCoop <version> as <role>; <settings>".
+function Core.HelloText(Version, Role, Digest)
+    return string.format("TowerCoop %s as %s; %s", Version, tostring(Role), Digest)
+end
+function Core.ParseHello(Text)
+    if type(Text) ~= "string" then return nil end
+    local Version, Role, Digest = Text:match("^TowerCoop (%S+) as (%a+); (.*)$")
+    if not Version then return nil end
+    return { version = Version, role = Role, digest = Digest }
+end
+
+local function OnOff(B) return B and "on" or "off" end
+
+-- The settings that matter for reading a log, on one line.
+function Core.SettingsDigest(S)
+    return string.format("follow=%s ride=%s held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
+        .. "scoring=%s keep_loadout=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), OnOff(S.ride_held), OnOff(S.hold_rooms),
+        OnOff(S.tether_off), OnOff(S.fade_fix), OnOff(S.gate_tether), tostring(S.client_triggers), OnOff(S.door),
+        tostring(S.coop_scoring), OnOff(S.keep_loadout), tostring(S.method))
+end
+
+local MODE_NAMES = { [0] = "none", [1] = "walking", [2] = "navwalking", [3] = "falling", [4] = "swimming", [5] = "flying", [6] = "custom" }
+
+-- A player for a snapshot: "room 3 walking hp 2.5/3 up" (P: { room, mode, health, maxHealth, downed, tether }).
+function Core.PlayerText(P)
+    if not P then return "absent" end
+    local Hp = (P.health and P.maxHealth) and string.format("%.2f/%.2f", P.health, P.maxHealth) or "-"
+    local Parts = { "room " .. tostring(P.room == nil and "-" or P.room), MODE_NAMES[P.mode] or tostring(P.mode or "-"), "hp " .. Hp,
+        (P.downed and P.downed ~= 0) and ("DOWN " .. P.downed) or "up" }
+    if P.tether then Parts[#Parts + 1] = "tether " .. P.tether end
+    return table.concat(Parts, " ")
+end
+
+-- The snapshot line (V: { biome, state, role, me, partner, distance, follow, ride, holds, coop, emptied }).
+function Core.SnapshotText(V)
+    return string.format("biome %s state %s, %s; me: %s; partner: %s; apart %s m; follow: %s; ride: %s; holds %s; climb %s",
+        tostring(V.biome or "-"), tostring(V.state or "-"), tostring(V.role or "role ?"), Core.PlayerText(V.me), Core.PlayerText(V.partner),
+        V.distance and string.format("%.0f", V.distance / 100) or "-", tostring(V.follow or "-"), tostring(V.ride or "-"),
+        tostring(V.holds or 0), V.coop and "co-op (off the board)" or "solo so far")
 end
 
 -- The co-op key (0.3.0) ------------------------------------------------------------------------------

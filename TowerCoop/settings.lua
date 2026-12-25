@@ -83,4 +83,11 @@ return {
     -- Host's PC: while the guest rides, the host's PC holds the ride's two rooms, since the guest's PC
     -- can only load a room the host's has loaded. Let go when the guest arrives, or after 30 s.
     hold_rooms = true,
+
+    -- 0.6.0, both PCs: testing from one side (README, "Reading the logs").
+    share_log = true,       -- send this PC's events, marks and snapshots to the partner's log, and take theirs
+    log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder
+    snapshot_s = 15,        -- a snapshot of both players every this many seconds, in co-op or in the Tower
+    mark_key = "END",       -- press to put "MARK n" in both PCs' logs; `towercoop mark <note>` adds a note
+    mark_modifier = "none", -- "none", "shift", "control" or "alt", held with mark_key
 }

@@ -3,3 +3,5 @@
 # SpeedrunKit writes these in the game folder (state/README.txt); a copy of the folder must not carry them
 SpeedrunKit/state/*.lua
 SpeedrunKit/**/*.tmp
+# TowerCoop writes its logs here in the game folder (logs/README.txt); a copy of the folder must not carry them
+TowerCoop/logs/*.log

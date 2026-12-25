@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.5.1. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.6.0. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -12,9 +12,10 @@ Version 0.5.1. **Untested: it has never run in game, and it ships switched off.*
 - **the co-op key** (0.3.0): HOME puts a Chronosis in front of you and opens its lobby screen, wherever you are. It is also the way back in for a partner who dropped;
 - **the partner's loadout kept** (0.3.1): a partner who comes back gets their maximum health, proficiency and modifiers back;
 - **co-op climbs kept off the leaderboard** (0.4.0): a climb with a partner never sends its score;
-- **both ride the elevators** (0.5.0): when the host's ride starts, the guest's PC rides its own copy of that elevator, and the host's PC keeps both rooms loaded until the guest is there.
+- **both ride the elevators** (0.5.0): when the host's ride starts, the guest's PC rides its own copy of that elevator, and the host's PC keeps both rooms loaded until the guest is there;
+- **one log tells the whole run** (0.6.0): each PC's TowerCoop sends its events, snapshots and marks to the partner's log, and logs what it sees of the partner itself, so the log of whoever tests is enough ("Reading the logs", below).
 
-**Both players install it.** It writes no score, no statistics and no save data.
+**Both players install it.** It writes no score, no statistics and no save data. Its only files are its own logs, in its `logs` folder.
 
 ## Before you play
 
@@ -32,7 +33,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.5.1 loaded`, and at the first spawn `[TowerCoop] started`.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.6.0 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -42,13 +43,14 @@ Then start co-op as usual, walk to the Tower's door together and ride it, and ty
 - `towercoop` in the console: what TowerCoop sees (host or guest, the biome, the tether, what the follow waits for, the numbers) and its last eight events.
 - `towercoop go`: the same as F3.
 - **HOME** (either PC, alone): the co-op key (below). `towercoop coop` does the same. `coop_key` and `coop_modifier` change it.
+- **END** (either PC): a mark. `MARK 1`, `MARK 2` and so on go into both PCs' logs, each with a snapshot of both players, and the partner gets a notice. `towercoop mark <note>` does the same with a note, such as `towercoop mark guest fell through the floor`. `mark_key` and `mark_modifier` change it.
 - `towercoop fadein`: fades the camera back in now, for a black screen the mod missed.
 - `towercoop gates`: what this PC sees of the door and the Tower's biome triggers: each trigger's gate, config, `CanBeTriggeredByClient`, box and tether trigger. The test plan asks for it at each gate.
 - `towercoop tether off`, `towercoop tether game`, `towercoop tether auto`: the tether's distances off, the game's own, or back to the setting (off in the Tower only), for this session.
 - `towercoop panel on`, `towercoop panel off`: for this session.
 - `towercoop reload`: reads `settings.lua` again (a new go key needs a restart).
 
-The output goes to the console and to `UE4SS.log`, prefixed `[TowerCoop]`.
+The output goes to the console, to `UE4SS.log`, prefixed `[TowerCoop]`, and to TowerCoop's own log file.
 
 ## Settings
 
@@ -79,6 +81,10 @@ The output goes to the console and to `UE4SS.log`, prefixed `[TowerCoop]`.
 | `ride_held` | `true` | guest | In the Tower, the game holds the guest still and invulnerable during the guest's own rides, as it holds the host (below) |
 | `hold_rooms` | `true` | host | While the guest rides, the host's PC keeps the ride's two rooms loaded, until the guest is there or for 30 s |
 | `keep_loadout` | `true` | host | A partner who comes back gets their maximum health, proficiency and modifiers back (below) |
+| `share_log` | `true` | both | This PC's events, marks and snapshots go to the partner's log, and the partner's come here |
+| `log_file` | `true` | both | TowerCoop's lines also go to a file of their own, `logs/towercoop-<date>_<time>.log`, one per game session |
+| `snapshot_s` | `15` | both | A snapshot of both players every this many seconds, in co-op or in the Tower; 5 to 300 |
+| `mark_key`, `mark_modifier` | `"END"`, `"none"` | both | The mark key; a key equal to the go or co-op key leaves it off |
 | `client_triggers` | `"door"` | host | Which Tower biome triggers count the guest: `"off"`, `"door"` (the door room's load trigger) or `"all"` (every load trigger, and the sections' enter triggers) |
 
 A value the mod can't use is named in `UE4SS.log`, and its default is used.
@@ -187,11 +193,35 @@ Nothing in the game tests a climb for co-op: a scored climb's play mode, made by
 - **Both PCs:** each PC submits for its own play mode when its own player dies or quits. A guest has none today, but the plan for 0.5.0 would give one (RE-P054), so both PCs keep the guard.
 - **Not covered:** closing the game in the middle of a climb was not read.
 
+## Reading the logs (0.6.0)
+
+Whoever tests reads their own log, and the partner's may never come back. So each PC's log carries both sides:
+
+- **Where:** `TowerCoop/logs/towercoop-<date>_<time>.log`, one file per game session. The same lines are in `UE4SS.log` with `[TowerCoop]` in front. Each line starts with this PC's clock. The file's first line is the version and the settings.
+- **This PC's own events:** plain lines, such as `go to host the host changed rooms: … done` or `ride: riding along with the host from room 3`.
+- **`seen: …`:** what this PC sees of the partner itself, whatever their PC sends. It logs their arrival (with their in-game name), a new character (a respawn or a level load), leaving, rides, rooms, moves over 30 m at once, falls longer than 2 s, and downed states. It works even when the partner has no TowerCoop.
+- **`snapshot: …`:** every 15 s in co-op or in the Tower, and at every mark. It gives:
+  - the biome and its state, and this PC's role;
+  - for each player: room, movement, health, and up or `DOWN` (the tether state is this PC's own);
+  - the distance between them, what the follow waits for, the last ride line, the rooms held, and whether the climb is co-op.
+- **`partner <kind> <their time>: …`:** a line from the partner's TowerCoop. The kinds are:
+  - `partner hello`: their version, role and settings;
+  - `partner event`: one of their events;
+  - `partner snap`: their snapshot;
+  - `partner mark`: one of their marks.
+  
+  Their time is their clock. Set against this PC's time at the start of the line, it shows how far apart the two clocks are, give or take the network.
+- **`MARK n`:** the mark key (END) or `towercoop mark <note>`. Write your notes against the numbers ("MARK 3: the guest fell through the floor after the ride"). The partner's log gets the same mark as `partner mark`.
+- **`partner lines 12 to 14 did not arrive`:** the partner numbers its lines, so lost ones show.
+- **`the partner shows no TowerCoop`:** nothing came from the partner's TowerCoop in 20 s. They don't run it, run a version before 0.6.0, or have `share_log` off. Only the `seen:` lines cover their side then. On a guest's PC it also warns that a host without TowerCoop sends their climb's score: **with a partner whose setup you don't know, be the host.**
+- **The partner's lines** are sent three per poll at most, since the engine drops a connection whose reliable calls pile up. A burst arrives a second or two late but in order.
+- **What the files hold:** the players' in-game names, rooms, health, positions and TowerCoop's settings. Nothing from the save or the accounts. Strip the names before posting a log publicly.
+
 ## Testing with two players
 
-Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees.
+Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press END at each moment worth a note, and keep notes against the mark numbers.
 
-1. **Start.** Both logs: `[TowerCoop] 0.5.1 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
+1. **Start.** Both logs: `[TowerCoop] 0.6.0 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.6.0 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -215,11 +245,13 @@ Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op s
 
 15. **Riding together (0.5.0):** stand together in a room, and let the host take the elevator. The guest should ride along on their own and arrive with the host. The guest's log says `ride: riding along with the host from room …`, and the host's says `ride: holding room … for the guest`, then `let go of the held rooms (the guest is there)`. Try the start elevator and a section elevator too: the guest's HUD phase should match the host's after a section change, and the guest should not drop. Note whether the guest takes damage during a ride.
 
-What to send back: the `[TowerCoop]` lines of both `UE4SS.log` files, `towercoop` from both PCs at the end, and a screenshot of each panel (to see whether it sits well in each HUD).
+16. **The logs (0.6.0):** press END once on each PC. Both logs have both marks, the PC's own as `MARK 1` and the partner's as `partner mark`, each with a snapshot. `towercoop` shows `lines to the partner … sent … got (0 missing)`.
+
+What to send back: the newest file in `TowerCoop/logs/` from your PC, `towercoop` at the end, a screenshot of the panel (to see whether it sits well in the HUD), and your notes against the mark numbers. The partner's file adds detail if they can send it, but the partner lines in yours already carry their events and snapshots.
 
 ## Checks outside the game
 
-From the repo's root, with Docker: `docker compose run --rm tc-tests` runs the tests of `Scripts/tc_core.lua` (the decisions, the line, the panel, the gates and the settings), and `docker compose run --rm tc-sim` runs the real `main.lua` on the repo's stand-in for UE4SS, once as the guest's PC, once as the host's, once alone, and once as the host's with the gate tethers and the door room's client triggers on, in a made-up Tower. They show TowerCoop's own mistakes, not how the game answers.
+From the repo's root, with Docker: `docker compose run --rm tc-tests` runs the tests of `Scripts/tc_core.lua` (the decisions, the line, the panel, the gates and the settings), and `docker compose run --rm tc-sim` runs the real `main.lua` on the repo's stand-in for UE4SS, once as the guest's PC, once as the host's, once alone, and once as the host's with the gate tethers and the door room's client triggers on, in a made-up Tower, with the lines both PCs send each other and the log file. They show TowerCoop's own mistakes, not how the game answers.
 
 ## Credits
 
@@ -233,6 +265,12 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.6.0** (25 Dec 2026): one log tells the whole run.
+  - Each PC sends its events, marks and snapshots to the partner's log: the host's with `ClientMessage`, the guest's with the relay's `ServerSendGenericSignalFromClient` (RE-P047, RE-P050).
+  - Each PC says hello with its version and settings, and warns when the partner shows no TowerCoop.
+  - It logs what it sees of the partner itself, and a snapshot of both players every 15 s.
+  - New: the mark key (END) and `towercoop mark <note>`, TowerCoop's own log file per session, and the settings `share_log`, `log_file`, `snapshot_s`, `mark_key` and `mark_modifier`.
+  - Untested.
 - **0.5.1** (25 Dec 2026): in the Tower the guest's PC turns on the game's own hold on a client rider (`MEFClientPlrManipOn`, `ride_held`), so the guest is held still and invulnerable during their own rides as the host is (RE-P055, second pass). Untested.
 - **0.5.0** (25 Dec 2026): step 3, riding together. The guest's PC rides its own copy of the host's elevator (`ride_along`), with `MarkPhaseAsComplete` for a section elevator. The host's PC holds the ride's two rooms until the guest is there (`hold_rooms`). The follow stays the fallback. Untested.
 - **0.4.1** (25 Dec 2026): your choice, no score at all in co-op: a climb a partner joins halfway loses its play mode then too, the panel shows kills only, and the host sends no score line. Untested.

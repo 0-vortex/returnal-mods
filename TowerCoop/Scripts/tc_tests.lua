@@ -101,6 +101,26 @@ return function(Core, Print)
     Check("ride: not while riding already", Along == false and WhyNot == "you are riding already", WhyNot)
     Along = Core.RideAlong(nil, { room = 2, mode = Core.MOVE.WALKING, downed = 0 })
     Check("ride: not without the host's room", Along == false)
+    -- One-sided testing (0.6.0).
+    local LogLine = Core.EncodeLog(7, "event", "21:14:03", "go to host the host changed rooms:\n done")
+    Check("log: a line for the partner", LogLine == "TowerCoopLog1 7 event 21:14:03 go to host the host changed rooms:  done", LogLine)
+    local Decoded = Core.DecodeLog(LogLine)
+    Check("log: read back", Decoded and Decoded.seq == 7 and Decoded.kind == "event" and Decoded.time == "21:14:03"
+        and Decoded.text:find("changed rooms", 1, true))
+    Check("log: anything else is not a line", Core.DecodeLog("TowerCoop1 n=1 k=1 s=1 m=1") == nil and Core.DecodeLog(nil) == nil
+        and Core.DecodeLog("TowerCoopLog1 x event 21:14:03 hi") == nil and Core.DecodeLog("TowerCoopLog1 1 event 9:14:03 hi") == nil)
+    local Long = Core.EncodeLog(1, "snap", "00:00:00", string.rep("x", 500))
+    Check("log: a long text is cut", #Long < Core.LOG_TEXT_MAX + 40 and Long:sub(-3) == "..." and Core.DecodeLog(Long) ~= nil)
+    local Hello = Core.ParseHello(Core.HelloText("0.6.0", "guest", Core.SettingsDigest(Core.Settings(nil))))
+    Check("log: the hello", Hello and Hello.version == "0.6.0" and Hello.role == "guest" and Hello.digest:find("scoring=none", 1, true))
+    Check("log: not a hello", Core.ParseHello("hello there") == nil)
+    local Snap = Core.SnapshotText({ biome = 13, state = 2, role = "guest",
+        me = { room = 3, mode = 1, health = 2.5, maxHealth = 3, downed = 0, tether = "Normal" },
+        partner = { room = 4, mode = 5, health = 3, maxHealth = 3, downed = 5 }, distance = 12345, follow = "waiting (room)", holds = 0, coop = true })
+    Check("log: the snapshot", Snap:find("me: room 3 walking hp 2.50/3.00 up tether Normal", 1, true)
+        and Snap:find("partner: room 4 flying hp 3.00/3.00 DOWN 5", 1, true) and Snap:find("apart 123 m", 1, true)
+        and Snap:find("co-op (off the board)", 1, true), Snap)
+    Check("log: no partner", Core.SnapshotText({}):find("partner: absent", 1, true) ~= nil)
     -- The co-op key (0.3.0).
     local Ahead = Core.SpotAhead({ X = 100, Y = 0, Z = 500 }, 90, 600, 90)
     Check("coop: 6 m ahead at the feet", math.abs(Ahead.X - 100) < 1e-9 and math.abs(Ahead.Y - 600) < 1e-9 and Ahead.Z == 410,

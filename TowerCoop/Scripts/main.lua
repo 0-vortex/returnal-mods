@@ -1,4 +1,4 @@
--- TowerCoop 0.5.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.6.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -32,13 +32,19 @@
 -- The partner's loadout kept (0.3.1, host): maximum health, proficiency and modifiers given back at a rejoin.
 -- Riding together (0.5.0, step 3): the guest's PC rides its own copy of the elevator the host's ride starts
 --   from (ExecuteRoute, RE-P055), and the host's PC holds that ride's two rooms until the guest is there.
+-- One-sided testing (0.6.0, both PCs): each PC's log tells the whole run, since the partner's may never
+--   come back. Each PC sends its own events, marks and snapshots to the other's log (ClientMessage one way,
+--   the ServerRelay signal the other), says hello with its version and settings (and warns when the partner
+--   shows none), logs what it sees of the partner itself, takes a snapshot of both players every 15 s, puts
+--   "MARK n" in both logs at the mark key, and writes its lines to its own file in logs/.
 -- Off the leaderboard (0.4.0, both PCs): a climb that had a partner at any point sends no score when it ends,
 --   since TimelessTowerManager.PlayMode is emptied just before the manager's end (RE-P054). With
 --   coop_scoring "none", the user's choice (no score at all in co-op), a climb has no play mode from the
 --   moment it has a partner, and the panel shows kills only.
 --
--- Console: towercoop [status|go|coop|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
--- No DLL, no pak, no files written, no save data. Every game call is in pcall.
+-- Console: towercoop [status|go|coop|mark <note>|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
+-- No DLL, no pak, no save data; the only files it writes are its own logs, in its logs folder. Every game
+-- call is in pcall.
 
 local UEHelpers = require("UEHelpers")
 local Core = require("tc_core")
@@ -86,11 +92,20 @@ local Down = { partner = 0 }
 
 -- Output and small helpers ---------------------------------------------------------------------------
 
+local Log = { file = nil, path = nil, lines = 0 } -- TowerCoop's own log file (0.6.0)
+local Share = nil -- set below: sends a line to the partner's log
+
 -- Ar is the console's output device for one command: write to it only inside the command handler.
 local function Out(Ar, Message)
     print(TAG .. " " .. Message .. "\n")
     if type(Ar) == "userdata" and Ar:type() == "FOutputDevice" then
         Ar:Log(TAG .. " " .. Message)
+    end
+    if Log.file and pcall(function()
+        Log.file:write(os.date("%H:%M:%S") .. " " .. Message .. "\n")
+        Log.file:flush()
+    end) then
+        Log.lines = Log.lines + 1
     end
 end
 
@@ -101,11 +116,12 @@ local function Once(Key, Message)
     Out(nil, Message)
 end
 
--- The last events, for the status.
+-- The last events, for the status; each also goes to the partner's log (0.6.0).
 local function Event(Message)
     Out(nil, Message)
-    table.insert(G.events, 1, string.format("%.1f s: %s", os.clock(), Message))
+    table.insert(G.events, 1, os.date("%H:%M:%S") .. ": " .. Message)
     if #G.events > 8 then G.events[9] = nil end
+    if Share then Share("event", Message) end
 end
 
 local function Valid(Object)
@@ -1498,6 +1514,279 @@ local function RegisterBoardHooks()
     end
 end
 
+-- One-sided testing (0.6.0) -------------------------------------------------------------------------------
+-- Whoever tests reads their own PC's log, and the partner may never send theirs. So each PC:
+-- * sends its own events, marks and snapshots to the partner's log: the host's to the guest's with the
+--   engine's ClientMessage (they show in the guest's console too), the guest's to the host's with the game's
+--   ServerRelay:ServerSendGenericSignalFromClient, given no receiver, which does nothing on the host but reach
+--   this mod's hook (RE-P047, RE-P050);
+-- * says hello with its version and settings when the partner appears, and warns when nothing comes from the
+--   partner's TowerCoop in 20 s: then their side is not logged, and a host without TowerCoop sends its score.
+--   The partner is their player state, which lasts across respawns and level loads; a rejoin makes a new one;
+-- * logs what it sees of the partner itself: rooms, rides, sudden moves, falls, downs, arrivals and leaves;
+-- * logs a snapshot of both players every snapshot_s seconds, in co-op or in the Tower;
+-- * at the mark key (or `towercoop mark <note>`) puts "MARK n" and a snapshot in both logs.
+-- Lines from the partner are logged as "partner <kind> <their time>: <text>", sightings as "seen: ...".
+
+local Shared = { out = {}, inbox = {}, inboxSince = nil, seq = 0, sent = 0, got = 0, dropped = 0, missing = 0, lastSeq = nil,
+    relay = nil, problem = nil }
+local SEND_PER_POLL = 3 -- the lines sent at one poll: the engine closes a connection whose reliable calls pile up
+local Hello = { key = nil, since = nil, got = nil, heard = false, sentAt = nil, warned = false }
+local Seen = { addr = nil, key = nil, room = nil, mode = nil, pos = nil, fallSince = nil, fallLogged = false, downed = 0 }
+local HELLO_ANSWER_SECONDS = 5 -- a hello is answered when this PC's own went out longer ago than this
+local Snap = { at = -1e9 }
+local Marks = { n = 0 }
+
+Share = function(Kind, Text, First)
+    if not Set.share_log then return end
+    if #Shared.out >= 50 then
+        table.remove(Shared.out, 1)
+        Shared.dropped = Shared.dropped + 1
+    end
+    table.insert(Shared.out, First and 1 or (#Shared.out + 1), { kind = Kind, text = Text, time = os.date("%H:%M:%S") })
+end
+
+-- The partner as a player: their player state's address, or nil until it is there.
+local function PartnerKey(Other)
+    local PS = Attempt(function() return Other.PlayerState end)
+    if not Valid(PS) then return nil end
+    return Attempt(function() return PS:GetAddress() end)
+end
+
+-- A log line from the partner's TowerCoop: noted down only, as it arrives in the middle of the game's
+-- network work, and written out at a poll once the partner is registered here (a line can come before
+-- their player state, or before this PC sees its role), or after 10 s regardless.
+local INBOX_WAIT_SECONDS = 10
+local function HeardLog(Text)
+    local D = Core.DecodeLog(Text)
+    if not D then return false end
+    if #Shared.inbox == 0 then Shared.inboxSince = os.clock() end
+    if #Shared.inbox < 100 then Shared.inbox[#Shared.inbox + 1] = D end
+    return true
+end
+
+local function SendLine(PC, Other, Line)
+    if G.role == "host" then
+        local GuestPC = Attempt(function() return Other.Controller end)
+        if not Valid(GuestPC) then return false, "the guest's controller is not here" end
+        local Ok, Err = pcall(function() GuestPC:ClientMessage(Line, FName("TowerCoop"), 0) end)
+        return Ok, Ok and nil or tostring(Err)
+    end
+    if not Valid(Shared.relay) then
+        Shared.relay = Attempt(function() return PC:GetServerRelay() end)
+        if not Valid(Shared.relay) then Shared.relay = Attempt(function() return PC.ServerRelay end) end
+    end
+    if not Valid(Shared.relay) then return false, "no ServerRelay" end
+    local Ok, Err = pcall(function() Shared.relay:ServerSendGenericSignalFromClient(nil, Line) end)
+    if not Ok then Ok, Err = pcall(function() Shared.relay:ServerSendGenericSignalFromClient(CreateInvalidObject(), Line) end) end
+    return Ok, Ok and nil or tostring(Err)
+end
+
+local function FlushShared(PC, Other)
+    if not ((G.role == "host" or G.role == "guest") and Valid(Other)) then
+        Shared.out = {}
+        return
+    end
+    for _ = 1, SEND_PER_POLL do
+        local Item = table.remove(Shared.out, 1)
+        if not Item then break end
+        Shared.seq = Shared.seq + 1
+        local Ok, Why = SendLine(PC, Other, Core.EncodeLog(Shared.seq, Item.kind, Item.time, Item.text))
+        if Ok then
+            Shared.sent = Shared.sent + 1
+        else
+            if Why ~= Shared.problem then
+                Shared.problem = Why
+                Out(nil, "the partner's log gets nothing from this PC: " .. tostring(Why))
+            end
+            Shared.out = {}
+            break
+        end
+    end
+end
+
+-- The hello goes before anything else queued for the partner.
+local function SendHello(Now, Kind)
+    Share(Kind, Core.HelloText(Core.VERSION, G.role, Core.SettingsDigest(Set)), true)
+    Hello.sentAt = Now
+end
+
+local function FlushInbox(Now, PC)
+    while #Shared.inbox > 0 do
+        local D = table.remove(Shared.inbox, 1)
+        Shared.got = Shared.got + 1
+        -- The partner numbers its lines: a gap is lines lost on the way, a step back a partner that started again.
+        if Shared.lastSeq and D.seq > Shared.lastSeq + 1 then
+            Shared.missing = Shared.missing + (D.seq - Shared.lastSeq - 1)
+            Out(nil, string.format("partner lines %d to %d did not arrive", Shared.lastSeq + 1, D.seq - 1))
+        elseif Shared.lastSeq and D.seq <= Shared.lastSeq then
+            Out(nil, "the partner's line numbers start again at " .. D.seq .. ": their TowerCoop or game restarted")
+        end
+        Shared.lastSeq = D.seq
+        Hello.heard = true
+        if D.kind == "hello" or D.kind == "helloback" then
+            local H = Core.ParseHello(D.text)
+            Hello.got = H or { version = "?", role = "?", digest = D.text }
+            Out(nil, string.format("partner hello %s: TowerCoop %s as %s; %s", D.time, Hello.got.version, Hello.got.role, Hello.got.digest))
+            if H and H.version ~= Core.VERSION then
+                Event("the partner runs TowerCoop " .. H.version .. ", this PC " .. Core.VERSION .. ": the two may not agree")
+            end
+            -- Their side saw a new partner and this one did not (a level load on one PC only): answered once.
+            if D.kind == "hello" and Set.share_log and (Hello.sentAt == nil or Now - Hello.sentAt > HELLO_ANSWER_SECONDS) then
+                SendHello(Now, "helloback")
+            end
+        else
+            Out(nil, string.format("partner %s %s: %s", D.kind, D.time, D.text))
+            if D.kind == "mark" then Notify(PC, "your partner set " .. (D.text:match("^(MARK %d+)") or "a mark")) end
+        end
+    end
+end
+
+-- The hello: once per partner, and a warning when nothing comes from their TowerCoop. A partner whose
+-- player state isn't here yet is waited for.
+local function HelloTick(Now, PC, Other)
+    if not ((G.role == "host" or G.role == "guest") and Valid(Other)) then return false end
+    local Key = PartnerKey(Other)
+    if Key == nil then return false end
+    if Key ~= Hello.key then
+        Hello.key, Hello.since, Hello.got, Hello.heard, Hello.sentAt, Hello.warned = Key, Now, nil, false, nil, false
+        Shared.lastSeq = nil
+        if Set.share_log then SendHello(Now, "hello") end
+    end
+    if Set.share_log and not Hello.heard and not Hello.warned and Now - Hello.since >= Core.HELLO_WAIT_SECONDS then
+        Hello.warned = true
+        local Host = G.role == "guest"
+        Event("the partner shows no TowerCoop (no line from it in " .. Core.HELLO_WAIT_SECONDS .. " s: none, a version before "
+            .. "0.6.0, or share_log off): their side is not in this log"
+            .. (Host and "; if the host runs no TowerCoop, their climb is NOT kept off the leaderboard" or ""))
+        Notify(PC, Host and "the host shows no TowerCoop: their climb may reach the leaderboard" or "your partner shows no TowerCoop")
+    end
+    return true
+end
+
+-- What this PC sees of the partner, whatever their PC sends.
+local function SeenTick(Now, Other)
+    if not ((G.role == "host" or G.role == "guest") and Valid(Other)) then
+        if Seen.addr then Out(nil, "seen: the partner is gone") end
+        Seen.addr = nil
+        return
+    end
+    local Addr = Attempt(function() return Other:GetAddress() end)
+    local Room, Mode, Pos = RoomOf(Other), ModeOf(Other), Location(Other)
+    local Downed = Attempt(function() return tonumber(Other.DownedState) end) or 0
+    if Addr ~= Seen.addr then
+        local Key = PartnerKey(Other)
+        if Key ~= nil and Key == Seen.key then
+            Out(nil, "seen: the partner has a new character (a respawn or a level load), room " .. tostring(Room))
+        else
+            Out(nil, string.format("seen: the partner is here (%s), room %s", tostring(PlayerNameOf(Other) or "no name"), tostring(Room)))
+        end
+        Seen.addr, Seen.key, Seen.room, Seen.mode, Seen.pos, Seen.fallSince, Seen.fallLogged, Seen.downed =
+            Addr, Key, Room, Mode, Pos, nil, false, Downed
+        return
+    end
+    if Seen.key == nil then Seen.key = PartnerKey(Other) end
+    local Riding, WasRiding = Mode ~= nil and Core.RIDING[Mode] == true, Seen.mode ~= nil and Core.RIDING[Seen.mode] == true
+    if Riding and not WasRiding then Out(nil, "seen: the partner rides from room " .. tostring(Seen.room)) end
+    if WasRiding and not Riding then Out(nil, "seen: the partner's ride ends in room " .. tostring(Room)) end
+    if Room ~= Seen.room and not Riding then Out(nil, "seen: the partner is in room " .. tostring(Room)) end
+    local Moved = Core.Distance(Seen.pos, Pos)
+    if Moved and Moved > 3000 and not Riding and not WasRiding then
+        Out(nil, string.format("seen: the partner moved %.0f m at once (a teleport, a tether or a respawn) to %s", Moved / 100, Fmt(Pos)))
+    end
+    if Mode == Core.MOVE.FALLING then
+        Seen.fallSince = Seen.fallSince or Now
+        if not Seen.fallLogged and Now - Seen.fallSince >= 2 then
+            Seen.fallLogged = true
+            Out(nil, "seen: the partner has been falling for 2 s at " .. Fmt(Pos))
+        end
+    else
+        if Seen.fallLogged then Out(nil, string.format("seen: the partner's fall ended after %.1f s", Now - (Seen.fallSince or Now))) end
+        Seen.fallSince, Seen.fallLogged = nil, false
+    end
+    if Downed ~= Seen.downed then Out(nil, "seen: the partner's downed state " .. tostring(Seen.downed) .. " -> " .. tostring(Downed)) end
+    Seen.room, Seen.mode, Seen.pos, Seen.downed = Room, Mode, Pos, Downed
+end
+
+local function HealthOf(Pawn)
+    local V = Attempt(function() return tonumber(Pawn.HealthComponent.Health) end)
+    if V == nil then V = Attempt(function() return tonumber(Pawn.HealthComponent:GetHealth()) end) end
+    return V
+end
+
+local function PlayerState(Pawn, TetherText)
+    if not Valid(Pawn) then return nil end
+    return { room = RoomOf(Pawn), mode = ModeOf(Pawn), health = HealthOf(Pawn), maxHealth = MaxHealthOf(Pawn),
+        downed = Attempt(function() return tonumber(Pawn.DownedState) end), tether = TetherText }
+end
+
+local function SnapshotNow(PC, Pawn, Other)
+    local Armed = Follow.armed
+    return Core.SnapshotText({ biome = G.biome, state = G.biomeState, role = G.role,
+        me = PlayerState(Pawn, G.tetherState), partner = PlayerState(Other, nil),
+        distance = (Valid(Pawn) and Valid(Other)) and Core.Distance(Location(Pawn), Location(Other)) or nil,
+        follow = Armed and ("waiting (" .. Armed.reason .. "): " .. tostring(G.waiting or Armed.waiting or "...")) or "idle",
+        ride = Ride.last, holds = #Ride.holds, coop = Board.coop })
+end
+
+local function SnapTick(Now, PC, Pawn, Other)
+    if not (G.inTower or ((G.role == "host" or G.role == "guest") and Valid(Other))) then return end
+    if Now - Snap.at < Set.snapshot_s then return end
+    Snap.at = Now
+    local Text = SnapshotNow(PC, Pawn, Other)
+    Out(nil, "snapshot: " .. Text)
+    Share("snap", Text)
+end
+
+-- MARK n, in both logs, with a snapshot.
+local function MarkNow(Ar, Comment)
+    Marks.n = Marks.n + 1
+    local Text = "MARK " .. Marks.n .. ((Comment and Comment ~= "") and (": " .. Comment) or "")
+    Out(Ar, Text)
+    Share("mark", Text)
+    local PC = G.pc
+    local Pawn = Valid(PC) and Attempt(function() return PC.Pawn end) or nil
+    local Shot = SnapshotNow(PC, Pawn, G.other)
+    Out(nil, "snapshot: " .. Shot)
+    Share("snap", Shot)
+    if Valid(PC) then Notify(PC, "mark " .. Marks.n) end
+end
+
+-- TowerCoop's own log, one file per game session, in its logs folder.
+-- Opened at load (and closed) as log_file says; logs/ ships with the mod, and without it the file goes
+-- in the TowerCoop folder itself.
+local function SyncLog()
+    if not Set.log_file then
+        if Log.file then
+            Out(nil, "log_file is off: this file ends here")
+            pcall(function() Log.file:close() end)
+            Log.file, Log.path = nil, nil
+        end
+        return
+    end
+    if Log.file then return end
+    local Folder, Sep = ModFolder()
+    if not Folder then
+        print(TAG .. " its own log has no folder (the TowerCoop folder was not found); UE4SS.log has every line\n")
+        return
+    end
+    local Name = "towercoop-" .. os.date("%Y-%m-%d_%H-%M-%S") .. ".log"
+    local Err = nil
+    for _, Path in ipairs({ Folder .. Sep .. "logs" .. Sep .. Name, Folder .. Sep .. Name }) do
+        local F, Why = io.open(Path, "a")
+        if F then
+            Log.file, Log.path = F, Path
+            break
+        end
+        Err = Why
+    end
+    if not Log.file then
+        print(TAG .. " its own log could not be opened (" .. tostring(Err) .. "); UE4SS.log has every line\n")
+        return
+    end
+    Out(nil, "TowerCoop " .. Core.VERSION .. " log, " .. os.date("%Y-%m-%d %H:%M:%S") .. "; " .. Core.SettingsDigest(Set))
+end
+
 -- The poll ------------------------------------------------------------------------------------------
 
 local function Poll()
@@ -1545,6 +1834,11 @@ local function Poll()
     DownTick(PC, Other)
     GatesTick(Now, PC)
     KeepTick(Now, Other)
+    local Partnered = HelloTick(Now, PC, Other)
+    SeenTick(Now, Other)
+    SnapTick(Now, PC, Pawn, Other)
+    if #Shared.inbox > 0 and (Partnered or Now - (Shared.inboxSince or Now) > INBOX_WAIT_SECONDS) then FlushInbox(Now, PC) end
+    FlushShared(PC, Other)
 end
 
 -- F on the game thread at the start of an engine tick when UE4SS offers that, as SpeedrunKit does.
@@ -1604,15 +1898,23 @@ local function RegisterGameHooks()
         end
     end)
     RegisterBoardHooks()
+    -- The guest's log lines, on the host (0.6.0): a call from a client runs only on the host, so this needs no
+    -- role, which may not be read yet when a rejoining guest's first line comes.
+    Hook("/Script/Returnal.ServerRelay:ServerSendGenericSignalFromClient", function(Context, Receiver, Value)
+        HeardLog(TextOf(Value))
+    end)
     -- The partner's modifiers, as the inventory's own handlers report them (0.3.1).
     Hook("/Script/Returnal.Inventory:HandleMetaModifierAdded", function(Context, _, Name) NoteModifier(Context, Name, 1) end)
     Hook("/Script/Returnal.Inventory:HandleMetaModifierRemoved", function(Context, _, Name) NoteModifier(Context, Name, -1) end)
 end
 
--- The engine's classes are there from the start; ClientMessage carries the host's line to the guest.
+-- The engine's classes are there from the start; ClientMessage carries the host's lines to the guest: the
+-- score line, and since 0.6.0 its log lines.
 Hook(HOOK.message, function(Context, S)
+    local Text = TextOf(S)
+    if HeardLog(Text) then return end -- only the host's TowerCoop sends these to a controller
     if G.role ~= "guest" then return end
-    Heard(TextOf(S))
+    Heard(Text)
 end)
 
 -- The game's classes are not there yet when UE4SS starts the mod, so their hooks and the poll start at the
@@ -1669,6 +1971,10 @@ local function Status(Ar)
         for _, N in pairs(S.mods) do Mods = Mods + N end
         Kept[#Kept + 1] = string.format("%s: max health %s, proficiency %s, %d modifiers", Name, tostring(S.maxHealth), tostring(S.level), Mods)
     end
+    Out(Ar, string.format("log: %s; lines to the partner %d sent (%d dropped), %d got (%d missing); partner's TowerCoop: %s; %d marks",
+        Log.path or "no file (UE4SS.log only)", Shared.sent, Shared.dropped, Shared.got, Shared.missing,
+        Hello.got and (Hello.got.version .. " as " .. Hello.got.role) or (Hello.key and "none heard yet" or "no partner"), Marks.n))
+    if Valid(G.pc) then Out(Ar, "snapshot: " .. SnapshotNow(G.pc, Attempt(function() return G.pc.Pawn end), G.other)) end
     Out(Ar, string.format("riding together: %s (guest), rooms held: %s (host); %d rides along, %d missed; %d holds now; last: %s",
         Set.ride_along and "on" or "off", Set.hold_rooms and "on" or "off", Ride.done, Ride.missed, #Ride.holds, Ride.last))
     Out(Ar, string.format("leaderboard: co-op climbs kept off (coop_scoring %s, hooks %s/%s); this climb %s; %d play modes emptied; last: %s",
@@ -1702,6 +2008,9 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             GoNow(Ar)
         elseif Word == "coop" then
             OpenCoop(Ar)
+        elseif Word == "mark" then
+            local Comment = type(FullCommand) == "string" and FullCommand:match("^%S+%s+%S+%s+(.+)$") or nil
+            MarkNow(Ar, Comment)
         elseif Word == "gates" then
             GatesStatus(Ar)
         elseif Word == "fadein" then
@@ -1719,11 +2028,12 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             Out(Ar, "panel " .. Arg .. " for this session")
         elseif Word == "reload" then
             LoadSettings(Ar)
+            SyncLog()
             Tether.checked, Gates.checked = -1e9, -1e9
             RemovePanel()
             Out(Ar, "settings.lua read again (a new go key needs a restart)")
         else
-            Out(Ar, "usage: " .. COMMAND .. " [status|go|coop|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload]")
+            Out(Ar, "usage: " .. COMMAND .. " [status|go|coop|mark <note>|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload]")
         end
     end)
     if not Ok then Out(Ar, COMMAND .. " " .. Word .. " failed: " .. tostring(Err)) end
@@ -1733,6 +2043,7 @@ end)
 -- Start ------------------------------------------------------------------------------------------------
 
 LoadSettings(nil)
+SyncLog()
 
 local function BindKey(What, Name, ModifierName, Action)
     local Ok, Err = pcall(function()
@@ -1755,6 +2066,12 @@ else
     BindKey("co-op key", Set.coop_key, Set.coop_modifier, OpenCoop)
 end
 BindKey("go key", Set.go_key, Set.go_modifier, GoNow)
+if (Set.mark_key == Set.go_key and Set.mark_modifier == Set.go_modifier)
+    or (Set.mark_key == Set.coop_key and Set.mark_modifier == Set.coop_modifier) then
+    Out(nil, "settings.lua: mark_key is the go or co-op key; the mark key is left off (towercoop mark still works)")
+else
+    BindKey("mark key", Set.mark_key, Set.mark_modifier, function() MarkNow(nil, nil) end)
+end
 Out(nil, Core.VERSION .. " loaded, untested: tether " .. (Set.tether_off and "off in the Tower" or "left to the game") ..
     ", go to host " .. (Set.follow and "on" or "by hand only") .. ", black screen fix " .. (Set.fade_fix and "on" or "off") ..
     ", panel " .. (Set.panel and "on" or "off") .. "; '" .. COMMAND .. "' for the status")
