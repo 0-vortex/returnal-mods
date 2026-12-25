@@ -2597,8 +2597,46 @@ function Layout.AfterRoomPick(Selector)
         or (S.written and ("the set's " .. table.concat(S.versions, " or ")))
         or "the game's own: the weights could not be written"
     local Line = string.format("%s: %s (%s)", S.room.name, Layout.RoomVersion(S.room, Picked), How)
-    if R.picks[S.room.room] ~= Line then Out(nil, "rooms: " .. Line .. "; versions and weights: " .. S.seen) end
+    if R.picks[S.room.room] ~= Line then
+        Out(nil, "rooms: " .. Line .. "; versions and weights: " .. S.seen)
+        if type(Picked) == "string" and Picked ~= "" then Layout.RoomPieces(S.room, Picked, 1) end
+    end
     R.picks[S.room.room] = Line
+end
+
+-- The loaded version's own pieces, once its level is in the world, so the log says what the room holds and not
+-- only its letter (the user, 26 Dec 2026): each hook point (every one has a HookShotTargetComponent, RE-P062) by
+-- its kind, and each mist elevator, with its height, lowest first. Only the version's own level counts, not the
+-- room's base, whose pieces are the same in every version. Looked for every second for up to 60 s after the
+-- pick, since the version's level streams in after it.
+function Layout.RoomPieces(Room, Level, Try)
+    ExecuteWithDelay(1000, function()
+        ExecuteInGameThread(function()
+            local Pieces = {}
+            local function Add(Kind, Object)
+                local Z = tonumber(Attempt(function() return Object:K2_GetComponentLocation().Z end)
+                    or Attempt(function() return Object:K2_GetActorLocation().Z end))
+                Pieces[#Pieces + 1] = { kind = Kind, z = Z }
+            end
+            for _, C in ipairs(Attempt(function() return FindAllOf("HookShotTargetComponent") end) or {}) do
+                if Valid(C) and FullName(C):find(Level, 1, true) then
+                    Add(Seeds.PieceName(Attempt(function() return C:GetOwner():GetClass():GetFName():ToString() end)), C)
+                end
+            end
+            for _, E in ipairs(Attempt(function() return FindAllOf("BP_MistElevatorRoute_C") end) or {}) do
+                if Valid(E) and FullName(E):find(Level, 1, true) then Add(Seeds.PieceName("BP_MistElevatorRoute_C"), E) end
+            end
+            if #Pieces == 0 and Try < 60 then return Layout.RoomPieces(Room, Level, Try + 1) end
+            table.sort(Pieces, function(A, B) return (A.z or 0) < (B.z or 0) end)
+            local Text = {}
+            for i, P in ipairs(Pieces) do
+                local Z = P.z
+                Text[i] = P.kind .. ((type(Z) == "number" and Z == Z and math.abs(Z) < 1e9) and string.format(" at z %d", math.floor(Z + 0.5)) or "")
+            end
+            Out(nil, string.format("rooms: %s %s holds: %s", Room.name, Layout.RoomVersion(Room, Level),
+                #Text > 0 and table.concat(Text, ", ") or "no hook point or mist elevator found in 60 s"))
+        end)
+    end)
 end
 
 function Layout.RegisterRoomHook()

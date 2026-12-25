@@ -562,6 +562,8 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("rooms: off", RN ~= nil and RN.on == false and RN.rooms.SW_Boss_Tower_05 ~= nil)
         Check("rooms: none, false and a wrong type", Seeds.RoomsNormalize(nil) == nil and Seeds.RoomsNormalize(5) == nil
             and Seeds.RoomsNormalize({ SW_Boss_Tower_05 = false }).rooms.SW_Boss_Tower_05 == nil)
+        Check("rooms: pieces by class", Seeds.PieceName("BP_ProtoHookShot_C") == "ledge hook" and Seeds.PieceName("BP_HookShotFloater_C") == "floater"
+            and Seeds.PieceName("BP_SwampBlocker_Cube_C") == "BP_SwampBlocker_Cube" and Seeds.PieceName(nil) == "?")
         local Dress = {}
         for i, L in ipairs({ "A", "B", "C", "D", "E", "F", "G", "H", "I" }) do
             Dress[i] = { name = "SW_Boss_Tower_05_Path_" .. L, weight = (L == "B" or L == "D" or L == "I") and 0 or 1 }

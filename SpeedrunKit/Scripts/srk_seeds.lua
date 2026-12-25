@@ -465,6 +465,15 @@ Seeds.ROOMS = {
         prefix = "SW_Boss_Tower_05_Path_", versions = { "A", "C", "E", "F", "G", "H" } },
 }
 
+-- What a room version's pieces are called in the log, by their actor's class (RE-P062): every hook point has a
+-- HookShotTargetComponent; these two are the kinds the boss tower's versions place. Any other class by its name.
+Seeds.ROOM_PIECES = { BP_ProtoHookShot_C = "ledge hook", BP_HookShotFloater_C = "floater", BP_MistElevatorRoute_C = "mist elevator" }
+
+function Seeds.PieceName(ClassName)
+    if type(ClassName) ~= "string" then return "?" end
+    return Seeds.ROOM_PIECES[ClassName] or (ClassName:gsub("_C$", ""))
+end
+
 -- A room by its level name or its name here, the way the rules spell keys; nil for another.
 function Seeds.FindRoom(Given)
     if type(Given) ~= "string" then return nil end
