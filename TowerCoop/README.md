@@ -136,7 +136,7 @@ The game lets a partner connect to a host only while the host's player is in a C
   - Otherwise the mod removes its previous Chronosis and puts a fresh one, which has no "used" mark. Its `ReuseGracePeriod` is raised too, so if you walk back to it, the game clears its mark when the partner leaves.
   - Before putting one, the key asks the social manager whether multiplayer is unlocked and whether a partner can join here, and says which is not. A Chronosis put where it shouldn't be would remove itself and clear the pointer too.
   - Offline, the first use only connects, so the key uses it again every 2 s, for 20 s, until it opens.
-- **When it works:** whenever a Chronosis would. You need to be online, have multiplayer unlocked, not be hurt badly, not be in a daily challenge, and not be on the first visit to the Swamp (RE-244, RE-P053). Inside the Tower too, since a running biome counts as a place one can join (RE-247); that is untried.
+- **When it works:** whenever a Chronosis would. You need to be online, have multiplayer unlocked, not be hurt badly, not be in a daily challenge, and not be on the first visit to the Echoing Ruins, the game's Swamp (RE-244, RE-P053). Inside the Tower too, since a running biome counts as a place one can join (RE-247); that is untried.
 - **Rejoining:** a partner who drops can't come back by the game's own means, because the host's game lets nobody in once its player has left the Chronosis. Press the key again on both PCs.
 - **Not in co-op:** in a running co-op game every Chronosis is off, so the key only says so.
 

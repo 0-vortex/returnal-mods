@@ -1196,7 +1196,7 @@ local function UseChronosis(PC, Device, Try, Tries)
     end
     if Tries >= 10 then
         Coop.last = "the Chronosis did not open in 20 s: the game's own conditions do not hold (online, multiplayer unlocked, "
-            .. "not hurt, not in a challenge, not the first visit to the Swamp; RE-244, RE-P053)"
+            .. "not hurt, not in a challenge, not the first visit to the Echoing Ruins; RE-244, RE-P053)"
         Event("coop: " .. Coop.last)
         Notify(PC, "the Chronosis did not open")
         return
