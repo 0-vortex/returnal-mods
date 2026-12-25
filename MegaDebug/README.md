@@ -2,7 +2,9 @@
 
 Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. Since 0.6.0 the mod opens it the way the game opens its own menus: it asks the game's screen stack to push the debug screen the menu lives in, and to pop it again. The menu's dead buttons come back as console commands, with more besides: god mode, demigod, kill all and slow motion (0.2.0), spawning (0.3.0), and items, money, abilities and switches for enemies (0.6.0).
 
-**Status: 0.6.1 (25 Dec 2026) changes only `md_killall`, `md_onehit` and `megadebug_info`.** `md_killall` and `md_onehit` now never end or drain a boss, whatever the game's own `IsBoss` answers (0.6.0 could end the Judge's turrets, whose `IsBoss` says no), and `md_killall` names the bosses it left alone ([Bosses are never ended](#bosses-are-never-ended-061)). The check ran on a stand-in for UE4SS (`docker compose run --rm md-tests`), not in game yet: `megadebug_info` tries it on your own character, so one launch shows whether this UE4SS answers it, with no boss in reach. The rest is 0.6.0's.
+**Status: 0.7.0 (25 Dec 2026) adds class paths to `md_spawn`**, for the enemies `md_spawnlist` doesn't have, among them the seventeen classes the game never spawns ([By class path](#by-class-path-070)). Checked on the stand-in for UE4SS only (`docker compose run --rm md-tests`); none of the seventeen has been spawned in game yet.
+
+**0.6.1 (25 Dec 2026) changes only `md_killall`, `md_onehit` and `megadebug_info`.** `md_killall` and `md_onehit` now never end or drain a boss, whatever the game's own `IsBoss` answers (0.6.0 could end the Judge's turrets, whose `IsBoss` says no), and `md_killall` names the bosses it left alone ([Bosses are never ended](#bosses-are-never-ended-061)). The check ran on a stand-in for UE4SS (`docker compose run --rm md-tests`), not in game yet: `megadebug_info` tries it on your own character, so one launch shows whether this UE4SS answers it, with no boss in reach. The rest is 0.6.0's.
 
 **0.6.0 ran in game once** (25 Dec 2026, Steam build, UE4SS 4.0.0, the SRKTest profile, with SpeedrunKit 0.7.0 beside it). `UE4SS.log` of that run shows: the screen route works, the first open built the menu in 9.4 s and the three reopens took no time, the menu's own close key closed it twice, and every close report was clean (controller 0, no first person, no control flags, no input hold, walking). `md_slow 0.5` read 0.50, still 0.50 after the menu opened and closed, and 1.00 after `md_slow 1`; `md_money 1000` read 1000; `md_give silphium` collected; a spawned Obolite Ingot had its statistics switch cleared; `md_ability hook` set the grapnel from 0 to 1; `md_killall` ended 3 enemies. Not run yet: `md_onehit`, `md_enemygod`, `md_invisible`, `md_duodemigod`, the abilities given again after a death, the relays and `xN`, `md_biome` and `md_unstuck`. Up to 0.4.0 works in game too (24 Dec 2026); 0.4.1 to 0.5.0 were never run (below). A separate mod from SpeedrunKit: SpeedrunKit is for runs, MegaDebug for testing and practice. Seen in game until 0.5.0: F2 showed the menu (then a widget of the mod's own), it took input, and a lot of its buttons worked; six opens and closes with 0.2.1 left you free to move; since 0.2.2 one build and five instant reopens, with every close report clean. Spawning works too (0.3.0): enemies, and a weapon pickup. The game stands still about 10 seconds while the menu builds. Which buttons do what is still the reading below, not a list checked one by one. It was written on 23 Dec 2026 from the returnal-save-editor research (RE-105 and RE-106). Every call is wrapped, so one that fails prints a line in `UE4SS.log` and nothing else changes.
 
@@ -89,6 +91,36 @@ A boss's own death handler doesn't look at who killed it. `BP_BossBase.NotifyonD
 
 The list is `Scripts/megadebug_spawnlist.lua`, derived from the returnal-save-editor research (RE-169).
 
+### By class path (0.7.0)
+
+`md_spawn` also takes an enemy's class path in place of a name, with the same count and `xN`: `md_spawn /Game/Gameplay/Enemies/IceComplex/IceLurker/BP_IceLurker.BP_IceLurker_C 2`. The Blueprint's path (`/Game/.../BP_IceLurker.BP_IceLurker`), its package (`/Game/.../BP_IceLurker`) and `md_spawnlist`'s `Blueprint'...'` form work too. The game's console takes a pasted line.
+
+- **Only an enemy, and never a boss.** MegaDebug loads the class and reads its class chain first: it spawns the class only when the chain reaches the game's enemy base, `EnemyBase` (the class the developer menu fills its own spawn list from), and contains no boss class, neither one of the eight nor `BP_BossBase`, since a boss's own death handler unlocks its trophy whoever ends it (RE-P039). A class whose chain can't be read is not spawned. Then it is the same cheat-manager `SpawnActor` as for a name, refused in the daily challenge and the Tower.
+- **The developer menu's blacklist doesn't stop a path.** The blacklist only filters the menu's own spawn dropdown; nothing in the game's code says why a class is on it (RE-P059). `md_spawnlist` still refuses the Crimson Turret by name.
+- **The seventeen the game never spawns** (RE-P059: no map places them and no placed spawner picks them; read in the game's files, none spawned yet). Complete on paper first, in the priority session's order:
+
+  | Class | What it is, by its data | Path |
+  |---|---|---|
+  | `BP_IceLurker` | a Fractured Wastes Gorgolith, 280 health | `/Game/Gameplay/Enemies/IceComplex/IceLurker/BP_IceLurker.BP_IceLurker_C` |
+  | `BP_ShieldThrower` | a shield-bearing machine on the Automaton's skeleton, 60 | `/Game/Gameplay/Enemies/Citadel/ShieldThrower/BP_ShieldThrower.BP_ShieldThrower_C` |
+  | `BP_ShieldThrower_Broken` | its broken variant | `/Game/Gameplay/Enemies/Citadel/ShieldThrower/BP_ShieldThrower_Broken.BP_ShieldThrower_Broken_C` |
+  | `BP_SwampSporeWizard` | an Echoing Ruins Mycomorph, 30 | `/Game/Gameplay/Enemies/Swamp/SwampSporeWizard/BP_SwampSporeWizard.BP_SwampSporeWizard_C` |
+  | `BP_SwampChaser` | an Echoing Ruins Kerberonyx, 30 | `/Game/Gameplay/Enemies/Swamp/SwampChaser/BP_SwampChaser.BP_SwampChaser_C` |
+  | `BP_SwampTeleporter` | an Echoing Ruins Lamiadon, 8 | `/Game/Gameplay/Enemies/Swamp/SwampTeleporter/BP_SwampTeleporter.BP_SwampTeleporter_C` |
+  | `BP_SwampFlyerLarge_Elite` | a Strixera Matriarch with the elite flag, 390 | `/Game/Gameplay/Enemies/Swamp/SwampFlyerLarge/BP_SwampFlyerLarge_Elite.BP_SwampFlyerLarge_Elite_C` |
+  | `BP_CD_Shockwaver` | a Crimson Wastes Trichozoid, 65 | `/Game/Gameplay/Enemies/CrimsonDesert/CD_EnemyVariations/CD_Shockwaver/BP_CD_Shockwaver.BP_CD_Shockwaver_C` |
+  | `BP_CD_Chaser_Small` | a small Crimson Wastes chaser, 3.2 | `/Game/Gameplay/Enemies/CrimsonDesert/CD_EnemyVariations/CD_ChaserSmall/BP_CD_Chaser_Small.BP_CD_Chaser_Small_C` |
+  | `BP_CD_Turret` | the "Crimson Turret", 10 | `/Game/Gameplay/Enemies/CrimsonDesert/CD_EnemyVariations/CD_Turret/BP_CD_Turret.BP_CD_Turret_C` |
+  | `BP_IceTripod` | a Fractured Wastes tripod with no mesh of its own, 50 | `/Game/Gameplay/Enemies/IceComplex/IceTripod/BP_IceTripod.BP_IceTripod_C` |
+  | `BP_CitadelDrone_Dumb` | a Drone on a "dumb" tree, 7 | `/Game/Gameplay/Enemies/Citadel/CitadelDrone/BP_CitadelDrone_Dumb.BP_CitadelDrone_Dumb_C` |
+  | `BP_IceDroneLarge` | the large flyer: no settings asset, so no health or weapons | `/Game/Gameplay/Enemies/IceComplex/IceDroneLarge/BP_IceDroneLarge.BP_IceDroneLarge_C` |
+  | `BP_IceDroneLarge_Ambush` | the same, for an ambush | `/Game/Gameplay/Enemies/IceComplex/IceDroneLarge/BP_IceDroneLarge_Ambush.BP_IceDroneLarge_Ambush_C` |
+  | `BP_IceDroneLarge_Ground` | the same, on the ground | `/Game/Gameplay/Enemies/IceComplex/IceDroneLarge/BP_IceDroneLarge_Ground.BP_IceDroneLarge_Ground_C` |
+  | `BP_IceSentinel` | a mesh; its controller starts no behaviour tree | `/Game/Gameplay/Enemies/IceComplex/IceSentinel/BP_IceSentinel.BP_IceSentinel_C` |
+  | `BP_NewIceSentinel` | the same | `/Game/Gameplay/Enemies/IceComplex/IceSentinel/BP_NewIceSentinel.BP_NewIceSentinel_C` |
+
+  The last five are not usable as they stand: the large flyers spawn with no settings, which the game skips rather than reads (RE-P059), and the sentinels have no behaviour to run. Whether any of the seventeen crashes the game, and how one acts outside its own biome, is what a spawn shows. `UE4SS.log` has a line for each class path spawned and how many of it were made.
+
 ## Relays and stronger enemies (0.4.0, fixed in 0.4.1, 0.4.2 and 0.6.0)
 
 `md_relay NAME [SECONDS]` places the game's own relay for that enemy 6 m in front of you: the red portal, or the purple one for a Malformed enemy. It counts down with a growing glow and sound, and then the enemy comes, as in the game, so you can get ready instead of being ambushed: `md_relay titanops`, `md_relay malformed kerberonyx 10`.
@@ -146,6 +178,7 @@ To uninstall, delete the folder.
 
 - What each control does in practice, one by one.
 - Whether this UE4SS answers 0.6.1's boss check (`IsA` and the class chain): `megadebug_info` says. On the stand-in both answer; in game they were never run.
+- Whether the seventeen classes 0.7.0 can spawn by path work at all, crash, or act oddly outside their biomes (RE-P059), and whether `GetSuperStruct` reads their class chains in this UE4SS (the stand-in has it; a path spawn says "can't be checked" if not).
 - What the log can't show from 0.6.0's run: what you saw (the menu, moving after a close, the slow motion, the obolites in the HUD and a purchase, the silphium, the grapple), and the commands not run yet (Status, above).
 - Whether md_money's direct write keeps the HUD and the shops in step with the count (a reading, not tried), and whether md_give's and md_spawn's cleared switch keeps the statistic out (the switch reads cleared; the profile wasn't read).
 

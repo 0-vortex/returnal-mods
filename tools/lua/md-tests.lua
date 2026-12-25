@@ -5,8 +5,10 @@
 -- and writes the profile's Stats whoever killed it). It checks that md_killall and md_onehit never end or
 -- drain an enemy of a boss class, whatever the game's IsBoss answers and when the class can't be read;
 -- that they still end and drain the other enemies; that md_killall names the bosses it left alone; and
--- that it is refused in a boss fight and in the Tower. What the game does with the calls is seen only in
--- game. Exits 1 if any check fails.
+-- that it is refused in a boss fight and in the Tower. And md_spawn by class path (0.7.0): an enemy's class
+-- is loaded, checked and spawned with the cheat manager's SpawnActor, a boss class, a class that is no
+-- enemy and an unreadable chain are not. What the game does with the calls is seen only in game. Exits 1
+-- if any check fails.
 
 package.path = "/repo/tools/lua/fake/?.lua;/repo/MegaDebug/Scripts/?.lua;" .. package.path
 local Fake = require("ue4ss")
@@ -234,6 +236,86 @@ do
     Check("megadebug_info: the chain unreadable is said", Out:find("class chain not readable", 1, true) ~= nil, Out)
     ChainReadable(true)
     Fake.PC.Pawn = nil
+end
+
+-- md_spawn by class path (0.7.0): the class loaded and checked, then the cheat manager's SpawnActor with
+-- its Blueprint'...' form, as for a name. A boss class, a class that is no enemy and a class whose chain
+-- can't be read are not spawned; the developer menu's blacklist (BP_CD_Turret, refused by name) doesn't
+-- stop a path (RE-P059). The console command stands in for the game: it makes one object of the class.
+do
+    local Sent = {}
+    Fake.paths["/Script/Engine.Default__KismetSystemLibrary"] = Fake.Class("KismetSystemLibrary", nil, {
+        ExecuteConsoleCommand = function(_, _, Line)
+            Sent[#Sent + 1] = Line
+            local Package, Name = Line:match("^SpawnActor Blueprint'([^%.']+)%.([^']+)'$")
+            if not Package then return end
+            local Path = Package .. "." .. Name .. "_C"
+            local Made = (Fake.paths[Path] or Fake.Class(Name .. "_C")).Make(nil)
+            rawset(Made, "__methods", { GetAddress = function(Self) return tostring(Self) end })
+            Fake.Made(Path, Made)
+        end,
+    }).Make(nil, "Default__KismetSystemLibrary")
+    Fake.PC.CheatManager = Fake.Class("CheatManager").Make(nil)
+    local function At(Path, Class)
+        Fake.paths[Path] = Class
+        Classes[#Classes + 1] = Class
+        return Path
+    end
+    local LurkerPath = At("/Game/Gameplay/Enemies/IceComplex/IceLurker/BP_IceLurker.BP_IceLurker_C",
+        Parent(Fake.Class("BP_IceLurker_C"), EnemyBase))
+    local TurretPath = At("/Game/Gameplay/Enemies/CrimsonDesert/CD_EnemyVariations/CD_Turret/BP_CD_Turret.BP_CD_Turret_C",
+        Parent(Fake.Class("BP_CD_Turret_C"), EnemyBase))
+    local ModifierPath = At("/Game/Gameplay/GameplayModifiers/Obelisk/BP_EnemyModifier.BP_EnemyModifier_C",
+        Parent(Fake.Class("BP_EnemyModifier_C"), Actor))
+    local BossPath = At("/Game/Test/BP_SomeBoss.BP_SomeBoss_C", SomeBoss)
+    local Lurker = "SpawnActor Blueprint'/Game/Gameplay/Enemies/IceComplex/IceLurker/BP_IceLurker.BP_IceLurker'"
+    local function Try(Text)
+        Sent = {}
+        return Run(Text), Sent
+    end
+    BaseFindable(true)
+    ChainReadable(true)
+    World.biome = 1
+
+    for _, Form in ipairs({ LurkerPath, "/Game/Gameplay/Enemies/IceComplex/IceLurker/BP_IceLurker.BP_IceLurker",
+        "/Game/Gameplay/Enemies/IceComplex/IceLurker/BP_IceLurker",
+        "Blueprint'/Game/Gameplay/Enemies/IceComplex/IceLurker/BP_IceLurker.BP_IceLurker'" }) do
+        local Out, Lines = Try("md_spawn " .. Form)
+        Check("a class path spawns, given as " .. Form, #Lines == 1 and Lines[1] == Lurker, table.concat(Lines, " | ") .. " / " .. Out)
+        Check("the spawn is caught and said, given as " .. Form, Out:find("spawned 1 BP_IceLurker", 1, true) ~= nil, Out)
+    end
+    local Out, Lines = Try("md_spawn " .. LurkerPath .. " 3")
+    Check("a class path takes a count", #Lines == 3 and Out:find("spawned 3 BP_IceLurker", 1, true) ~= nil, Out)
+
+    Out, Lines = Try("md_spawn " .. TurretPath)
+    Check("the blacklisted turret spawns by its path", #Lines == 1, Out)
+    Check("the turret is named as md_spawnlist names it", Out:find("Crimson Turret", 1, true) ~= nil, Out)
+    Out, Lines = Try("md_spawn crimson turret")
+    Check("by its name the turret is still refused", #Lines == 0 and Out:find("never spawned", 1, true) ~= nil, Out)
+
+    Out, Lines = Try("md_spawn " .. BossPath)
+    Check("a boss class is not spawned by its path", #Lines == 0 and Out:find("a boss", 1, true) ~= nil, Out)
+    Out, Lines = Try("md_spawn " .. ModifierPath)
+    Check("a class that is no enemy is not spawned", #Lines == 0 and Out:find("not an enemy", 1, true) ~= nil, Out)
+    Out, Lines = Try("md_spawn /Game/Nowhere/BP_Missing.BP_Missing_C")
+    Check("a class that doesn't load is not spawned", #Lines == 0 and Out:find("could not be loaded", 1, true) ~= nil, Out)
+    Out, Lines = Try("md_spawn /Game/Gameplay/Enemies/IceComplex/IceLurker/BP_IceLurker.Other_C")
+    Check("a class not named after its package is refused", #Lines == 0 and Out:find("named after its package", 1, true) ~= nil, Out)
+    Out, Lines = Try("md_spawn /Game/")
+    Check("a bare /Game/ is no class path", #Lines == 0 and Out:find("is not a class path", 1, true) ~= nil, Out)
+
+    ChainReadable(false)
+    Out, Lines = Try("md_spawn " .. LurkerPath)
+    Check("a class whose chain can't be read is not spawned", #Lines == 0 and Out:find("can't be checked", 1, true) ~= nil, Out)
+    ChainReadable(true)
+
+    World.biome = 13
+    Out, Lines = Try("md_spawn " .. LurkerPath)
+    Check("a class path is refused in the Tower", #Lines == 0 and Out:find("refused in the Tower", 1, true) ~= nil, Out)
+    World.biome = 1
+
+    Out, Lines = Try("md_spawn kerberon")
+    Check("a name still spawns from the list", #Lines == 1 and Lines[1]:find("BP_ForestChaserSmall", 1, true) ~= nil, Out)
 end
 
 Fake.print(string.format("md-tests: %d passed, %d failed", Passed, Failed))
