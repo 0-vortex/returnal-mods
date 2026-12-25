@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.1.0"
+Core.VERSION = "0.2.0"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -55,6 +55,10 @@ Core.DEFAULTS = {
     panel_corner = "upper-left",
     panel_size = 10,
     notices = true,
+    door = true,
+    gate_tether = false,
+    gate_margin = 1000,
+    client_triggers = "off",
 }
 
 local SPECS = {
@@ -74,6 +78,10 @@ local SPECS = {
     panel_corner = { kind = "choice", choices = Core.CORNERS },
     panel_size = { kind = "number", min = 6, max = 40 },
     notices = { kind = "boolean" },
+    door = { kind = "boolean" },
+    gate_tether = { kind = "boolean" },
+    gate_margin = { kind = "number", min = 100, max = 10000 },
+    client_triggers = { kind = "choice", choices = { "off", "door", "all" } },
 }
 
 local function Has(List, Value)
@@ -172,10 +180,46 @@ function Core.TetherWanted(InTower, Settings, Override)
     return "game"
 end
 
--- Is this room name the Tower's boss room? GetRoomName gives TT_Boss_06 in all three sections, and the
--- room's own script compares it so, capital letters and all (RE-P050).
+-- Is this room name the Tower's boss room? GetRoomName gives TT_Boss_06 in all three sections; the room's
+-- own script compares it with a Blueprint string compare, which ignores case (RE-P050), so this does too.
 function Core.IsBossRoomName(Name)
-    return type(Name) == "string" and Name:find("^TT_Boss") ~= nil
+    return type(Name) == "string" and Name:lower():find("^tt_boss") ~= nil
+end
+
+-- The gates (step 2) ------------------------------------------------------------------------------------
+-- The Tower's biome triggers (RE-P048): AF_TimelessTower_00 has a load and an enter trigger for
+-- BC_TimelessTower_p1 (transition id TT), each boss room TT_Boss_06_Phase1/2/3 a load trigger for the
+-- next section (TT2, TT3), and the boot layers TT_Cavern_00_BootLayer_Phase2/3 an enter trigger (TT2,
+-- TT3). A trigger is one of them when its transition id is one of the three and its config is a Tower one.
+
+Core.GATE_IDS = { TT = "the door room", TT2 = "section 2", TT3 = "section 3" }
+
+-- The gate's id ("TT", "TT2", "TT3") for a trigger's transition id and config name, or nil.
+function Core.TowerGate(TransitionId, ConfigName)
+    if type(TransitionId) ~= "string" or not Core.GATE_IDS[TransitionId] then return nil end
+    if type(ConfigName) ~= "string" or not ConfigName:find("BC_TimelessTower", 1, true) then return nil end
+    return TransitionId
+end
+
+-- Whether client_triggers wants CanBeTriggeredByClient on this gate's trigger: "door" only the door
+-- room's two (both players walk there), "all" every Tower trigger, "off" none.
+function Core.ClientTriggerWanted(Setting, Gate)
+    if Gate == nil or Setting == "off" then return false end
+    if Setting == "door" then return Gate == "TT" end
+    return Setting == "all"
+end
+
+-- A box's half-extents grown by Margin on every side.
+function Core.GrowBox(Extent, Margin)
+    return { X = Extent.X + Margin, Y = Extent.Y + Margin, Z = Extent.Z + Margin }
+end
+
+-- A world point in the space of an actor at Center turned by Yaw degrees (the tether trigger's teleport
+-- points are in its own space, RE-P048).
+function Core.ToLocal(Center, Yaw, Point)
+    local A = -math.rad(Yaw or 0)
+    local DX, DY = Point.X - Center.X, Point.Y - Center.Y
+    return { X = DX * math.cos(A) - DY * math.sin(A), Y = DX * math.sin(A) + DY * math.cos(A), Z = Point.Z - Center.Z }
 end
 
 -- The follow (guest only) --------------------------------------------------------------------------

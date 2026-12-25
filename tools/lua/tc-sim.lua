@@ -1,6 +1,7 @@
 -- TowerCoop in a simulated co-op Tower (compose.yaml: docker compose run --rm tc-sim). The real main.lua and
 -- tc_core.lua run on tools/lua/fake/ue4ss.lua's stand-in for UE4SS, once as the guest's PC, once as the
--- host's and once alone, each in a Lua process of its own. The game around them is made up here from the
+-- host's, once alone, and once as the host's with step 2's gate tethers and door-room client triggers on
+-- (a copy of the folder in /tmp with those two settings changed), each in a Lua process of its own. The game around them is made up here from the
 -- findings main.lua relies on (README.md, "How it works"): a map whose rooms are 100 m slices, rooms loaded
 -- or not, a tether state, a play mode with a score. What it checks is TowerCoop's own logic and the calls
 -- it makes; how the game answers them is seen only in game. Exits 1 if any check fails.
@@ -10,7 +11,7 @@ local Scenario = arg and arg[1]
 
 if not Scenario then
     local Failed = {}
-    for _, Name in ipairs({ "guest", "host", "solo" }) do
+    for _, Name in ipairs({ "guest", "host", "solo", "gates" }) do
         local Ok = os.execute("lua5.4 /repo/tools/lua/tc-sim.lua " .. Name)
         if not Ok then Failed[#Failed + 1] = Name end
     end
@@ -18,8 +19,21 @@ if not Scenario then
     os.exit(#Failed == 0 and 0 or 1)
 end
 
-package.path = "/repo/tools/lua/fake/?.lua;/repo/TowerCoop/Scripts/?.lua;" .. package.path
+local Root = "/repo/TowerCoop"
+if Scenario == "gates" then
+    assert(os.execute("rm -rf /tmp/tc-gates && cp -r /repo/TowerCoop /tmp/tc-gates"))
+    local F = assert(io.open("/tmp/tc-gates/settings.lua", "rb"))
+    local Text = F:read("a")
+    F:close()
+    Text = Text:gsub("gate_tether = false", "gate_tether = true"):gsub('client_triggers = "off"', 'client_triggers = "door"')
+    F = assert(io.open("/tmp/tc-gates/settings.lua", "wb"))
+    F:write(Text)
+    F:close()
+    Root = "/tmp/tc-gates"
+end
+package.path = "/repo/tools/lua/fake/?.lua;" .. Root .. "/Scripts/?.lua;" .. package.path
 local Fake = require("ue4ss")
+local Version = dofile(Root .. "/Scripts/tc_core.lua").VERSION
 
 local Passed, Failed = 0, 0
 local function Check(Name, Ok, Detail)
@@ -169,6 +183,73 @@ local TowerManager = Obj("TimelessTowerManager", nil, { GetPlayMode = function()
 local GameInstance = Obj("BP_TouristGameInstance_C", nil, { GetTimelessTowerManager = function() return TowerManager end })
 rawget(Fake.paths["/Script/Engine.Default__GameplayStatics"], "__methods").GetGameInstance = function() return GameInstance end
 
+-- Step 2's classes: the door's condition and node, the two biome triggers, the tether trigger, a box, and
+-- the boss room's exit elevator.
+local GAME = "/Game/Gameplay/"
+local BoxMethods = {
+    K2_GetComponentLocation = function(Self) return Self.__at end,
+    K2_GetComponentRotation = function(Self) return { Pitch = 0, Yaw = Self.__yaw or 0, Roll = 0 } end,
+    GetScaledBoxExtent = function(Self) return Self.__extent end,
+    SetBoxExtent = function(Self, E) Self.__extent = { X = E.X, Y = E.Y, Z = E.Z } end,
+    K2_SetRelativeLocation = function(Self, L) Self.__relative = L end,
+}
+local BoxClass = Fake.Class("BoxComponent", "/Script/Engine.BoxComponent", BoxMethods)
+local function Trigger(ClassName, Path)
+    return Fake.Class(ClassName, Path, {
+        GetComponentByClass = function(Self, Class) return Class == BoxClass and Self.__box or nil end,
+        K2_GetActorLocation = function(Self) return Self.__box.__at end,
+    })
+end
+local EnterClass = Trigger("BP_BiomeEnterTrigger_C", GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C")
+local LoadClass = Trigger("BP_BiomeLoadUnloadTrigger_C", GAME .. "Blueprints/BP_BiomeLoadUnloadTrigger.BP_BiomeLoadUnloadTrigger_C")
+local Spawned = {}
+Fake.Class("BP_BiomeTransitionTetherTrigger_C",
+    GAME .. "Blueprints/BP_BiomeTransitionTetherTrigger.BP_BiomeTransitionTetherTrigger_C", {
+        K2_DestroyActor = function(Self) rawset(Self, "__alive", false) end,
+        K2_GetActorLocation = function(Self) return Self.__at end,
+    }, function(A)
+        A.TetherTrigger = BoxClass.Make(A, "TetherTrigger")
+        A.AllowedAreaTrigger = BoxClass.Make(A, "AllowedAreaTrigger")
+        A.TetherTrigger.__extent = { X = 50, Y = 50, Z = 50 }
+        A.AllowedAreaTrigger.__extent = { X = 50, Y = 50, Z = 50 }
+        Spawned[#Spawned + 1] = A
+    end)
+local ConditionClass = Fake.Class("BPC_InteractConditionMultiplayer_C",
+    GAME .. "Components/BPC_InteractConditionMultiplayer.BPC_InteractConditionMultiplayer_C", {})
+local DoorClass = Fake.Class("BP_MistElevatorNode_Tower_C", GAME .. "LevelDesign/BP_MistElevatorNode_Tower.BP_MistElevatorNode_Tower_C",
+    { K2_GetActorLocation = function() return { X = -27000, Y = -6000, Z = 107000 } end })
+local ElevatorClass = Fake.Class("BP_TimelessTowerElevator_C", nil,
+    { K2_GetActorLocation = function() return { X = 76000, Y = 0, Z = 0 } end })
+local Engine = Fake.paths["/Script/Engine.Default__GameplayStatics"]
+rawget(Engine, "__methods").BeginDeferredActorSpawnFromClass = function(_, _, Class, Transform)
+    local A = Class.Make(nil)
+    A.__at = Transform.Translation
+    A.__deferred = true
+    return A
+end
+rawget(Engine, "__methods").FinishSpawningActor = function(_, A) A.__deferred = false end
+-- A trigger of a Tower map, as its level loading makes it.
+local function MakeTrigger(Class, Id, Config, At, Extent, Yaw)
+    local T = Class.Make(nil)
+    T.TransitionId, T.CanBeTriggeredByClient = FName(Id), false
+    T.NextBiomeConfig = Fake.Class("BiomeConfig", nil, {}).Make(nil, Config)
+    T.__box = BoxClass.Make(T)
+    T.__box.__at, T.__box.__extent, T.__box.__yaw = At, Extent, Yaw
+    Fake.Made(rawget(Class, "__path") or "", T)
+    return T
+end
+rawset(EnterClass, "__path", GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C")
+rawset(LoadClass, "__path", GAME .. "Blueprints/BP_BiomeLoadUnloadTrigger.BP_BiomeLoadUnloadTrigger_C")
+local function MakeDoor()
+    local C = ConditionClass.Make(nil)
+    C.RequiresMultiplayer = false
+    Fake.Made(GAME .. "Components/BPC_InteractConditionMultiplayer.BPC_InteractConditionMultiplayer_C", C)
+    local D = DoorClass.Make(nil)
+    D.AllowMultiplePlayers = false
+    Fake.Made(GAME .. "LevelDesign/BP_MistElevatorNode_Tower.BP_MistElevatorNode_Tower_C", D)
+    return C, D
+end
+
 local Panels = {}
 local TextBlock = Fake.Class("TextBlock", nil, { SetJustification = function(Self, J) Self.Justification = J end })
 Fake.Class("WBP_BorderHeadingText_C", "/Game/UI/Common/WBP_BorderHeadingText.WBP_BorderHeadingText_C", {
@@ -205,11 +286,11 @@ end
 
 -- The mod ---------------------------------------------------------------------------------------------
 
-local Chunk, Err = loadfile("/repo/TowerCoop/Scripts/main.lua")
+local Chunk, Err = loadfile(Root .. "/Scripts/main.lua")
 Check("main.lua loads", Chunk ~= nil, Err)
 local Ok, RunErr = pcall(Chunk)
 Check("main.lua runs", Ok, RunErr)
-Check("loaded line", Logged("[TowerCoop] 0.1.0 loaded, untested") ~= nil, Fake.log[#Fake.log])
+Check("loaded line", Logged("[TowerCoop] " .. Version .. " loaded, untested") ~= nil, Fake.log[#Fake.log])
 Check("settings.lua read without a warning", Logged("settings.lua:") == nil and Logged("the defaults are used") == nil)
 Check("the go key", #Fake.keybinds == 1 and Fake.keybinds[1].key == "F3" and Logged("go key F3: true"))
 Check("ClientMessage hooked at load", Fake.hooks["/Script/Engine.PlayerController:ClientMessage"] ~= nil)
@@ -220,8 +301,17 @@ Fake.Run(0.1)
 Check("started at the first pawn restart", Logged("started: polling every 250 ms") ~= nil)
 Check("game hooks registered", Fake.hooks["/Script/Returnal.AdrenalineComponent:OnEnemyKilled"] ~= nil)
 
-Fake.Run(1.5)
-Check("role", Logged("this PC is " .. Scenario) ~= nil)
+Check("the gate classes are watched", Fake.notify[GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C"] ~= nil
+    and Fake.notify[GAME .. "Components/BPC_InteractConditionMultiplayer.BPC_InteractConditionMultiplayer_C"] ~= nil)
+local Condition, DoorNode = MakeDoor()
+Fake.Run(2.5)
+Check("role", Logged("this PC is " .. (Scenario == "gates" and "host" or Scenario)) ~= nil)
+if Scenario == "solo" then
+    Check("alone the door stays the game's", Condition.RequiresMultiplayer == false and DoorNode.AllowMultiplePlayers == false)
+else
+    Check("in a session the door's condition is lifted", Condition.RequiresMultiplayer == true, tostring(Condition.RequiresMultiplayer))
+    Check("and both can ride it", DoorNode.AllowMultiplePlayers == true)
+end
 Check("outside the Tower the tether is the game's", Game())
 Check("outside the Tower no panel", Panel() == nil)
 
@@ -386,6 +476,50 @@ elseif Scenario == "host" then
     W.playMode = Obj("TimelessTowerPlayMode", nil, { GetCurrentScore = function() return 0 end, GetCurrentScoreMultiplier = function() return 1 end })
     Fake.Run(1.5)
     Check("a new play mode starts the kills again", Logged("the kills start again from 0") ~= nil)
+elseif Scenario == "gates" then
+    -- The host in the boss room: the section ride's end is read off the exit elevator.
+    local Exit = ElevatorClass.Make(nil)
+    Exit.TransitionMode = 2
+    Exit.LevelGenStreamingFocus = BoxClass.Make(Exit)
+    Exit.LevelGenStreamingFocus.__at = { X = 80000, Y = 0, Z = 5000 }
+    Me.__pos = { X = 75000, Y = 0, Z = 0 }
+    Fake.Run(2.5)
+    Check("the section ride's end is known", Logged("the section ride ends at (80000, 0, 5000)") ~= nil)
+    -- The next section's boot layer loads: its enter trigger appears, and gets a tether trigger.
+    local Gate2 = MakeTrigger(EnterClass, "TT2", "BC_TimelessTower_p2", { X = 80000, Y = 0, Z = 5200 }, { X = 500, Y = 2000, Z = 2000 }, 90)
+    Fake.Run(2.5)
+    local T = Spawned[#Spawned]
+    Check("a tether trigger spawned at gate TT2", T ~= nil and T.__deferred == false and T.__at.X == 80000)
+    Check("and linked", T ~= nil and Gate2.BiomeTransitionTetherTrigger == T)
+    Check("its boxes are the gate's grown by gate_margin", T and T.TetherTrigger.__extent.X == 1500 and T.TetherTrigger.__extent.Y == 3000
+        and T.AllowedAreaTrigger.__extent.Z == 3000 and T.TetherTrigger.__relative ~= nil)
+    local P1, P2 = T and T.TetherTeleportLocation, T and T.TetherTeleportLocation2
+    Check("a straggler lands at the ride's end, in the trigger's own space", P1 and math.abs(P1.X) < 1e-6 and math.abs(P1.Y) < 1e-6
+        and math.abs(P1.Z + 200) < 1e-6, P1 and string.format("%g %g %g", P1.X, P1.Y, P1.Z))
+    Check("or 2 m beside it", P2 and math.abs(P2.X) < 1e-6 and math.abs(P2.Y - 200) < 1e-6, P2 and string.format("%g %g %g", P2.X, P2.Y, P2.Z))
+    Check("section 2's enter trigger left host-only (client_triggers door)", Gate2.CanBeTriggeredByClient == false)
+    -- The door room's two triggers.
+    local Load1 = MakeTrigger(LoadClass, "TT", "BC_TimelessTower_p1", { X = -27000, Y = -6000, Z = 107000 }, { X = 26000, Y = 6000, Z = 12000 }, 0)
+    local Gate1 = MakeTrigger(EnterClass, "TT", "BC_TimelessTower_p1", { X = -27500, Y = -6000, Z = 107100 }, { X = 1000, Y = 4000, Z = 4000 }, 0)
+    local Story = MakeTrigger(EnterClass, "AF2", "BC_Desert", { X = 0, Y = 0, Z = 0 }, { X = 100, Y = 100, Z = 100 }, 0)
+    Fake.Run(2.5)
+    Check("the door room's triggers count the guest", Load1.CanBeTriggeredByClient == true and Gate1.CanBeTriggeredByClient == true)
+    Check("a story exit is left alone", Story.CanBeTriggeredByClient == false and Story.BiomeTransitionTetherTrigger == nil)
+    Check("the door room's gate has a tether trigger, landing at its box's bottom", Gate1.BiomeTransitionTetherTrigger ~= nil
+        and math.abs(Gate1.BiomeTransitionTetherTrigger.TetherTeleportLocation.Z - (-4000 + 100)) < 1e-6)
+    local Lines = table.concat(Fake.Command("towercoop gates") or {}, "\n")
+    Check("towercoop gates lists them", Lines:find("enter trigger TT2 (BC_TimelessTower_p2)", 1, true) ~= nil
+        and Lines:find("load trigger TT (BC_TimelessTower_p1)", 1, true) ~= nil and Lines:find("RequiresMultiplayer true", 1, true) ~= nil, Lines)
+    -- Section 2's boot layer unloads: its tether trigger goes with it.
+    rawset(Gate2, "__alive", false)
+    Fake.Run(2.5)
+    Check("the tether trigger goes with its gate", T ~= nil and rawget(T, "__alive") == false)
+    -- The session ends: everything the mod set is put back.
+    W.multi = false
+    Fake.Run(2.5)
+    Check("alone again: the door is the game's", Condition.RequiresMultiplayer == false and DoorNode.AllowMultiplePlayers == false)
+    Check("alone again: the door room's triggers are host-only", Load1.CanBeTriggeredByClient == false and Gate1.CanBeTriggeredByClient == false)
+    Check("alone again: no tether trigger", Gate1.BiomeTransitionTetherTrigger == nil)
 else -- solo
     Fake.Run(3)
     Check("alone: no panel", Panel() == nil)
@@ -400,11 +534,16 @@ Check("out of the Tower: the game's distances back", Game(), Asset.DefaultSettin
 Check("out of the Tower: the panel goes", Panel() == nil)
 
 local StatusLines = Fake.Command("towercoop") or {}
-Check("status", #StatusLines >= 5 and StatusLines[1]:find("0.1.0, untested", 1, true) ~= nil, StatusLines[1])
+Check("status", #StatusLines >= 5 and StatusLines[1]:find(Version .. ", untested", 1, true) ~= nil, StatusLines[1])
 Check("usage on a wrong word", (Fake.Command("towercoop fly") or {})[1]:find("usage", 1, true) ~= nil)
 Check("no task error", Logged("TASK ERROR") == nil, Logged("TASK ERROR"))
 Check("no poll error", Logged("the poll stopped on an error") == nil, Logged("the poll stopped on an error"))
 Check("no hook error", Logged("(logged once)") == nil, Logged("(logged once)"))
 
+if Failed > 0 then -- the mod's own lines, to see why
+    for _, Line in ipairs(Fake.log) do
+        if Line:find("[TowerCoop]", 1, true) then RealPrint("  log: " .. Line) end
+    end
+end
 RealPrint(string.format("tc-sim %s: %d passed, %d failed", Scenario, Passed, Failed))
 os.exit(Failed == 0 and 0 or 1)

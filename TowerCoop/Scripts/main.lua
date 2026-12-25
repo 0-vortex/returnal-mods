@@ -1,4 +1,4 @@
--- TowerCoop 0.1.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.2.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -18,8 +18,15 @@
 --   (e) a panel on both screens with both players' kills, score and multiplier. Each PC counts both
 --       players' kills; only the host's PC has a play mode, so the host's score and multiplier go to the
 --       guest's PC as a line of text (the engine's ClientMessage). Read only: no score is ever written.
+-- Step 2 (0.2.0), the Tower's own gates:
+--   the door: in a session its "only one scout" condition is lifted and both can ride it (RE-P049);
+--   gate tethers (host, off by default): a BP_BiomeTransitionTetherTrigger of the game's own spawned at
+--       each of the three gates and linked to its enter trigger, as the story's co-op exits have one: the
+--       game brings the guest beside the gate before the next section is entered (RE-P048);
+--   client triggers (host, off by default): CanBeTriggeredByClient on the door room's or all the Tower's
+--       biome triggers.
 --
--- Console: towercoop [status|go|fadein|tether off|tether game|tether auto|panel on|panel off|reload].
+-- Console: towercoop [status|go|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no files written, no save data. Every game call is in pcall.
 
 local UEHelpers = require("UEHelpers")
@@ -390,6 +397,12 @@ local function StopMovement(Pawn)
     pcall(function() Pawn.CharacterMovement:StopMovementImmediately() end)
 end
 
+-- The fall puts a player back on its own safe spot (RE-P047), which can be in a room that is gone; after
+-- a move it is the host's spot instead.
+local function KeepSafeSpot(Pawn, Spot, Rot)
+    pcall(function() Pawn.SafeLocationComponent:SetSafeLocationAndRotationWithoutAuthority(Spot, Rot) end)
+end
+
 -- Moves this PC's own character to Target. K2_TeleportTo looks for a free spot itself; a few spots around
 -- the host are tried, and last the plain move Nexus 60 uses.
 local function TeleportSelf(Pawn, Target)
@@ -398,12 +411,14 @@ local function TeleportSelf(Pawn, Target)
         local Spot = { X = Target.X + O[1], Y = Target.Y + O[2], Z = Target.Z + O[3] }
         if Attempt(function() return Pawn:K2_TeleportTo(Spot, Rot) end) == true then
             StopMovement(Pawn)
+            KeepSafeSpot(Pawn, Spot, Rot)
             return true, "K2_TeleportTo"
         end
     end
     local Ok, Err = pcall(function() Pawn:K2_SetActorLocationAndRotation(Target, Rot, false, {}, true) end)
     if Ok then
         StopMovement(Pawn)
+        KeepSafeSpot(Pawn, Target, Rot)
         return true, "K2_SetActorLocationAndRotation"
     end
     return false, "both teleport calls failed: " .. tostring(Err)
@@ -635,6 +650,302 @@ local function DownTick(PC, Other)
     Down.partner = State or 0
 end
 
+-- Step 2: the door and the gates ----------------------------------------------------------------------
+-- The classes are Blueprints, loaded on demand: each is loaded by its object path (as MegaDebug does) and
+-- then watched with NotifyOnNewObject, which needs the class in memory; the instances already there are
+-- found once. Every value the mod sets is put back when its setting or the session no longer wants it.
+
+local CLASS = {
+    condition = "/Game/Gameplay/Components/BPC_InteractConditionMultiplayer",
+    door = "/Game/Gameplay/LevelDesign/BP_MistElevatorNode_Tower",
+    enter = "/Game/Gameplay/Blueprints/BP_BiomeEnterTrigger",
+    load = "/Game/Gameplay/Blueprints/BP_BiomeLoadUnloadTrigger",
+    tether = "/Game/Gameplay/Blueprints/BP_BiomeTransitionTetherTrigger",
+}
+local BOX_CLASS = "/Script/Engine.BoxComponent"
+local SECTION_RIDE = 2 -- E_TimelessTowerElevatorReturnMode BiomeTransition: a boss room's exit elevator (RE-P044)
+
+local Gates = {
+    seen = { condition = {}, door = {}, enter = {}, load = {} }, -- address -> object, from the watches
+    watched = {},     -- kind -> true once watched
+    changed = {},     -- "address:field" -> { object, field, original, gate } for every value the mod set
+    tethers = {},     -- enter trigger address -> { actor, gate, at }
+    waiting = {},     -- enter trigger address -> when its gate was first seen without a known landing
+    landing = nil,    -- the section ride's destination, from the boss room's exit elevator
+    landingRoom = nil,
+    checked = -1e9,
+}
+
+local function ClassPath(Package)
+    return Package .. "." .. Package:match("([^/]+)$") .. "_C"
+end
+
+-- A Blueprint class, loaded when it is not in memory yet; nil and why when it can't be.
+local function ClassOf(Package)
+    local Path = ClassPath(Package)
+    local Class = Cdo(Path)
+    if Class then return Class end
+    local Why = nil
+    for _, Asset in ipairs({ Package .. "." .. Package:match("([^/]+)$"), Path }) do
+        local Ok, Err = pcall(LoadAsset, Asset)
+        Class = Cdo(Path)
+        if Class then return Class end
+        Why = Why or (Ok and ("LoadAsset " .. Asset .. " found nothing") or tostring(Err))
+    end
+    return nil, Why
+end
+
+local function Note(Kind, Object)
+    local Address = Attempt(function() return Object:GetAddress() end)
+    if Address and not Attempt(function() return Object:GetFullName():find("Default__", 1, true) end) then
+        Gates.seen[Kind][Address] = Object
+    end
+end
+
+-- Watches one class. Its construction callback only notes the object: it is read later, in the poll.
+local function Watch(Kind)
+    if Gates.watched[Kind] then return true end
+    local Class, Why = ClassOf(CLASS[Kind])
+    if not Class then
+        Once("class:" .. Kind, CLASS[Kind] .. " could not be loaded (" .. tostring(Why) .. "); tried again at the next spawn")
+        return false
+    end
+    local Ok, Err = pcall(NotifyOnNewObject, ClassPath(CLASS[Kind]), function(Made) Note(Kind, Made) end)
+    if not Ok then
+        Once("watch:" .. Kind, "NotifyOnNewObject " .. ClassPath(CLASS[Kind]) .. ": " .. tostring(Err))
+        return false
+    end
+    Gates.watched[Kind] = true
+    for _, O in ipairs(Attempt(function() return FindAllOf(CLASS[Kind]:match("([^/]+)$") .. "_C") end) or {}) do
+        Note(Kind, O)
+    end
+    return true
+end
+
+local function WatchAll()
+    for _, Kind in ipairs({ "condition", "door", "enter", "load" }) do Watch(Kind) end
+end
+
+-- Sets Object's Field to Value, keeping the original the first time, and says once whether it took.
+local function SetKept(Object, Field, Value, What, Gate)
+    local Address = Attempt(function() return Object:GetAddress() end)
+    if not Address then return false end
+    local Now = Attempt(function() return Object[Field] end)
+    if Now == Value then return true end
+    local Key = Address .. ":" .. Field
+    if Gates.changed[Key] == nil then Gates.changed[Key] = { object = Object, field = Field, original = Now, gate = Gate } end
+    pcall(function() Object[Field] = Value end)
+    local Back = Attempt(function() return Object[Field] end)
+    Event(string.format("%s: %s %s -> %s%s", What, Field, tostring(Now), tostring(Value),
+        Back == Value and "" or (" NOT taken, it reads " .. tostring(Back))))
+    return Back == Value
+end
+
+-- Puts back every value the mod set for which Keep says no.
+local function PutBack(Keep)
+    for Key, C in pairs(Gates.changed) do
+        if not Keep(C) then
+            if Valid(C.object) then pcall(function() C.object[C.field] = C.original end) end
+            Gates.changed[Key] = nil
+        end
+    end
+end
+
+local function Prune(List)
+    for Address, O in pairs(List) do
+        if not Valid(O) then List[Address] = nil end
+    end
+end
+
+local function Vector(V)
+    if V == nil then return nil end
+    local P = Attempt(function() return { X = V.X, Y = V.Y, Z = V.Z } end)
+    if not P or type(P.X) ~= "number" or type(P.Y) ~= "number" or type(P.Z) ~= "number" then return nil end
+    return P
+end
+
+-- A trigger's gate ("TT", "TT2", "TT3") when it is one of the Tower's, its transition id and its config.
+local function GateOf(Trigger)
+    local Id = TextOf(Attempt(function() return Trigger.TransitionId end))
+    local Config = Attempt(function() return Trigger.NextBiomeConfig end)
+    local ConfigName = Valid(Config) and TextOf(Attempt(function() return Config:GetFName() end)) or nil
+    return Core.TowerGate(Id, ConfigName), Id, ConfigName
+end
+
+-- A trigger's box: its world centre, half-extents and yaw.
+local function BoxOf(Actor)
+    local BoxClass = Cdo(BOX_CLASS)
+    local Box = BoxClass and Attempt(function() return Actor:GetComponentByClass(BoxClass) end)
+    if not Valid(Box) then return nil end
+    local Rot = Attempt(function() return Box:K2_GetComponentRotation() end)
+    local B = { center = Vector(Attempt(function() return Box:K2_GetComponentLocation() end)),
+        extent = Vector(Attempt(function() return Box:GetScaledBoxExtent() end)),
+        yaw = Rot and tonumber(Attempt(function() return Rot.Yaw end)) or 0 }
+    if not (B.center and B.extent) then return nil end
+    return B
+end
+
+-- The section ride's end: the boss room's exit elevator keeps its destination focus there once it has
+-- selected it (RE-P049). Read on the host while the host is in a boss room: a search of the game's
+-- objects, so at most every 10 s, and only until a destination away from the elevator itself is seen.
+local function NoteLanding(PC, Pawn)
+    local Room = Attempt(function() return tonumber(Pawn:GetCurrentRoomIndex()) end)
+    if Room == nil or Room < 0 or Room == Gates.landingRoom then return end
+    if Gates.landingLooked and os.clock() - Gates.landingLooked < 10 then return end
+    if not Core.IsBossRoomName(RoomName(BiomeMap(PC), Room)) then return end
+    Gates.landingLooked = os.clock()
+    for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
+        if Valid(E) and tonumber(Attempt(function() return E.TransitionMode end)) == SECTION_RIDE then
+            local At = Vector(Attempt(function() return E.LevelGenStreamingFocus:K2_GetComponentLocation() end))
+            local Here = Location(E)
+            if At and Here and Core.Distance(At, Here) > 5000 then
+                Gates.landing, Gates.landingRoom = At, Room
+                Event("the section ride ends at " .. Fmt(At))
+                return
+            end
+        end
+    end
+end
+
+-- Spawns the game's tether trigger at an enter trigger and links it, as the story's co-op exits have one
+-- placed (RE-P048): its two boxes are the gate's grown by gate_margin, and a straggler lands at the
+-- section ride's end (or, for the door room or when that is not known, at the bottom of the gate's box),
+-- or 2 m beside it.
+local function SpawnGateTether(PC, Enter, Gate)
+    local Class, Why = ClassOf(CLASS.tether)
+    if not Class then return nil, Why end
+    local B = BoxOf(Enter)
+    if not B then return nil, "the gate's box could not be read" end
+    local Landing = Gates.landing
+    if Gate == "TT" or not Landing or Core.Distance(Landing, B.center) > 20000 then
+        Landing = { X = B.center.X, Y = B.center.Y, Z = B.center.Z - B.extent.Z + 100 }
+    end
+    local Side = { X = Landing.X - 200 * math.sin(math.rad(B.yaw)), Y = Landing.Y + 200 * math.cos(math.rad(B.yaw)), Z = Landing.Z }
+    local First, Second = Core.ToLocal(B.center, B.yaw, Landing), Core.ToLocal(B.center, B.yaw, Side)
+    local Half = math.rad(B.yaw) / 2
+    local Transform = { Rotation = { X = 0, Y = 0, Z = math.sin(Half), W = math.cos(Half) }, Translation = B.center,
+        Scale3D = { X = 1, Y = 1, Z = 1 } }
+    local Statics = Cdo(PATH.engineStatics)
+    local Ok, Actor = pcall(function() return Statics:BeginDeferredActorSpawnFromClass(PC, Class, Transform, 1, nil) end)
+    if not Ok or not Valid(Actor) then return nil, "the spawn failed: " .. tostring(Actor) end
+    pcall(function() Actor.TetherTeleportLocation = First end)
+    pcall(function() Actor.TetherTeleportLocation2 = Second end)
+    local Done, Err = pcall(function() Statics:FinishSpawningActor(Actor, Transform) end)
+    if not Done then
+        pcall(function() Actor:K2_DestroyActor() end)
+        return nil, "finishing the spawn failed: " .. tostring(Err)
+    end
+    local Grown, Missing = Core.GrowBox(B.extent, Set.gate_margin), {}
+    for _, Name in ipairs({ "TetherTrigger", "AllowedAreaTrigger" }) do
+        local Box = Attempt(function() return Actor[Name] end)
+        if Valid(Box) then
+            pcall(function() Box:K2_SetRelativeLocation({ X = 0, Y = 0, Z = 0 }, false, {}, true) end)
+            pcall(function() Box:SetBoxExtent(Grown, true) end)
+        else
+            Missing[#Missing + 1] = Name
+        end
+    end
+    pcall(function() Actor.TetherTeleportLocation = First end) -- again, in case its BeginPlay set them
+    pcall(function() Actor.TetherTeleportLocation2 = Second end)
+    return Actor, nil, string.format("box %s grown to %s, landing %s%s", Fmt(B.extent), Fmt(Grown), Fmt(Landing),
+        #Missing > 0 and (", NO component " .. table.concat(Missing, ", ")) or "")
+end
+
+local function EnsureGateTether(PC, Enter, Gate, Address)
+    local Have = Gates.tethers[Address]
+    if Have and Valid(Have.actor) then return end
+    if Valid(Attempt(function() return Enter.BiomeTransitionTetherTrigger end)) then return end -- one of its own
+    if Gate ~= "TT" and not Gates.landing then -- wait a little for the section ride's end to be known
+        Gates.waiting[Address] = Gates.waiting[Address] or os.clock()
+        if os.clock() - Gates.waiting[Address] < 10 then return end
+    end
+    local Actor, Why, Detail = SpawnGateTether(PC, Enter, Gate)
+    if not Actor then
+        Once("gate:" .. Gate .. ":" .. tostring(Why), "gate " .. Gate .. ": no tether trigger: " .. tostring(Why))
+        return
+    end
+    local Linked = pcall(function() Enter.BiomeTransitionTetherTrigger = Actor end)
+        and Same(Attempt(function() return Enter.BiomeTransitionTetherTrigger end), Actor)
+    if not Linked then
+        pcall(function() Actor:K2_DestroyActor() end)
+        Once("gate-link:" .. Gate, "gate " .. Gate .. ": the tether trigger could not be linked, so it was removed")
+        return
+    end
+    Gates.tethers[Address] = { actor = Actor, gate = Gate, at = os.clock() }
+    Event("gate " .. Gate .. " (" .. Core.GATE_IDS[Gate] .. "): a tether trigger linked, " .. tostring(Detail))
+end
+
+-- Every 2 s. The door on both PCs; the gates on the host's, where the triggers act (RE-P048).
+local function GatesTick(Now, PC)
+    if Now - Gates.checked < 2 then return end
+    Gates.checked = Now
+    local InSession = G.role == "host" or G.role == "guest"
+    for _, List in pairs(Gates.seen) do Prune(List) end
+    local Door = Set.door and InSession
+    if Door then
+        for _, C in pairs(Gates.seen.condition) do SetKept(C, "RequiresMultiplayer", true, "the Tower's door") end
+        for _, D in pairs(Gates.seen.door) do SetKept(D, "AllowMultiplePlayers", true, "the Tower's door") end
+    end
+    local Host = G.role == "host"
+    PutBack(function(C)
+        if C.field == "RequiresMultiplayer" or C.field == "AllowMultiplePlayers" then return Door end
+        if C.field == "CanBeTriggeredByClient" then return Host and Core.ClientTriggerWanted(Set.client_triggers, C.gate) end
+        return true
+    end)
+    for Address, T in pairs(Gates.tethers) do -- gone with its gate, or no longer wanted
+        local Enter = Gates.seen.enter[Address]
+        if not Valid(T.actor) or not Valid(Enter) or not (Host and Set.gate_tether) then
+            if Valid(Enter) and Same(Attempt(function() return Enter.BiomeTransitionTetherTrigger end), T.actor) then
+                pcall(function() Enter.BiomeTransitionTetherTrigger = nil end)
+            end
+            if Valid(T.actor) then pcall(function() T.actor:K2_DestroyActor() end) end
+            Gates.tethers[Address] = nil
+        end
+    end
+    if not Host then return end
+    local Pawn = Attempt(function() return PC.Pawn end)
+    if Set.gate_tether and Valid(Pawn) and G.inTower then NoteLanding(PC, Pawn) end
+    for Kind, List in pairs({ enter = Gates.seen.enter, load = Gates.seen.load }) do
+        for Address, T in pairs(List) do
+            local Gate = GateOf(T)
+            if Gate then
+                if Core.ClientTriggerWanted(Set.client_triggers, Gate) then
+                    SetKept(T, "CanBeTriggeredByClient", true, "gate " .. Gate .. " " .. Kind .. " trigger", Gate)
+                end
+                if Kind == "enter" and Set.gate_tether then EnsureGateTether(PC, T, Gate, Address) end
+            end
+        end
+    end
+end
+
+-- `towercoop gates`: what this PC sees of the door and the Tower's triggers.
+local function GatesStatus(Ar)
+    Out(Ar, string.format("door: %s; gate tethers: %s; client triggers: %s; watched: %s", Set.door and "on" or "off",
+        Set.gate_tether and "on" or "off", Set.client_triggers,
+        (function() local W = {} for K in pairs(Gates.watched) do W[#W + 1] = K end table.sort(W) return table.concat(W, ", ") end)()))
+    for _, C in pairs(Gates.seen.condition) do
+        Out(Ar, "  the door's condition: RequiresMultiplayer " .. tostring(Attempt(function() return C.RequiresMultiplayer end)))
+    end
+    for _, D in pairs(Gates.seen.door) do
+        Out(Ar, "  the door: AllowMultiplePlayers " .. tostring(Attempt(function() return D.AllowMultiplePlayers end)) ..
+            " at " .. Fmt(Location(D)))
+    end
+    for Kind, List in pairs({ enter = Gates.seen.enter, load = Gates.seen.load }) do
+        for Address, T in pairs(List) do
+            local Gate, Id, Config = GateOf(T)
+            if Gate or (Id and Id:find("^TT")) then
+                local B = BoxOf(T)
+                local Linked = Gates.tethers[Address]
+                Out(Ar, string.format("  %s trigger %s (%s): CanBeTriggeredByClient %s, box at %s, half-extents %s, yaw %.0f%s",
+                    Kind, tostring(Id), tostring(Config), tostring(Attempt(function() return T.CanBeTriggeredByClient end)),
+                    B and Fmt(B.center) or "?", B and Fmt(B.extent) or "?", B and B.yaw or 0,
+                    Linked and ("; tether trigger at " .. Fmt(Location(Linked.actor))) or ""))
+            end
+        end
+    end
+    if Gates.landing then Out(Ar, "  the section ride ends at " .. Fmt(Gates.landing)) end
+end
+
 -- The poll ------------------------------------------------------------------------------------------
 
 local function Poll()
@@ -668,6 +979,7 @@ local function Poll()
     if G.inTower then StatsTick(Now, PC, Other) end
     PanelTick(Now, PC)
     DownTick(PC, Other)
+    GatesTick(Now, PC)
 end
 
 -- F on the game thread at the start of an engine tick when UE4SS offers that, as SpeedrunKit does.
@@ -738,12 +1050,16 @@ end)
 -- first pawn restart (ClientRestart), once.
 local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, function()
     if G.started then
-        ExecuteInGameThread(function() pcall(RegisterGameHooks) end) -- one that failed is tried again
+        ExecuteInGameThread(function() -- one that failed is tried again
+            pcall(RegisterGameHooks)
+            pcall(WatchAll)
+        end)
         return
     end
     G.started = true
     ExecuteInGameThread(function()
         pcall(RegisterGameHooks)
+        pcall(WatchAll)
         G.loop = G.loop + 1
         Loop(G.loop)
         Out(nil, "started: polling every " .. POLL_MS .. " ms")
@@ -801,6 +1117,8 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             Status(Ar)
         elseif Word == "go" then
             GoNow(Ar)
+        elseif Word == "gates" then
+            GatesStatus(Ar)
         elseif Word == "fadein" then
             local PC = G.pc
             local Done, How = false, "no player controller"
@@ -816,11 +1134,11 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             Out(Ar, "panel " .. Arg .. " for this session")
         elseif Word == "reload" then
             LoadSettings(Ar)
-            Tether.checked = -1e9
+            Tether.checked, Gates.checked = -1e9, -1e9
             RemovePanel()
             Out(Ar, "settings.lua read again (a new go key needs a restart)")
         else
-            Out(Ar, "usage: " .. COMMAND .. " [status|go|fadein|tether off|tether game|tether auto|panel on|panel off|reload]")
+            Out(Ar, "usage: " .. COMMAND .. " [status|go|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload]")
         end
     end)
     if not Ok then Out(Ar, COMMAND .. " " .. Word .. " failed: " .. tostring(Err)) end

@@ -65,8 +65,24 @@ return function(Core, Print)
         and Core.TetherWanted(false, Defaults, "off") == "off" and Core.TetherWanted(true, Defaults, "game") == "game")
     local NoTether = Core.Settings({ tether_off = false })
     Check("tether wanted: setting off", Core.TetherWanted(true, NoTether, nil) == "game")
-    Check("boss room names: TT_Boss_06, case and all", Core.IsBossRoomName("TT_Boss_06") and not Core.IsBossRoomName("tt_boss_06")
+    Check("boss room names: TT_Boss_06, any case", Core.IsBossRoomName("TT_Boss_06") and Core.IsBossRoomName("tt_boss_06")
         and not Core.IsBossRoomName("TT_Cavern_00") and not Core.IsBossRoomName("AF_Boss") and not Core.IsBossRoomName(nil))
+    -- The gates (step 2).
+    Check("gates: the three Tower gates", Core.TowerGate("TT", "BC_TimelessTower_p1") == "TT"
+        and Core.TowerGate("TT2", "BC_TimelessTower_p2") == "TT2" and Core.TowerGate("TT3", "BC_TimelessTower_p3") == "TT3")
+    Check("gates: not a story exit, nor a Tower id with another config", Core.TowerGate("AF2", "BC_Desert") == nil
+        and Core.TowerGate("TT2", "BC_Desert") == nil and Core.TowerGate(nil, "BC_TimelessTower_p2") == nil
+        and Core.TowerGate("TT2", nil) == nil)
+    Check("gates: client_triggers", Core.ClientTriggerWanted("door", "TT") and not Core.ClientTriggerWanted("door", "TT2")
+        and Core.ClientTriggerWanted("all", "TT3") and not Core.ClientTriggerWanted("off", "TT")
+        and not Core.ClientTriggerWanted("all", nil))
+    local Grown = Core.GrowBox({ X = 500, Y = 2000, Z = 2000 }, 1000)
+    Check("gates: a grown box", Grown.X == 1500 and Grown.Y == 3000 and Grown.Z == 3000)
+    local Point = Core.ToLocal({ X = 100, Y = 100, Z = 0 }, 90, { X = 100, Y = 300, Z = 50 })
+    Check("gates: a world point in a turned actor's space", math.abs(Point.X - 200) < 1e-9 and math.abs(Point.Y) < 1e-9
+        and Point.Z == 50, string.format("%g %g %g", Point.X, Point.Y, Point.Z))
+    Point = Core.ToLocal({ X = 0, Y = 0, Z = 0 }, 0, { X = 5, Y = -3, Z = 1 })
+    Check("gates: no turn, no change", Point.X == 5 and Point.Y == -3 and Point.Z == 1)
     Check("thousands", Core.Thousands(0) == "0" and Core.Thousands(999) == "999" and Core.Thousands(1000) == "1,000"
         and Core.Thousands(1234567) == "1,234,567" and Core.Thousands(-4500) == "-4,500" and Core.Thousands(nil) == "-",
         Core.Thousands(1234567))

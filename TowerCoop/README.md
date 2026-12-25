@@ -1,17 +1,20 @@
 # TowerCoop
 
-Version 0.1.0. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.2.0. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
 - **(c) the black screen fixed:** when the game's tether stops half-way, the camera is faded back in;
 - **(d) the guest into Algos' arena** as the host gets there, before the fight;
-- **(e) a panel on both screens** with both players' kills, and the host's score and multiplier.
+- **(e) a panel on both screens** with both players' kills, and the host's score and multiplier;
+- **the Tower's door opens in a session** (0.2.0), and both players can ride it;
+- **the game's own gates** (0.2.0, switched off until known to be safe): a tether trigger at each of the Tower's three gates, as the story's co-op exits have, so the game brings the guest beside the gate before the next section is entered.
 
-**Both players install it.** It does not get you past the Tower's door: use another way in, such as the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60), as the community does now. It writes no score, no statistics and no save data.
+**Both players install it.** It writes no score, no statistics and no save data.
 
 ## Before you play
 
+- **Both ride the door.** The door strips the rider's gear, as it does alone (`RemoveGear`, RE-P049); a partner who doesn't ride keeps theirs.
 - **Only the host takes the elevators.** A Tower elevator carries one rider, and a guest's ride runs on the host's PC with its effects on the host's character (RE-P047). The guest never needs to ride: TowerCoop brings the guest along.
 - **Revive a downed partner before you ride.** The host gets a notice when the guest goes down. TowerCoop does not move a downed guest.
 - **The guest has no score in the game.** The Tower's score is kept by a play mode that only the host's PC starts, for the host's character (RE-P050). The panel shows the guest's kills and "none" for the guest's score.
@@ -25,9 +28,9 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.1.0 loaded`, and at the first spawn `[TowerCoop] started`.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.2.0 loaded`, and at the first spawn `[TowerCoop] started`.
 
-Then start co-op as usual, get both players into the Tower, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
+Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
 ## Keys and commands
 
@@ -35,6 +38,7 @@ Then start co-op as usual, get both players into the Tower, and type `towercoop`
 - `towercoop` in the console: what TowerCoop sees (host or guest, the biome, the tether, what the follow waits for, the numbers) and its last eight events.
 - `towercoop go`: the same as F3.
 - `towercoop fadein`: fades the camera back in now, for a black screen the mod missed.
+- `towercoop gates`: what this PC sees of the door and the Tower's biome triggers: each trigger's gate, config, `CanBeTriggeredByClient`, box and tether trigger. The test plan asks for it at each gate.
 - `towercoop tether off`, `towercoop tether game`, `towercoop tether auto`: the tether's distances off, the game's own, or back to the setting (off in the Tower only), for this session.
 - `towercoop panel on`, `towercoop panel off`: for this session.
 - `towercoop reload`: reads `settings.lua` again (a new go key needs a restart).
@@ -60,6 +64,10 @@ The output goes to the console and to `UE4SS.log`, prefixed `[TowerCoop]`.
 | `fade_fix` | `true` | both | The black-screen fix |
 | `panel`, `panel_corner`, `panel_size` | `true`, `"upper-left"`, `10` | both | The panel and where it sits: `upper-left`, `upper-right`, `left`, `right`, `top-left`, `top-right`, `bottom-left`, `bottom-right` |
 | `notices` | `true` | both | Short notices on screen when the mod moves you, gives up, or the partner goes down |
+| `door` | `true` | both | The Tower's door opens in a session, and both can ride it; alone it is the game's own |
+| `gate_tether` | `false` | host | A tether trigger at each of the Tower's three gates (below). Off until it is known not to hang a gate |
+| `gate_margin` | `1000` | host | In cm: the tether trigger's boxes are the gate's grown by this on every side |
+| `client_triggers` | `"off"` | host | Which Tower biome triggers count the guest: `"off"`, `"door"` (the door room's two) or `"all"` |
 
 A value the mod can't use is named in `UE4SS.log`, and its default is used.
 
@@ -75,12 +83,21 @@ All of this rests on the game's code and files as [returnal-save-editor](https:/
 - **(d) The boss room.** The boss room's name is `TT_Boss_06` in every section. Algos counts as a fight from the moment its room loads, which blocks the game's tether for the whole visit, but the fight itself starts only at the room's trigger (RE-P047), and nothing in the boss singles out the host (RE-P046). So the host entering `TT_Boss_06` moves the guest in after `boss_delay_ms`, by the mod's own move, which no fight blocks.
 - **(e) The panel.** A kill reaches the killer's character on both PCs, so each PC counts both players' kills from the adrenaline component's kill handler (RE-P050). The score and multiplier are the host's play mode's (`GetCurrentScore()`, `GetCurrentScoreMultiplier()`, read only). The host's PC sends them to the guest's as one line, `TowerCoop1 n=… k=… s=… m=…`, with the engine's `ClientMessage`, a reliable call whose engine body only prints to the console (RE-P050): at most once a second, when they change, and every 5 s. The guest's console shows those lines. The panel is the game's own heading text widget, as SpeedrunKit's overlay; kills count from the Tower's entry or a new climb.
 - **The downed notice.** On the host, when the guest's `DownedState` leaves 0 (RE-241).
+- **The safe spot.** After each move the guest's safe spot, where a fall puts a player back, is set to where the guest landed (`SafeLocationComponent:SetSafeLocationAndRotationWithoutAuthority`, RE-P047), so a fall does not send the guest back to a room that is gone.
+
+## The gates (0.2.0, step 2)
+
+The story's co-op exits have three actors: a load trigger, an enter trigger, and a tether trigger that brings the straggler beside the gate before the next biome is entered (RE-P048). The Tower's gates have the first two only, and count only the host: the door room `AF_TimelessTower_00` (load and enter, transition `TT`), each boss room's load trigger (`TT2`, `TT3`), and each new section's boot layer's enter trigger (`TT2`, `TT3`). A section change reaches the guest's PC by itself, but it moves no player, so the old section unloads under the guest.
+
+- **The door** (`door`, both PCs). Its `BPC_InteractConditionMultiplayer` blocks it whenever the session's state differs from its `RequiresMultiplayer` (RE-P049). In a session the mod sets that to true, and `AllowMultiplePlayers` on the door's node, so a second rider can start while the first is on the route. Both are put back when the session ends. Its ride is the game's own networked one, as everywhere outside the Tower.
+- **Gate tethers** (`gate_tether`, host). At each of the three enter triggers the mod spawns the game's `BP_BiomeTransitionTetherTrigger` and links it through the enter trigger's `BiomeTransitionTetherTrigger`, as the story exits do. Its two boxes are the gate's box grown by `gate_margin`, so the host's ride enters them before the gate. A straggler lands where the section ride ends (read off the boss room's exit elevator), or at the bottom of the door room's gate, or 2 m beside it. When the host gets there, the game moves the guest there, and only then enters the next section. The trigger is removed with its gate. **Off by default**: whether the enter trigger hears a trigger linked after it started is not read yet, and if it waits for one it never hears, the climb would stop at that gate. That question is with priority RE.
+- **Client triggers** (`client_triggers`, host). `CanBeTriggeredByClient` lets the guest's pawn count at a trigger (RE-P048). `"door"` sets it on the door room's two triggers, where both players walk. `"all"` also sets it on the boss rooms' load triggers and the boot layers' enter triggers, which the guest only reaches by being moved there. A load trigger also unloads when a counted player leaves it without a transition, so a guest walking out of a boss room's could unload the next section while the host rides to it. **Off by default** until that is read.
 
 ## Testing with two players
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees.
 
-1. **Start.** Both logs: `[TowerCoop] 0.1.0 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
+1. **Start.** Both logs: `[TowerCoop] 0.2.0 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -89,12 +106,14 @@ Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op s
 7. **(e)** The panel, upper left on both screens: the host's shows `You` with score and multiplier and `Guest` with kills and `none`; the guest's the reverse, with the host's score. Each player kills something: both kill counts rise on both screens.
 8. **F3** on the guest anywhere moves the guest to the host; on the host it says it is the guest's key.
 9. **A downed guest:** the host gets the notice.
+10. **The door (0.2.0):** in a session the door's prompt is open on both PCs, and both can ride it, one right after the other. Each log: `the Tower's door: RequiresMultiplayer false -> true`.
+11. **The gates (0.2.0):** on the host, type `towercoop gates` in the door room, in each boss room after the fight, and in each new section's boot layer, and send the output: it gives each gate's box as the game has it. With `gate_tether = true` (only once RE says it can't hang a gate), the guest should appear beside the host at the next section's gate before the section changes.
 
 What to send back: the `[TowerCoop]` lines of both `UE4SS.log` files, `towercoop` from both PCs at the end, and a screenshot of each panel (to see whether it sits well in each HUD).
 
 ## Checks outside the game
 
-From the repo's root, with Docker: `docker compose run --rm tc-tests` runs the tests of `Scripts/tc_core.lua` (the decisions, the line, the panel and the settings), and `docker compose run --rm tc-sim` runs the real `main.lua` on the repo's stand-in for UE4SS, once as the guest's PC, once as the host's and once alone, in a made-up Tower. They show TowerCoop's own mistakes, not how the game answers.
+From the repo's root, with Docker: `docker compose run --rm tc-tests` runs the tests of `Scripts/tc_core.lua` (the decisions, the line, the panel, the gates and the settings), and `docker compose run --rm tc-sim` runs the real `main.lua` on the repo's stand-in for UE4SS, once as the guest's PC, once as the host's, once alone, and once as the host's with the gate tethers and the door room's client triggers on, in a made-up Tower. They show TowerCoop's own mistakes, not how the game answers.
 
 ## Credits
 
@@ -102,10 +121,11 @@ Ideas from these mods, none of their code (`research/community-mods/notes.md` in
 
 - **yakuzadeso:** [Custom Tethering Settings](https://www.nexusmods.com/returnal/mods/48) (Nexus 48), the in-memory edit of the tether's four distances; [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60), the guest's own move to the host by a key, and the questions to `TouristMultiplayerStatics`; [Teleport Key](https://www.nexusmods.com/returnal/mods/47) (Nexus 47) and the advice that came with it: only the host takes the elevators, and a downed partner is revived first.
 - **Str4ng3us:** [a Str4ng3 MOD](https://www.nexusmods.com/returnal/mods/111) (Nexus 111): an elevator ride seen as the movement mode none or flying, and the guest's PC asking the game's own tether.
-- **greywater:** [Chronosis Coop Rejoin](https://www.nexusmods.com/returnal/mods/88) (Nexus 88), for rejoining a session; nothing of it is in 0.1.0.
+- **greywater:** [Chronosis Coop Rejoin](https://www.nexusmods.com/returnal/mods/88) (Nexus 88), for rejoining a session; nothing of it is in TowerCoop yet.
 
 Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor) project, 25 December 2026.
 
 ## Changes
 
+- **0.2.0** (25 Dec 2026): step 2, the Tower's own gates: the door opens in a session; gate tethers and client triggers, both off by default; `towercoop gates`; the guest's safe spot follows each move; the boss room's name compared without case. Untested.
 - **0.1.0** (25 Dec 2026): first version. Untested, ships switched off.

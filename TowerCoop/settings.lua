@@ -34,4 +34,20 @@ return {
     panel_size = 10,
 
     notices = true, -- short notices on screen when the mod moves you or gives up
+
+    -- Step 2, the Tower's own gates (README, "The gates").
+    -- Both PCs: the Tower's door opens in a session (its "only one scout" condition is lifted, RE-P049),
+    -- and both players can ride it at once. Alone, the door is the game's own again.
+    door = true,
+    -- Host's PC: a tether trigger of the game's own at each of the Tower's three gates (the door room's
+    -- and the two sections' entries), as the story's co-op exits have one: when the host gets there, the
+    -- game teleports the guest beside the gate before the next section is entered, so the old one never
+    -- unloads under the guest. Off until it is known to be safe: if the gate waits for a trigger that
+    -- never answers, the climb would hang there (README, "The gates").
+    gate_tether = false,
+    gate_margin = 1000,  -- cm: the tether trigger's box is the gate's grown by this on every side
+    -- Host's PC: which of the Tower's triggers count the guest too (CanBeTriggeredByClient): "off",
+    -- "door" (the door room's two) or "all" (every Tower trigger; the boss rooms' may then unload the
+    -- next section when the guest walks out, README).
+    client_triggers = "off",
 }
