@@ -34,7 +34,7 @@ Back up your save folder first (below). Then copy the mod's folder, e.g. `TheiaF
 
 ## The console
 
-UE4SS's bundled ConsoleEnablerMod adds Unreal's console; it is on by default in `ue4ss/Mods/mods.txt`. Open it with the key left of 1 (`~` on a US keyboard, `§`, `^` or `²` on others) or Insert. Avoid F10: it opens the console too, but can switch the game's debug keys on. The mods' own keys work without the console.
+UE4SS's bundled ConsoleEnablerMod adds Unreal's console; it is on by default in `ue4ss/Mods/mods.txt`. Open it with the key left of 1 (`~` on a US keyboard, `§`, `^` or `²` on others) or Insert. The first press gives a line to type in, the second the tall console, which also shows the mods' answers, and the third closes it. Avoid F10: it opens the console too, but can switch the game's debug keys on. The mods' own keys work without the console.
 
 ## When something doesn't work
 
