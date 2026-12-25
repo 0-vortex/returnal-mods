@@ -341,6 +341,9 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         local N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 30, 40 }, others = "default" }, L)
         Check("seeds: normalize a list", N ~= nil and N.set.AlienForest["00"] == 30 and N.set.AlienForest["10"] == 40
             and N.others == "default" and #W == 0, W and W[1])
+        N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 30, nil, 40 } }, L)
+        Check("seeds: a hole in a list", N ~= nil and N.set.AlienForest["00"] == 30 and N.set.AlienForest["10"] == 40 and #W == 1
+            and W[1]:find("entry 2 is empty", 1, true) ~= nil, W and W[1])
         -- Each ignored with a warning: a seed given twice, a seed in no folder, another biome's seed, a
         -- fraction, two out of range, a key that is no biome, and a bad others. 10 and 30 share a folder,
         -- so one of them is drawn (here the first).
@@ -435,6 +438,10 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
             and AnyWarning(TW, "phase1: 99 is not a layout of Tower phase 1; ignored") and AnyWarning(TW, "1.5 is not a whole number")
             and AnyWarning(TW, "-1 is not between 1") and AnyWarning(TW, "phase3: 5 is not a layout of Tower phase 3+ (it is one of Tower phase 1)")
             and AnyWarning(TW, "unknown key \"phase4\"") and AnyWarning(TW, "phase2 must be a seed or a list of seeds"), table.concat(TW, " | "))
+        -- A nil in a list (an undefined name) is warned of, and the seeds after it are kept (the review, 25 Dec 2026).
+        TN, TW = Seeds.TowerNormalize({ phase1 = { 10, nil, 20 } }, TL)
+        Check("tower: a hole in a list", TN ~= nil and table.concat(TN.lists.phase1["10"], ",") == "10,20" and #TW == 1
+            and AnyWarning(TW, "phase1: entry 2 is empty"), table.concat(TW, " | "))
         TN, TW = Seeds.TowerNormalize({ enabled = false, phase1 = 10 }, TL)
         Check("tower: layouts off", TN ~= nil and TN.on == false and #TW == 0 and table.concat(TN.lists.phase1["10"], ",") == "10")
         TN, TW = Seeds.TowerNormalize({ enabled = "no" }, TL)

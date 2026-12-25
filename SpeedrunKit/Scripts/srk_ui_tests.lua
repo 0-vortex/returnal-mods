@@ -201,6 +201,14 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     Check("Tower layouts on again", ListsOn and ListsOn.rules.tower.layouts.Enabled == nil
         and ListsOn.rules.tower.layouts.enabled == nil and ListsOn.rules.tower.layouts.phase2 == 1951375291)
     Check("no Tower layouts to switch", UI.Choose(Ctx({ tower = {} }), "tower_layouts", 2) == nil)
+    -- The switch in one form: tower's own enabled = true is no key, so off and on again gives its copy back.
+    local Shipped = Ctx({ tower = { only = true, layouts = { enabled = true, phase1 = { 4183399820, 909153734 } } } })
+    Check("Tower layouts on is no key", Shipped.rules.tower.layouts.enabled == nil and Shipped.rules.tower.layouts.phase1 ~= nil)
+    local Off = UI.Choose(Shipped, "tower_layouts", 1)
+    local Again = Off and UI.Choose(Ctx(Off.rules), "tower_layouts", 2)
+    Check("Tower layouts off and on again give the same rules", Again ~= nil and UI.Body(Again.rules) == UI.Body(Shipped.rules),
+        Again and UI.Body(Again.rules))
+    Check("a switch that is not true is off", Ctx({ tower = { layouts = { enabled = "no", later = 5 } } }).rules.tower.layouts.enabled == false)
     Check("the set row", (UI.Choose(C, "set", IndexOf(UI.SetNames("ui"), "glitched")) or {}).set == "glitched")
     Check("practice 12", (UI.Choose(C, "practice", 14) or {}).level == 12)
     Check("practice off", (UI.Choose(Ctx({}, { practice = 3 }), "practice", 1) or {}).kind == "practice"

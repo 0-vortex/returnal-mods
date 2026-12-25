@@ -29,6 +29,22 @@ local function SortedKeys(T)
     return Keys
 end
 
+-- A seed list as written: its entries from 1 to its highest whole key, and the places of the holes among them.
+-- A hole is a nil in the list, such as an undefined name, where ipairs would stop and drop the seeds after it
+-- (the review, 25 Dec 2026). A value that is no table is a list of one.
+local function Entries(V)
+    if type(V) ~= "table" then return { V }, 1, {} end
+    local N = 0
+    for K in pairs(V) do
+        if math.type(K) == "integer" and K > N then N = K end
+    end
+    local Holes = {}
+    for i = 1, N do
+        if V[i] == nil then Holes[#Holes + 1] = i end
+    end
+    return V, N, Holes
+end
+
 local function BiomeNames()
     local Names = {}
     for i, B in ipairs(Seeds.BIOMES) do Names[i] = B.name end
@@ -155,14 +171,20 @@ function Seeds.Normalize(Raw, Layouts, Random)
             local B = Seeds.FindBiome(K)
             if not B then
                 Warn("seeds: %q is not a biome (biomes: %s); ignored", tostring(K), BiomeNames())
-            elseif type(V) == "table" and #V == 0 then
+            elseif select(2, Entries(V)) == 0 then
                 Warn("seeds[%q] must be a seed or a list of seeds; ignored", B.name)
             else
-                local List = type(V) == "table" and V or { V }
+                local List, Count, Holes = Entries(V)
                 local Set = Candidates[B.generator] or {}
                 Candidates[B.generator] = Set
-                for _, Seed in ipairs(List) do
-                    if math.type(Seed) ~= "integer" then
+                for _, At in ipairs(Holes) do
+                    Warn("seeds[%q]: entry %d is empty (an undefined name?); ignored", B.name, At)
+                end
+                for i = 1, Count do
+                    local Seed = List[i]
+                    if Seed == nil then
+                        -- a hole, warned above
+                    elseif math.type(Seed) ~= "integer" then
                         Warn("seeds[%q]: %s is not a whole number; ignored", B.name, tostring(Seed))
                     elseif Seed < 1 or Seed > Seeds.MAX_SEED then
                         Warn("seeds[%q]: %d is not between 1 and %d; ignored", B.name, Seed, Seeds.MAX_SEED)
@@ -341,15 +363,22 @@ function Seeds.TowerNormalize(Raw, Layouts)
             Warn("tower.layouts: unknown key %q (keys: %s); ignored", tostring(K), table.concat(Keys, ", "))
         elseif Seen[List.key] then
             Warn("tower.layouts: %s is given twice; one of them is used", List.key)
-        elseif type(V) == "table" and #V == 0 then
+        elseif select(2, Entries(V)) == 0 then
             Seen[List.key] = true
             Warn("tower.layouts.%s must be a seed or a list of seeds; ignored", List.key)
         else
             Seen[List.key] = true
             local Pools = Norm.lists[List.key] or {}
             Norm.lists[List.key] = Pools
-            for _, Seed in ipairs(type(V) == "table" and V or { V }) do
-                if math.type(Seed) ~= "integer" then
+            local Entered, Count, Holes = Entries(V)
+            for _, At in ipairs(Holes) do
+                Warn("tower.layouts.%s: entry %d is empty (an undefined name?); ignored", List.key, At)
+            end
+            for i = 1, Count do
+                local Seed = Entered[i]
+                if Seed == nil then
+                    -- a hole, warned above
+                elseif math.type(Seed) ~= "integer" then
                     Warn("tower.layouts.%s: %s is not a whole number; ignored", List.key, tostring(Seed))
                 elseif Seed < 1 or Seed > Seeds.MAX_SEED then
                     Warn("tower.layouts.%s: %d is not between 1 and %d; ignored", List.key, Seed, Seeds.MAX_SEED)

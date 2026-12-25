@@ -211,6 +211,19 @@ local function CanonTower(Raw)
         local W = Core.FindWeapon(T.start_weapon)
         if W then T.start_weapon = Core.WeaponName(W.row) end
     end
+    -- tower.layouts as written, but with its switch in one form: on is no key, off is enabled = false, read as
+    -- srk_seeds' TowerNormalize reads it (the last in sorted order wins, and one that is not true is off). So the
+    -- page's Tower layouts row, off and on again, gives the copy's own rules back (the review, 25 Dec 2026).
+    if type(T.layouts) == "table" then
+        local On = true
+        for _, K in ipairs(SortedKeys(T.layouts)) do
+            if type(K) == "string" and Key(K) == "enabled" then
+                On = T.layouts[K] == true
+                T.layouts[K] = nil
+            end
+        end
+        if not On then T.layouts.enabled = false end
+    end
     return T
 end
 

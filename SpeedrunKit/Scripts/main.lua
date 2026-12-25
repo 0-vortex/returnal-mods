@@ -180,11 +180,28 @@ end)()
 local RulesPath = nil
 local SetName = nil
 
+-- What the console commands do, shared with the Settings page (srk_menu.lua). One table, so it costs one
+-- local of the main chunk, which is near Lua's limit of 200.
+local Actions = {}
+
+-- A file Actions.Write was moving when the game stopped, left only as NAME.old: moved back, before the file is
+-- read or written again (the review, 25 Dec 2026).
+function Actions.Restore(Path)
+    if type(Path) ~= "string" or type(io) ~= "table" or not io.open or type(os) ~= "table" or not os.rename then return end
+    local F = io.open(Path, "rb")
+    if F then F:close() return end
+    local Old = io.open(Path .. ".old", "rb")
+    if not Old then return end
+    Old:close()
+    os.rename(Path .. ".old", Path)
+end
+
 -- A Lua file of the SpeedrunKit folder that returns a table.
 local function LoadTable(Relative)
     local Folder, Sep = ModFolder()
     if not Folder then return nil, "could not find the SpeedrunKit folder", nil end
     local Path = Folder .. Sep .. Relative:gsub("/", Sep)
+    Actions.Restore(Path)
     local Chunk, Err = loadfile(Path)
     if not Chunk then return nil, "could not read " .. Path .. ": " .. tostring(Err), Path end
     local Ok, Result = pcall(Chunk)
@@ -201,16 +218,13 @@ end
 -- A file's whole text, or nil when it can't be read (or UE4SS gives no io).
 local function FileText(Path)
     if type(Path) ~= "string" or type(io) ~= "table" or not io.open then return nil end
+    Actions.Restore(Path)
     local F = io.open(Path, "rb")
     if not F then return nil end
     local Text = F:read("a")
     F:close()
     return Text
 end
-
--- What the console commands do, shared with the Settings page (srk_menu.lua). One table, so it costs one
--- local of the main chunk, which is near Lua's limit of 200.
-local Actions = {}
 
 -- A file of the SpeedrunKit folder, written whole: to NAME.tmp, then moved over the old one. Where a move
 -- can't replace a file (Windows), the old one is moved aside first and put back if the move fails, so a
@@ -221,6 +235,7 @@ function Actions.Write(Relative, Text)
     if type(io) ~= "table" or not io.open or type(os) ~= "table" or not os.rename then return false, "UE4SS gives no file access" end
     local Path = Folder .. Sep .. (Relative:gsub("/", Sep))
     local Tmp, Aside = Path .. ".tmp", Path .. ".old"
+    Actions.Restore(Path) -- so a lone NAME.old is never removed below while NAME is missing
     local F, Err = io.open(Tmp, "wb")
     if not F then return false, "could not write " .. Tmp .. ": " .. tostring(Err) end
     local Wrote, WriteErr = F:write(Text)
@@ -878,13 +893,15 @@ local function WatchLayoutLoad(Mine, Try)
                 -- A Tower section ends with a status of its own: from phase 2 on the biome stays 14, and may be
                 -- running all along (0.9.0). One given the seed of the load before ends with that load's status,
                 -- so it is over once the watch has seen the load under way (a status in between, or the section's
-                -- biome out of Running) and then a finished status with the biome running; it isn't kept 60 s
-                -- with the seed forced and the fallback off (the review, 25 Dec 2026).
+                -- biome out of Running) and then that same status with the biome running; it isn't kept 60 s with
+                -- the seed forced and the fallback off. Only then: phases 3 and up share a generator, so the
+                -- section before's status, still there, must not end another seed's load (the review, 25 Dec 2026).
                 local Final = Seeds.ParseStatus(Text)
                 local BiomeState = CurrentBiome() == F.biome.ebiome and CurrentBiomeState() or nil
                 if (type(Text) == "string" and not Final) or (BiomeState ~= nil and BiomeState ~= 2) then
                     F.loading = true
-                elseif F.loading and Final and not Final.error and BiomeState == 2 then
+                elseif F.loading and Final and not Final.error and BiomeState == 2 and F.seed and Text == F.before
+                    and Final.seed == F.seed then
                     Now = { biome = F.biome.ebiome, state = 2 }
                 end
             end
@@ -895,8 +912,12 @@ local function WatchLayoutLoad(Mine, Try)
                 Layout.counts[Result.count] = (Layout.counts[Result.count] or 0) + 1
                 Layout.last = Result.line
                 Out(nil, Result.line)
-                -- From phase 2 on a Tower section may not reach Running again, so its seed pops up here too.
-                if F.biome.tower and P and not P.error and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
+                -- From phase 2 on a Tower section may not reach Running again, so its seed pops up here too, and
+                -- the overlay's layout line (and, with the biome running, its load line) is set here.
+                if F.biome.tower and P and not P.error then
+                    if Layout.NotifySeed then Layout.NotifySeed(P.seed) end
+                    if Layout.Loaded then Layout.Loaded(F.biome.ebiome, P, CurrentBiomeState() == 2) end
+                end
                 CloseLayoutWatch("after the load")
             elseif Try >= WATCH_TRIES then
                 -- A Tower section that got the seed of the section before keeps the same status.
@@ -906,6 +927,8 @@ local function WatchLayoutLoad(Mine, Try)
                     Layout.last = string.format("layout %s: %s/%s (forced, the same layout as the section before)",
                         F.biome.name, Same.folder .. (Same.variant ~= "" and ("/" .. Same.variant) or ""), tostring(Same.seed))
                     Out(nil, Layout.last)
+                    if Layout.NotifySeed then Layout.NotifySeed(Same.seed) end
+                    if Layout.Loaded then Layout.Loaded(F.biome.ebiome, Same, CurrentBiomeState() == 2) end
                 else
                     Layout.counts.problems = Layout.counts.problems + 1
                     Out(nil, "layouts: " .. F.biome.name .. ": after 60 s, no new layout status"
@@ -979,6 +1002,9 @@ local function OnGenerator(Object)
     local ClassName = "?"
     pcall(function() ClassName = Object:GetClass():GetFName():ToString() end)
     if Layout.OnTower and Layout.OnTower(Object, ClassName) then return end
+    -- Another generator made while a Tower section loads (a dummy one, say) is no load of its own: the section's
+    -- seed and watch stay. A new biome load closes them first (OnBiomeChanged) (the review, 25 Dec 2026).
+    if Layout.inFlight and Layout.inFlight.biome.tower and not Seeds.BiomeOfClass(ClassName) then return end
     if Layout.norm == nil then
         -- No seeds for biomes 1 to 6: this load gets the game's own switches, whatever a Tower section set
         -- (0.9.0, the review). Only a set that ever forced a seed has anything to put back.
@@ -1196,6 +1222,9 @@ do
     -- Whether the set's rules apply here (Core.TowerDecision). The game is asked whether it is online only
     -- where that matters: in the Tower, with the set's part on.
     function TowerAllows(InTower)
+        -- As for the rolls and the six biomes' layouts: the session's daily challenge leaves the Tower to the game
+        -- until a restart, its layouts and its door's start weapon too (the review, 25 Dec 2026).
+        if InTower and ChallengeStarted then return false, "a daily challenge was started this session" end
         local Part = TowerPart()
         local Online = nil
         if InTower and Part and Part.enabled then Online = IsOnline() end
@@ -1523,9 +1552,12 @@ do
         local Count = PhaseCount(Object) -- raised before this generator is made (RE-P044)
         local Phase, List = Seeds.TowerSection(Tower.lastPhase, T.generator, Count)
         Tower.lastPhase = Phase
-        -- A phase 1 starts a new climb, with kills of its own: a restart's cycle start, which zeroes the kill
-        -- count, comes after its generator.
-        if Phase == 1 or not Tower.climb then Tower.climb = { sections = {}, kills = 0 } end
+        -- A phase 1 starts a new climb, with kills of its own, the overlay's too: in the Tower a cycle start doesn't
+        -- zero them (OnGameplayStarted), so a start between sections can't (the review, 25 Dec 2026).
+        if Phase == 1 or not Tower.climb then
+            Tower.climb = { sections = {}, kills = 0 }
+            Ov.kills, Ov.killsFrom = 0, WallNow()
+        end
         local Sections = Tower.climb.sections
         Sections[#Sections + 1] = { phase = Phase, from = WallNow(), kills = Tower.climb.kills }
         local Section = { name = Phase and ("Tower phase " .. Phase) or "Tower phase 4 or later", generator = T.generator,
@@ -1784,17 +1816,17 @@ local function OverlayOnBiomeChanged(Id, WorldContext)
     if not OkTower then Out(nil, "Tower, on a biome change: " .. tostring(ErrTower)) end
 end
 
--- A biome reaching Running (2): the layout it loaded and its source (the layout line), from a status of
--- this biome's own generator only, as Seeds.Outcome checks; and how long it took (the load line), once per entry.
-local function OnBiomeStateChanged(Id, NewState)
-    if tonumber(NewState) ~= 2 then return end
-    local Biome = tonumber(Id)
+-- The overlay's layout line for a finished load of Biome (P, its status parsed): the layout it loaded and its
+-- source, from a status of this biome's own generator only, as Seeds.Outcome checks; and, WithTime, how long it
+-- took (the load line), once per entry. True when the layout was read. At Running (OnBiomeStateChanged), and from
+-- a Tower section's watch, since from phase 3 on a section may not reach Running again (the review, 25 Dec 2026).
+function Layout.Loaded(Biome, P, WithTime)
     local B = Seeds.BiomeOfId(Biome)
-    local P = Seeds.ParseStatus(LayoutStatus())
     -- A Tower section: its phase's generator, from the status, since phases 2 and on share biome 14 (0.9.0).
     if not B and TOWER_BIOMES[Biome] and P and not P.error then B = Seeds.TowerOfGenerator(P.generator) end
     local Name = B and B.name or ("biome " .. tostring(Biome))
-    if B and P and not P.error and P.generator == B.generator then
+    local Read = (B and P and not P.error and P.generator == B.generator) and true or false
+    if Read then
         local Source = "the game's own"
         local D = Layout.decision
         if D and D.generator == B.generator then
@@ -1809,18 +1841,26 @@ local function OnBiomeStateChanged(Id, NewState)
         local Named = Seeds.StateName(B.generator, P.folder)
         Ov.lastLoad = Name .. " " .. tostring(P.seed) .. " (" .. Source .. ")"
         Ov.lastWhere = (Named and (Named .. " ") or "") .. P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "")
-        -- The seed in the game's own notification, whatever the overlay's mode (the user, 25 Dec 2026).
-        if State.rules and not State.off and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
     else
         Ov.lastLoad = Name .. " - (" .. (B and "its layout could not be read" or "the game's own") .. ")"
         Ov.lastWhere = nil
     end
-    local Entered = Biome and Ov.enteredAt[Biome]
+    local Entered = WithTime and Biome and Ov.enteredAt[Biome]
     if Entered then
         Ov.loadTime = WallNow() - Entered
         Ov.enteredAt[Biome] = nil
         Ov.loads = Ov.loads + 1
     end
+    return Read
+end
+
+-- A biome reaching Running (2): its layout line and load line (Layout.Loaded), and its seed's popup.
+local function OnBiomeStateChanged(Id, NewState)
+    if tonumber(NewState) ~= 2 then return end
+    local P = Seeds.ParseStatus(LayoutStatus())
+    local Read = Layout.Loaded(tonumber(Id), P, true)
+    -- The seed in the game's own notification, whatever the overlay's mode (the user, 25 Dec 2026).
+    if Read and State.rules and not State.off and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
 end
 
 -- Practice starts (RE-P014) -------------------------------------------------------------------------
@@ -1921,7 +1961,8 @@ end
 
 local function OnGameplayStarted(Hud)
     Ov.starts = (Ov.starts or 0) + 1 -- a lockdown hold ends with its cycle (srk_lockdowns' Decide)
-    Ov.kills, Ov.killsFrom = 0, WallNow()
+    -- Kills restart with each cycle; in the Tower with each climb instead, at its phase 1 (Layout.OnTower).
+    if not (Ov.biome and TOWER_BIOMES[Ov.biome]) then Ov.kills, Ov.killsFrom = 0, WallNow() end
     DebugKeysOff(PlayerController(true))
     if TowerPart() or Tower.swappedClass then
         Out(nil, "Tower: a cycle starts in " .. (Ov.biomeName or ("biome " .. tostring(Ov.biome))) .. "; default gun: " .. DefaultGunLine())
@@ -2789,7 +2830,8 @@ function View.Viewport(PC)
         local Size = StaticFindObject(LAYOUT_LIB):GetViewportSize(PC)
         Width, Height = tonumber(Size.X), tonumber(Size.Y)
     end)
-    if Width and Height and Width > 0 and Height > 0 then return Width, Height end
+    -- With no world or viewport the engine gives 1 x 1: no size, as if it couldn't be read (the review, 25 Dec 2026).
+    if Width and Height and Width >= 100 and Height >= 100 then return Width, Height end
     return nil
 end
 
@@ -2799,8 +2841,10 @@ local function EnsureWidget(MayLook)
     if Alive(View.widget) and (Family ~= "split" or Alive(View.widget2)) then
         -- Placed for the viewport's size then: a new size (the window mode, the resolution, a resized window)
         -- places them again, checked on the slow ticks (the review, 25 Dec 2026).
-        if not MayLook then return View.widget end
-        local Width, Height = View.Viewport(PlayerController(false))
+        -- Only with a controller kept: after a biome change there is none until one is looked for.
+        local Kept = MayLook and PlayerController(false) or nil
+        if not Kept then return View.widget end
+        local Width, Height = View.Viewport(Kept)
         local Was = View.placedSize
         if not Width or (Was and math.abs(Width - Was[1]) < 1 and math.abs(Height - Was[2]) < 1) then return View.widget end
     end

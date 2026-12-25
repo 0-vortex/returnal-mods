@@ -268,7 +268,7 @@ Check("tower in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find("trait_level
 
 -- The console ----------------------------------------------------------------------------------------
 local Prints = Output("srk_page prints")
-for Name, Print in pairs({ default = "6e4109", glitched = "5eb215", glitchless = "be51fe", tower = "d08ac6" }) do
+for Name, Print in pairs({ default = "6e4109", glitched = "5eb215", glitchless = "be51fe", tower = "3cb16e" }) do
     Check("srk_page prints " .. Name, Prints:find("ui copied from " .. Name .. ": " .. Print, 1, true) ~= nil, Prints)
 end
 local PageLines = Output("srk_page")
