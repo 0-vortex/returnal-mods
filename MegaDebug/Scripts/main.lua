@@ -1,5 +1,23 @@
--- MegaDebug 0.6.0 (24 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", as the game's own
+-- MegaDebug 0.7.0 (25 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", as the game's own
 -- screen, and its dead buttons and more as console commands.
+--   0.7.0: md_spawn also takes an enemy's class path, /Game/.../BP_X.BP_X_C (or /Game/.../BP_X, or the
+--          list's Blueprint'...' form), for the enemies md_spawnlist doesn't have, among them the seventeen
+--          classes the game never spawns (RE-P059). The class is loaded and checked first: it is spawned
+--          only when its class chain reaches the game's enemy base, EnemyBase, and no boss class (the eight,
+--          or BP_BossBase); a class whose chain can't be read is not spawned. The developer menu's enemy
+--          blacklist, which md_spawnlist keeps for BP_CD_Turret, only filters the menu's own dropdown
+--          (RE-P059), so a class path passes it. The spawn is the cheat manager's SpawnActor, as for a name.
+--          On the stand-in only (md-tests); none of the seventeen has been spawned in game yet.
+--   0.6.1: md_killall and md_onehit never end or drain a boss. A boss's own death handler unlocks its
+--          trophy and adds to the profile's Stats whoever killed it (RE-P039), and 0.6.0 left alone only
+--          the enemies the game's IsBoss called bosses, and ended an enemy when that call failed. The
+--          Judge's turrets were open to both: BP_JudgeTurret's own IsBoss says no, and the game's boss
+--          fight test never counts them, nor Theia, nor a story boss before its combat starts. Now an
+--          enemy is also a boss by its class: one of the eight boss classes, or any class derived from
+--          BP_BossBase, by IsA or by its class chain; an enemy whose class can't be checked is left alone
+--          too. md_killall names the bosses it left alone, and megadebug_info tries the check on your own
+--          character, so a launch shows whether this UE4SS answers it. tools/lua/md-tests.lua runs the three
+--          on a stand-in for UE4SS (docker compose run --rm md-tests); none of it has run in game yet.
 --   0.6.0: the menu is the game's debug screen WBP_DebugUIBase, pushed on the game's own screen stack (RE-167),
 --          the route Str4ng3's "a Str4ng3 MOD" (Nexus 111) takes: the stack sets UI-only input, the cursor and
 --          the focus while the screen is up, and gives game input back when it is popped. F2 and megadebug
@@ -67,7 +85,7 @@
 --   md_demigod       demigod on or off: you take damage but don't die
 --   md_duodemigod    the co-op demigod switch on or off
 --   md_invisible     enemies can't see you, or can again (until your character is replaced)
---   md_killall       end every enemy there is now (bosses left alone)
+--   md_killall       end every enemy there is now but the bosses, and name the bosses left alone
 --   md_enemygod      enemies take no damage, new ones too, until you give the command again
 --   md_onehit        enemies drop to 0.01 health, new ones too, until you give the command again
 --   md_slow [x]      the game's speed: 1, 0.5, 0.25, then 1 again; or the factor given (0.05 to 2)
@@ -75,7 +93,8 @@
 --   md_ability [NAME [LEVEL] | all | reset]  your abilities' levels, kept after a death or a new biome
 --   md_give NAME [COUNT] [anyway]  a pickup or artifact straight into your inventory (up to 10)
 --   md_spawn NAME [COUNT] [xN] [anyway]  spawn an enemy, weapon, pickup or artifact in front of you (up to 10);
---                    "anyway" for a pickup that writes to your profile when collected
+--                    "anyway" for a pickup that writes to your profile when collected; NAME can also be an
+--                    enemy's class path, /Game/.../BP_X.BP_X_C, for one md_spawnlist doesn't have
 --   md_spawnlist [enemies|weapons|pickups|artifacts] [WORDS]  what md_spawn and md_give know, with filters
 --   md_relay NAME [SECONDS] [xN]  the game's materializer for that enemy 6 m ahead: a countdown, then the enemy
 --   xN, after md_spawn or md_relay for an enemy: its health and damage times N (0.1 to 100)
@@ -96,7 +115,7 @@
 -- their "a Str4ng3 MOD" (Nexus 111), described here in our own words; none of their code is used.
 
 local TAG = "[MegaDebug]"
-local VERSION = "0.6.0"
+local VERSION = "0.7.0"
 -- The debug screen: of the 16 widgets under UI/DebugUI only this one is a screen of the game's stack (RE-164).
 local SCREEN_PACKAGE = "/Game/UI/DebugUI/WBP_DebugUIBase"
 local SCREEN_CLASS = SCREEN_PACKAGE .. ".WBP_DebugUIBase_C"
@@ -859,16 +878,121 @@ local function HealthLeft(Enemy)
     return H, Left
 end
 
-local function IsBoss(Enemy)
-    local Boss = false
-    pcall(function() Boss = Enemy:IsBoss() == true end)
-    return Boss
+-- Bosses: no command ends or drains one. A boss's own death handler, BP_BossBase.NotifyonDeath, bound to
+-- its health component's OnDeath, doesn't look at who killed it: it adds to the profile's Stats and, on
+-- the host, unlocks the boss's trophy (RE-P039). Every boss is of a class derived from BP_BossBase; the
+-- game's files have eight: the five story bosses, the Judge's turrets, Theia and the Tower's boss. An
+-- enemy is a boss when its class is one of them, when the game's own IsBoss says so, or when it is a
+-- BP_BossBase by IsA or by the names up its class chain. While the base class isn't loaded no class
+-- derived from it is, so the eight names and IsBoss are enough then. An enemy whose class can't be read,
+-- or that neither class check can be made on, is left alone as well: a check that fails never ends one
+-- (0.6.0 asked IsBoss alone and ended an enemy when that call failed).
+local BOSS_BASE = "/Game/Gameplay/Enemies/00_Shared/Bosses/BP_BossBase.BP_BossBase_C"
+-- The eight, by the names md_spawnlist has (RE-169); the two it doesn't list by class.
+local BOSS_CLASSES = { BP_FogBoss_C = "Phrike", BP_ReaperBoss_C = "Ixion", BP_JudgeBoss_C = "Nemesis",
+    BP_JudgeTurret_C = "BP_JudgeTurret", BP_Musician_C = "Hyperion", BP_Guardian_C = "Ophion",
+    BP_TheiaBoss_C = "BP_TheiaBoss", BP_TTBoss_C = "Algos", BP_BossBase_C = "BP_BossBase" }
+
+-- For an enemy to leave alone, the name to show and true for a boss, false when it couldn't be checked;
+-- nil for any other enemy. Base is the BP_BossBase class, Find(BOSS_BASE), looked up once by the caller:
+-- nil while it isn't loaded.
+local function BossName(Enemy, Base)
+    local Class, Name = nil, nil
+    pcall(function()
+        Class = Enemy:GetClass()
+        Name = TextOf(Class:GetFName())
+    end)
+    if type(Name) ~= "string" or Name == "" then return "unreadable", false end
+    if BOSS_CLASSES[Name] then return BOSS_CLASSES[Name], true end
+    local Short = (Name:gsub("_C$", ""))
+    local Said = false
+    pcall(function() Said = Enemy:IsBoss() == true end)
+    if Said then return Short, true end
+    if not Base then return nil end
+    local Ok, Is = pcall(function() return Enemy:IsA(Base) end)
+    if Ok and type(Is) == "boolean" then
+        if Is then return Short, true end
+        return nil
+    end
+    local Derived = nil -- true or false once the chain is read to its end
+    pcall(function()
+        local K = Class
+        for _ = 1, 64 do
+            if not Valid(K) then
+                Derived = false
+                return
+            end
+            if TextOf(K:GetFName()) == "BP_BossBase_C" then
+                Derived = true
+                return
+            end
+            K = K:GetSuperStruct()
+        end
+    end)
+    if Derived == nil then return Short, false end
+    if Derived then return Short, true end
+    return nil
+end
+
+-- "A, B x2": each name once, in the order first seen, with its count when more than one.
+local function Tally(Names)
+    local Order, Count = {}, {}
+    for _, N in ipairs(Names) do
+        if not Count[N] then Order[#Order + 1] = N end
+        Count[N] = (Count[N] or 0) + 1
+    end
+    for i, N in ipairs(Order) do
+        if Count[N] > 1 then Order[i] = N .. " x" .. Count[N] end
+    end
+    return table.concat(Order, ", ")
+end
+
+-- What a command left alone, for the end of its console line.
+local function LeftAlone(Bosses, Unchecked)
+    local Text = ""
+    if #Bosses > 0 then Text = string.format("; %s left alone: %s", #Bosses == 1 and "boss" or "bosses", Tally(Bosses)) end
+    if #Unchecked > 0 then Text = Text .. "; not ended, the class could not be checked: " .. Tally(Unchecked) end
+    return Text
+end
+
+-- For megadebug_info: the boss check's two class checks tried on your own character, which is no boss,
+-- so a launch shows whether this UE4SS answers them without a boss in reach: IsA against the
+-- character's own class, and its class chain read to its end.
+local function BossProbe(Ar)
+    local Pawn = PawnOf(Controller())
+    if not Pawn then
+        Out(Ar, "boss check: no character to try it on (start a cycle)")
+        return
+    end
+    local Class = nil
+    pcall(function() Class = Pawn:GetClass() end)
+    local Ok, Is = pcall(function() return Pawn:IsA(Class) end)
+    local Steps = nil
+    pcall(function()
+        local K = Class
+        for i = 1, 64 do
+            if not Valid(K) then
+                Steps = i - 1
+                return
+            end
+            K = K:GetSuperStruct()
+        end
+    end)
+    local Base = Find(BOSS_BASE)
+    Out(Ar, string.format("boss check: BP_BossBase %s; IsA %s; class chain %s; your character %s",
+        Base and "loaded" or "not loaded (so no boss class is)", (Ok and Is == true) and "works" or "doesn't answer",
+        (Steps and Steps > 0) and string.format("read, %d classes", Steps) or "not readable",
+        BossName(Pawn, Base) and "counts as a boss or unchecked: md_killall and md_onehit would leave enemies alone"
+            or "is no boss"))
 end
 
 -- KillAllEnemies, the cheat 0.2.0 to 0.5.0 sent, works out a room index and passes it to an empty
 -- function (RE-194), so it never killed anything. Each live enemy's health component's Die ends it
--- instead, as Str4ng3's mod does. Bosses are left alone, and nothing happens during a boss fight: a boss
--- ended this way would count as beaten, with its story progress and trophy.
+-- instead, as Str4ng3's mod does. Bosses are left alone (BossName), and nothing happens during a boss
+-- fight. Die makes the enemy its own killer, so the player's kill handler doesn't run: no kill
+-- statistics, and no EliteKill or co-op elite flag (RE-P039). In the Tower a room emptied this way would
+-- set the profile flags CleanRoom, CleanRoomMelee, QuickKill or BossSurviver (RE-P039); md_killall is
+-- refused there, as every command that changes play is.
 local function KillAll(Ar)
     if Refused(Ar) then return end
     local Manager = EnemyManager()
@@ -879,15 +1003,18 @@ local function KillAll(Ar)
     local Fight = false
     pcall(function() Fight = Manager:IsBossFightInProgress() == true end)
     if Fight then
-        Out(Ar, "md_killall: not during a boss fight (a boss ended this way would count as beaten)")
+        Out(Ar, "md_killall: not during a boss fight (a boss's death unlocks its trophy and writes your profile's statistics)")
         return
     end
-    local Killed, Bosses, Failed = 0, 0, 0
+    local Base = Find(BOSS_BASE)
+    local Killed, Failed, Bosses, Unchecked = 0, 0, {}, {}
     for _, Enemy in ipairs(EnemiesNow() or {}) do
         local H, Left = HealthLeft(Enemy)
         if H and Left and Left > 0 then
-            if IsBoss(Enemy) then
-                Bosses = Bosses + 1
+            local Name, Boss = BossName(Enemy, Base)
+            if Name then
+                local Into = Boss and Bosses or Unchecked
+                Into[#Into + 1] = Name
             elseif pcall(function() H:Die() end) then
                 Killed = Killed + 1
             else
@@ -896,16 +1023,15 @@ local function KillAll(Ar)
         end
     end
     Out(Ar, string.format("md_killall: %d enem%s ended%s%s", Killed, Killed == 1 and "y" or "ies",
-        Bosses > 0 and string.format(", %d boss%s left alone", Bosses, Bosses == 1 and "" or "es") or "",
-        Failed > 0 and string.format(", %d failed (Die)", Failed) or ""))
+        Failed > 0 and string.format(", %d failed (Die)", Failed) or "", LeftAlone(Bosses, Unchecked)))
 end
 
 -- md_enemygod and md_onehit: one runs at a time, over the enemies there are now and, every second, over
 -- the ones that came since, from the enemy manager's list. Enemy god mode is the health component's own
 -- switch (ChangeGodMode), the one md_god uses on you; one-hit drains each enemy to 0.01 health
 -- (HealthComponent:Drain with the game's own damage type), so the next hit ends it. Both are Str4ng3's
--- way. One-hit leaves bosses alone, as md_killall does. Both stop by themselves in the daily challenge
--- and the Tower.
+-- way. One-hit leaves bosses alone, as md_killall does (BossName): its next hit would end one. Both stop
+-- by themselves in the daily challenge and the Tower.
 local EnemyMode = nil   -- "god" or "onehit" while one runs
 local GodGiven = {}     -- [address] = true for an enemy md_enemygod gave god mode; only addresses are kept
 local SweepRunning = false
@@ -913,7 +1039,8 @@ local SweepRunning = false
 local function SweepOnce()
     local List = EnemiesNow() or {}
     local DamageType = Find(DAMAGE_TYPE)
-    local Changed = 0
+    local Base = Find(BOSS_BASE)
+    local Changed, Bosses, Unchecked = 0, {}, {}
     for _, Enemy in ipairs(List) do
         local H, Left = HealthLeft(Enemy)
         if H and Left and Left > 0 then
@@ -924,9 +1051,15 @@ local function SweepOnce()
                     pcall(function() GodGiven[Enemy:GetAddress()] = true end)
                     Changed = Changed + 1
                 end
-            elseif EnemyMode == "onehit" and DamageType and Left > 0.011 and not IsBoss(Enemy) then
+            elseif EnemyMode == "onehit" and DamageType and Left > 0.011 then
+                local Name, Boss = BossName(Enemy, Base)
                 local Raw = nil
-                pcall(function() Raw = tonumber(H:GetRawMaxHealth()) end)
+                if Name then
+                    local Into = Boss and Bosses or Unchecked
+                    Into[#Into + 1] = Name
+                else
+                    pcall(function() Raw = tonumber(H:GetRawMaxHealth()) end)
+                end
                 -- A raw maximum of 1 is the component's own default: the enemy's settings aren't in yet.
                 if Raw and Raw > 1 and pcall(function() H:Drain(Left - 0.01, DamageType) end) then
                     Changed = Changed + 1
@@ -934,7 +1067,7 @@ local function SweepOnce()
             end
         end
     end
-    return Changed, #List
+    return Changed, #List, Bosses, Unchecked
 end
 
 -- Off again on the enemies there are now; the ones that died are gone, and no enemy object is kept.
@@ -987,12 +1120,12 @@ local function EnemySwitch(Ar, Mode)
     if EnemyMode == "god" then TakeGodOff() end
     if EnemyMode then Out(Ar, (EnemyMode == "god" and "md_enemygod" or "md_onehit") .. " switched off for " .. Command) end
     EnemyMode = Mode
-    local Changed, Total = SweepOnce()
+    local Changed, Total, Bosses, Unchecked = SweepOnce()
     if Mode == "god" then
         Out(Ar, string.format("enemies invulnerable: on, %d of %d now; new ones too, every second, until md_enemygod again", Changed, Total))
     else
-        Out(Ar, string.format("one-hit kills: on, %d of %d enemies drained to 0.01 health now; new ones too, every second, "
-            .. "until md_onehit again (bosses left alone)", Changed, Total))
+        Out(Ar, string.format("one-hit kills: on, %d of %d enemies drained to 0.01 health now, never a boss; new ones too, "
+            .. "every second, until md_onehit again%s", Changed, Total, LeftAlone(Bosses, Unchecked)))
     end
     if not SweepRunning then
         SweepRunning = true
@@ -1555,6 +1688,75 @@ local function Describe(E)
         Reason and (" - never spawned: " .. Reason) or (E.profile and (" - writes your profile: " .. E.profile) or ""))
 end
 
+-- An enemy by its class path (0.7.0), for the classes md_spawnlist doesn't have: the seventeen the game
+-- never spawns, among them (RE-P059). It takes /Game/A/BP_X.BP_X_C (the class), /Game/A/BP_X.BP_X (the
+-- Blueprint), /Game/A/BP_X (its package) and the list's own Blueprint'/Game/A/BP_X.BP_X' form. The
+-- package and the Blueprint's name; nil and why for a /Game/ path that doesn't fit; nil for other text.
+local function PathParts(Text)
+    local T = tostring(Text):match("^%s*(.-)%s*$")
+    T = T:match("^%a+'(.*)'$") or T
+    if T:sub(1, 6) ~= "/Game/" then return nil end
+    local Package, Object = T:match("^(/Game/[%w_/]+)%.([%w_]+)$")
+    if not Package then Package = T:match("^(/Game/[%w_/]+)$") end
+    if not Package or Package:find("//", 1, true) or Package:sub(-1) == "/" then
+        return nil, "\"" .. T .. "\" is not a class path: /Game/<folders>/BP_X.BP_X_C"
+    end
+    local Name = Package:match("([^/]+)$")
+    if Object and Object ~= Name and Object ~= Name .. "_C" then
+        return nil, string.format("%s.%s: a Blueprint's class is named after its package, %s.%s_C", Package, Object, Package, Name)
+    end
+    return Package, Name
+end
+
+-- Why a class is not spawned by its path, or nil. Only an enemy is: its class chain, read as the boss
+-- check reads it, reaches the game's enemy base, EnemyBase, the class the developer menu fills its own
+-- spawn list from (RE-P059). And no boss: none of the eight boss classes nor BP_BossBase, whose death
+-- handler unlocks a trophy whoever ends the boss (RE-P039). A chain that can't be read to its end is no.
+local function NotSpawnable(Class)
+    local Chain, Ended = {}, false
+    pcall(function()
+        local K = Class
+        for _ = 1, 64 do
+            if not Valid(K) then
+                Ended = true
+                return
+            end
+            Chain[#Chain + 1] = TextOf(K:GetFName())
+            K = K:GetSuperStruct()
+        end
+    end)
+    if not Ended or #Chain == 0 then return "its class chain could not be read, so it can't be checked" end
+    local Enemy = false
+    for _, N in ipairs(Chain) do
+        if BOSS_CLASSES[N] then
+            return "a boss (" .. BOSS_CLASSES[N] .. "): a boss's own death handler unlocks its trophy whoever ends it (RE-P039)"
+        end
+        if N == "EnemyBase" then Enemy = true end
+    end
+    if not Enemy then return "not an enemy: its class chain (" .. table.concat(Chain, " < ") .. ") has no EnemyBase" end
+    return nil
+end
+
+-- md_spawn's entry for a class path: the class loaded and checked, named as md_spawnlist names it when
+-- the list has it (BP_CD_Turret, refused there by name for the menu's blacklist), and the Blueprint'...'
+-- form the cheat manager's SpawnActor takes. Nil and why not.
+local function PathEntry(Package, Name)
+    local Class, Why = ClassOf(Package)
+    if not Class then
+        return nil, string.format("%s.%s_C could not be loaded%s", Package, Name, Why and ("; " .. Why) or "")
+    end
+    local No = NotSpawnable(Class)
+    if No then return nil, Name .. " is not spawned: " .. No end
+    local Display = Name
+    for _, E in ipairs(List()) do
+        if E.class == Name then
+            Display = E.name
+            break
+        end
+    end
+    return { kind = "enemy", name = Display, class = Name, bypath = true, blueprint = "Blueprint'" .. Package .. "." .. Name .. "'" }
+end
+
 local function Spawn(Ar, Rest)
     local Words = Split(Rest)
     local Count, Anyway, Mult = 1, false, nil
@@ -1573,32 +1775,48 @@ local function Spawn(Ar, Rest)
     end
     local Name = table.concat(Words, " ")
     if Name == "" then
-        Out(Ar, "md_spawn NAME [COUNT] [xN] [anyway]; md_spawnlist shows the names")
+        Out(Ar, "md_spawn NAME [COUNT] [xN] [anyway], or an enemy's class path for NAME; md_spawnlist shows the names")
         return
     end
     if Count < 1 or Count > 10 then
         Out(Ar, "md_spawn spawns 1 to 10 at once")
         return
     end
-    local Found = Matches(Name)
-    if #Found == 0 then
-        Out(Ar, "nothing called \"" .. Name .. "\"; md_spawnlist shows the names")
+    local E
+    local Package, PathName = PathParts(Name)
+    if Package then
+        local Why
+        E, Why = PathEntry(Package, PathName)
+        if not E then
+            Out(Ar, Why)
+            return
+        end
+        Out(nil, string.format("md_spawn by class path: %s (%s.%s_C), not from md_spawnlist; whether it works is what this "
+            .. "spawn shows (RE-P059), and it may act oddly outside its own biome", E.name, Package, E.class))
+    elseif PathName then
+        Out(Ar, PathName)
         return
-    end
-    if #Found > 1 then
-        Out(Ar, string.format("\"%s\" means %d entries; give one's name or class:", Name, #Found))
-        for i = 1, math.min(#Found, 12) do Out(Ar, "  " .. Describe(Found[i])) end
-        if #Found > 12 then Out(Ar, string.format("  and %d more", #Found - 12)) end
-        return
-    end
-    local E = Found[1]
-    if Never(E) then
-        Out(Ar, E.name .. " is never spawned: " .. Never(E))
-        return
-    end
-    if E.profile and not Anyway then
-        Out(Ar, E.name .. " writes to your profile when you collect it (" .. E.profile .. "); add \"anyway\" to spawn it")
-        return
+    else
+        local Found = Matches(Name)
+        if #Found == 0 then
+            Out(Ar, "nothing called \"" .. Name .. "\"; md_spawnlist shows the names, or give an enemy's class path")
+            return
+        end
+        if #Found > 1 then
+            Out(Ar, string.format("\"%s\" means %d entries; give one's name or class:", Name, #Found))
+            for i = 1, math.min(#Found, 12) do Out(Ar, "  " .. Describe(Found[i])) end
+            if #Found > 12 then Out(Ar, string.format("  and %d more", #Found - 12)) end
+            return
+        end
+        E = Found[1]
+        if Never(E) then
+            Out(Ar, E.name .. " is never spawned: " .. Never(E))
+            return
+        end
+        if E.profile and not Anyway then
+            Out(Ar, E.name .. " writes to your profile when you collect it (" .. E.profile .. "); add \"anyway\" to spawn it")
+            return
+        end
     end
     if Mult and (E.kind ~= "enemy" or Mult < 0.1 or Mult > XN_MAX) then
         Out(Ar, E.kind ~= "enemy" and "xN is for enemies only" or string.format("xN takes 0.1 to %d", XN_MAX))
@@ -1799,12 +2017,12 @@ local function Give(Ar, Rest)
     local Given = 0
     local Owner = FullName(PawnOf(Controller()))
     local function Step(i)
-        local Why = ScoredMode()
+        local Stop = ScoredMode()
         local Now = PawnOf(Controller())
-        if Why or not Now or FullName(Now) ~= Owner then
+        if Stop or not Now or FullName(Now) ~= Owner then
             Giving = nil
             Out(nil, string.format("md_give %s: stopped after %d of %d (%s)", E.name, i - 1, Count,
-                Why or "your character was replaced"))
+                Stop or "your character was replaced"))
             return
         end
         GiveOne(E, Class, Path, Owner, function(Ok, Detail)
@@ -2142,7 +2360,10 @@ Command("md_relay", function(Ar, Rest) Relay(Ar, Rest) end)
 Command("md_biome", function(Ar, Rest) GoToBiome(Ar, Rest) end)
 Command("md_unstuck", function(Ar, Rest) Unstuck(Ar, Rest) end)
 Command("megadebug", function(Ar) Toggle(Ar) end)
-Command("megadebug_info", function(Ar) Info(Ar) end)
+Command("megadebug_info", function(Ar)
+    Info(Ar)
+    BossProbe(Ar)
+end)
 
 -- Key callbacks run off the game thread; the calls themselves must happen on it (closing the menu from a
 -- key callback crashed Str4ng3's game until it moved there). The game stands still while the menu builds,

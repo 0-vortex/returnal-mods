@@ -252,6 +252,179 @@ function Seeds.Pick(Norm, Layouts, Generator, Folder)
     return nil, "random"
 end
 
+-- The Tower (0.9.0) --------------------------------------------------------------------------------
+-- Each Tower section is a biome load of its own, drawn at its elevator (RE-P042). Phase 1 has a
+-- generator of its own in TimelessTower (13); phases 2 and 3 have theirs in TimelessTower_Open (14), and
+-- phase 3's serves every phase from 3 on. The table srk_tower_layouts.lua has srk_layouts.lua's shape:
+-- each generator's folder flags (RE-P043) and each folder's seeds. Names: the log's and the overlay's.
+Seeds.TOWER = {
+    { name = "Tower phase 1",  generator = "TimelessTower_Phase1", class = "BP_AngenLevelGen_TimelessTower_Phase1_C", ebiome = 13 },
+    { name = "Tower phase 2",  generator = "TimelessTower_Phase2", class = "BP_AngenLevelGen_TimelessTower_Phase2_C", ebiome = 14 },
+    { name = "Tower phase 3+", generator = "TimelessTower_Phase3", class = "BP_AngenLevelGen_TimelessTower_Phase3_C", ebiome = 14 },
+}
+
+-- tower.layouts' lists in climb order, and the generator whose layouts each one takes: later is for
+-- every phase from 4 on.
+Seeds.TOWER_LISTS = {
+    { key = "phase1", generator = "TimelessTower_Phase1" },
+    { key = "phase2", generator = "TimelessTower_Phase2" },
+    { key = "phase3", generator = "TimelessTower_Phase3" },
+    { key = "later",  generator = "TimelessTower_Phase3" },
+}
+
+-- A Tower generator by its class name, exactly, or by its generator name; nil for every other.
+function Seeds.TowerOfClass(ClassName)
+    for _, T in ipairs(Seeds.TOWER) do
+        if T.class == ClassName then return T end
+    end
+    return nil
+end
+
+function Seeds.TowerOfGenerator(Generator)
+    for _, T in ipairs(Seeds.TOWER) do
+        if T.generator == Generator then return T end
+    end
+    return nil
+end
+
+-- A Tower section's phase and list, from its generator, the phase of the section before it (Last; nil
+-- when there was none since the Tower was entered or SpeedrunKit started) and the game's TTPhaseCount
+-- (Counter, 0 for phase 1; nil if unread). Phase 1's and phase 2's generators say their phase. Phase 3's
+-- generator serves every phase from 3 on: after phase 2 it is phase 3, after phase N (3 or more) phase
+-- N + 1. With no phase before it, the game's counter tells, raised before the generator is made (RE-P044),
+-- when it fits phase 3's generator (2 or more); else it is a phase from 4 on, returned as nil. Returns the
+-- phase (or nil) and the key of the list in tower.layouts.
+function Seeds.TowerSection(Last, Generator, Counter)
+    if Generator == "TimelessTower_Phase1" then return 1, "phase1" end
+    if Generator == "TimelessTower_Phase2" then return 2, "phase2" end
+    local Phase = nil
+    if math.type(Last) == "integer" and Last >= 2 then
+        Phase = Last + 1
+    elseif math.type(Counter) == "integer" and Counter >= 2 then
+        Phase = Counter + 1
+    end
+    return Phase, Phase == 3 and "phase3" or "later"
+end
+
+-- A set's tower.layouts, checked against the Tower's layout table:
+-- { on = true or false, lists = { [list key] = { [folder] = { seed, ... } in the set's order } } }, and the
+-- warnings. Each list takes one seed or a list of seeds; a seed goes to the folders of its phase's
+-- generator that hold it, so one list can name seeds for both folders and the profile's flags pick
+-- among them at each section. enabled = false keeps the seeds in the file and leaves the Tower's layouts
+-- to the game, as seeds.enabled does. No layouts gives nil.
+function Seeds.TowerNormalize(Raw, Layouts)
+    local Warnings = {}
+    local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
+    if Raw == nil then return nil, Warnings end
+    if type(Raw) ~= "table" then
+        Warn("tower.layouts must be a table, not %s; the Tower's layouts are left to the game", type(Raw))
+        return nil, Warnings
+    end
+    local Norm = { on = true, lists = {} }
+    local Keys = { "enabled" }
+    for i, L in ipairs(Seeds.TOWER_LISTS) do Keys[i + 1] = L.key end
+    local Seen = {}
+    for _, K in ipairs(SortedKeys(Raw)) do
+        local V = Raw[K]
+        local List = nil
+        for _, L in ipairs(Seeds.TOWER_LISTS) do
+            if type(K) == "string" and Key(K) == L.key then List = L end
+        end
+        if type(K) == "string" and Key(K) == "enabled" then
+            if type(V) == "boolean" then
+                Norm.on = V
+            else
+                Norm.on = false
+                Warn("tower.layouts.enabled must be true or false, not %s; the Tower's layouts are left to the game", tostring(V))
+            end
+        elseif not List then
+            Warn("tower.layouts: unknown key %q (keys: %s); ignored", tostring(K), table.concat(Keys, ", "))
+        elseif Seen[List.key] then
+            Warn("tower.layouts: %s is given twice; one of them is used", List.key)
+        elseif type(V) == "table" and #V == 0 then
+            Seen[List.key] = true
+            Warn("tower.layouts.%s must be a seed or a list of seeds; ignored", List.key)
+        else
+            Seen[List.key] = true
+            local Pools = Norm.lists[List.key] or {}
+            Norm.lists[List.key] = Pools
+            for _, Seed in ipairs(type(V) == "table" and V or { V }) do
+                if math.type(Seed) ~= "integer" then
+                    Warn("tower.layouts.%s: %s is not a whole number; ignored", List.key, tostring(Seed))
+                elseif Seed < 1 or Seed > Seeds.MAX_SEED then
+                    Warn("tower.layouts.%s: %d is not between 1 and %d; ignored", List.key, Seed, Seeds.MAX_SEED)
+                else
+                    local In = Seeds.FoldersOf(Layouts, List.generator, Seed)
+                    if #In == 0 then
+                        local Elsewhere = nil
+                        for _, T in ipairs(Seeds.TOWER) do
+                            if T.generator ~= List.generator and #Seeds.FoldersOf(Layouts, T.generator, Seed) > 0 then Elsewhere = T.name end
+                        end
+                        Warn("tower.layouts.%s: %d is not a layout of %s%s; ignored", List.key, Seed,
+                            Seeds.TowerOfGenerator(List.generator).name, Elsewhere and (" (it is one of " .. Elsewhere .. ")") or "")
+                    end
+                    for _, Folder in ipairs(In) do
+                        local Pool = Pools[Folder] or {}
+                        Pools[Folder] = Pool
+                        local Again = false
+                        for _, Had in ipairs(Pool) do Again = Again or Had == Seed end
+                        if Again then
+                            Warn("tower.layouts.%s: %d is given twice; it counts once", List.key, Seed)
+                        else
+                            Pool[#Pool + 1] = Seed
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return Norm, Warnings
+end
+
+-- A seed of Pool (a list of seeds), drawn with Random(n) (1 to n; math.random unless given). With Bag, a
+-- table kept from one draw to the next, each seed of Pool comes once before any comes again, so a long
+-- list gives that many different layouts in a row. Avoid, the seed of the section before, is passed over
+-- while there is another to draw; when it is the last of its round, the next round starts at once with
+-- it still in. nil for an empty or missing Pool.
+function Seeds.TowerDraw(Pool, Bag, Random, Avoid)
+    if type(Pool) ~= "table" or #Pool == 0 then return nil end
+    local Left = Pool
+    if type(Bag) == "table" then
+        if #Bag == 0 then
+            for i, Seed in ipairs(Pool) do Bag[i] = Seed end
+        end
+        Left = Bag
+    end
+    local function Choices()
+        local Out = {}
+        for i, Seed in ipairs(Left) do
+            if Seed ~= Avoid then Out[#Out + 1] = i end
+        end
+        return Out
+    end
+    local Places = Choices()
+    if #Places == 0 and Left == Bag and #Pool > 1 then
+        local In = {}
+        for _, Seed in ipairs(Bag) do In[Seed] = true end
+        for _, Seed in ipairs(Pool) do
+            if not In[Seed] then Bag[#Bag + 1] = Seed end
+        end
+        Places = Choices()
+    end
+    if #Places == 0 then
+        for i = 1, #Left do Places[i] = i end
+    end
+    local Pick = 1
+    if #Places > 1 then
+        local Ok, Drawn = pcall(Random or math.random, #Places)
+        if Ok and math.type(Drawn) == "integer" and Drawn >= 1 and Drawn <= #Places then Pick = Drawn end
+    end
+    local Index = Places[Pick]
+    local Seed = Left[Index]
+    if Left == Bag then table.remove(Bag, Index) end
+    return Seed
+end
+
 -- The layout cache's last load status (what LayoutCheck's biome_cache prints), such as
 -- "CrimsonDesert_TE_C/000/xx0/2513707001" or "Citadel_C/0/1139245447":
 -- { generator, folder, variant, seed }, { error = Text } for a failed load, or nil.

@@ -7,8 +7,10 @@
 -- shipped rules sets return, by name (default, glitched, glitchless, template, tower); their tests run only then.
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
 -- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, and Nemesis srk_nemesis, likewise.
+-- TowerLayouts is srk_tower_layouts, the Tower's layout table; the checks of the set tower's layouts run with it.
+-- EpochText is the text of a file beside the scripts.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -392,6 +394,91 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
         -- The game compares flag names without regard to case (review, finding 7).
         Check("seeds: folder ignores case", Seeds.Folder({ "CitadelFirstplay" }, { CitadelFirstPlay = true }) == "1")
 
+        -- The Tower (0.9.0), on a small made-up table: phase 1 has folders 10 and 00, phase 3 folder 10.
+        local TL = { generators = {
+            TimelessTower_Phase1 = { order = { "TTPersistentStage1", "TT_Trailer_Run" }, folders = {
+                ["00"] = { count = 1, seeds = "00000005" }, ["10"] = { count = 2, seeds = "0000000a" .. "00000014" } } },
+            TimelessTower_Phase3 = { order = { "TTPersistentStage2", "TT_Trailer_Run" }, folders = {
+                ["10"] = { count = 3, seeds = "0000001e" .. "00000028" .. "00000032" } } } } }
+        Check("tower: generators by class", Seeds.TowerOfClass("BP_AngenLevelGen_TimelessTower_Phase2_C").generator == "TimelessTower_Phase2"
+            and Seeds.TowerOfClass("BP_AngenLevelGen_AlienForest_C") == nil and Seeds.TowerOfClass(nil) == nil)
+        Check("tower: generators by name", Seeds.TowerOfGenerator("TimelessTower_Phase3").ebiome == 14
+            and Seeds.TowerOfGenerator("TimelessTower_Phase1").ebiome == 13 and Seeds.TowerOfGenerator("Citadel") == nil)
+        local function Section(Last, Generator)
+            local Phase, List = Seeds.TowerSection(Last, Generator)
+            return tostring(Phase) .. " " .. List
+        end
+        Check("tower: phases 1 and 2 by their generators", Section(nil, "TimelessTower_Phase1") == "1 phase1"
+            and Section(7, "TimelessTower_Phase1") == "1 phase1" and Section(1, "TimelessTower_Phase2") == "2 phase2")
+        Check("tower: phase 3's generator after phase 2 is phase 3", Section(2, "TimelessTower_Phase3") == "3 phase3")
+        Check("tower: phase 3's generator after phase 3 or later is the next phase", Section(3, "TimelessTower_Phase3") == "4 later"
+            and Section(9, "TimelessTower_Phase3") == "10 later")
+        Check("tower: phase 3's generator with no phase before it is later", Section(nil, "TimelessTower_Phase3") == "nil later"
+            and Section(1, "TimelessTower_Phase3") == "nil later")
+        local function Counted(Last, Counter)
+            local Phase, List = Seeds.TowerSection(Last, "TimelessTower_Phase3", Counter)
+            return tostring(Phase) .. " " .. List
+        end
+        Check("tower: with no phase before it, the game's counter tells", Counted(nil, 2) == "3 phase3" and Counted(nil, 5) == "6 later"
+            and Counted(1, 3) == "4 later")
+        Check("tower: a counter that doesn't fit phase 3's generator is not used", Counted(nil, 1) == "nil later"
+            and Counted(nil, 0) == "nil later" and Counted(nil, 2.5) == "nil later")
+        Check("tower: SpeedrunKit's count wins over the counter", Counted(2, 7) == "3 phase3" and Counted(4, 2) == "5 later")
+        local TN, TW = Seeds.TowerNormalize({ phase1 = { 10, 5, 20 }, Later = 40 }, TL)
+        Check("tower: layouts by folder, in the set's order", TN ~= nil and TN.on and #TW == 0
+            and table.concat(TN.lists.phase1["10"], ",") == "10,20" and table.concat(TN.lists.phase1["00"], ",") == "5"
+            and table.concat(TN.lists.later["10"], ",") == "40" and TN.lists.phase2 == nil, TW[1])
+        TN, TW = Seeds.TowerNormalize({ phase1 = { 10, 10, 30, 99, 1.5, -1 }, phase3 = { 5 }, phase4 = { 30 }, phase2 = {} }, TL)
+        Check("tower: what the layouts ignore", TN ~= nil and table.concat(TN.lists.phase1["10"], ",") == "10"
+            and TN.lists.phase3["10"] == nil and #TW == 8
+            and AnyWarning(TW, "phase1: 10 is given twice") and AnyWarning(TW, "phase1: 30 is not a layout of Tower phase 1 (it is one of Tower phase 3+)")
+            and AnyWarning(TW, "phase1: 99 is not a layout of Tower phase 1; ignored") and AnyWarning(TW, "1.5 is not a whole number")
+            and AnyWarning(TW, "-1 is not between 1") and AnyWarning(TW, "phase3: 5 is not a layout of Tower phase 3+ (it is one of Tower phase 1)")
+            and AnyWarning(TW, "unknown key \"phase4\"") and AnyWarning(TW, "phase2 must be a seed or a list of seeds"), table.concat(TW, " | "))
+        TN, TW = Seeds.TowerNormalize({ enabled = false, phase1 = 10 }, TL)
+        Check("tower: layouts off", TN ~= nil and TN.on == false and #TW == 0 and table.concat(TN.lists.phase1["10"], ",") == "10")
+        TN, TW = Seeds.TowerNormalize({ enabled = "no" }, TL)
+        Check("tower: layouts off by a wrong switch", TN ~= nil and TN.on == false and AnyWarning(TW, "enabled must be true or false"))
+        TN, TW = Seeds.TowerNormalize(7, TL)
+        Check("tower: layouts that are no table", TN == nil and AnyWarning(TW, "tower.layouts must be a table"))
+        Check("tower: no layouts", Seeds.TowerNormalize(nil, TL) == nil)
+        Check("tower: a draw from one seed, none, or a missing list", Seeds.TowerDraw({ 7 }) == 7 and Seeds.TowerDraw({}) == nil
+            and Seeds.TowerDraw(nil, {}) == nil)
+        Check("tower: a draw by the random number", Seeds.TowerDraw({ 1, 2, 3 }, nil, function() return 3 end) == 3
+            and Seeds.TowerDraw({ 1, 2, 3 }, nil, function() return 9 end) == 1)
+        local Bag, Got = {}, {}
+        for i = 1, 6 do Got[i] = Seeds.TowerDraw({ 1, 2, 3 }, Bag, function(N) return N end) end
+        Check("tower: a bag hands out every seed once before any comes again", table.concat(Got, ",") == "3,2,1,3,2,1", table.concat(Got, ","))
+        local Many = {}
+        for i = 1, 48 do Many[i] = i end
+        local Once, Repeats = {}, 0
+        Bag = {}
+        for _ = 1, 48 do
+            local S = Seeds.TowerDraw(Many, Bag)
+            if Once[S] then Repeats = Repeats + 1 end
+            Once[S] = true
+        end
+        Check("tower: 48 seeds give 48 different layouts in a row", Repeats == 0 and #Bag == 0, Repeats)
+        -- Avoid: the section before's seed does not come twice in a row while the list has another.
+        Bag = { 1, 2, 3 }
+        Check("tower: a draw passes over the seed to avoid", Seeds.TowerDraw({ 1, 2, 3 }, Bag, function(N) return N end, 3) == 2
+            and table.concat(Bag, ",") == "1,3")
+        Bag = { 3 }
+        local Next = Seeds.TowerDraw({ 1, 2, 3 }, Bag, function() return 1 end, 3)
+        Check("tower: with only the seed to avoid left, the next round starts with it still in", Next == 1
+            and table.concat(Bag, ",") == "3,2", tostring(Next) .. " " .. table.concat(Bag, ","))
+        Check("tower: a one-seed list gives its seed even to avoid", Seeds.TowerDraw({ 7 }, {}, nil, 7) == 7
+            and Seeds.TowerDraw({ 7 }, nil, nil, 7) == 7)
+        Check("tower: no bag, the seed to avoid is passed over", Seeds.TowerDraw({ 4, 5 }, nil, function(N) return N end, 5) == 4)
+        Repeats, Bag = 0, {}
+        local Last = nil
+        for _ = 1, 200 do
+            local S = Seeds.TowerDraw({ 1, 2, 3, 4 }, Bag, nil, Last)
+            if S == Last then Repeats = Repeats + 1 end
+            Last = S
+        end
+        Check("tower: never the same seed twice in a row from a longer list", Repeats == 0, Repeats)
+
         -- Outcome: when a load is over, and its log line (review, findings 1 to 4).
         local AF = Seeds.BiomeOfId(1)
         local F = { biome = AF, folder = "000000000000", seed = 1011824799, source = "set" }
@@ -445,6 +532,50 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
         local Nothing = Overlay.Compose("minimal", {})
         Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
         Check("overlay: none", Overlay.Compose("none", Full) == "")
+        local Plain = "-17833:4c0ebd"
+        Check("overlay: s1", Overlay.Encode(Plain, "greek") == "ωβθιδδ·εναομξ", Overlay.Encode(Plain, "greek"))
+        Check("overlay: s2", Overlay.Encode(Plain, "cyrillic") == "югпфжж·зщбышъ", Overlay.Encode(Plain, "cyrillic"))
+        Check("overlay: s3", Overlay.Encode(Plain, "shapes") == "▬●▼◁■■▪△◊○◉▶◆", Overlay.Encode(Plain, "shapes"))
+        Check("overlay: s4", Overlay.Encode(Plain, "box") == "═┓┻╋┛┛║┣╗┏╝╔╚", Overlay.Encode(Plain, "box"))
+        Check("overlay: s5", Overlay.Encode(Plain, "digits") == Plain and Overlay.Encode(Plain, nil) == Plain)
+        Check("overlay: s6", #Overlay.STAMP_ALPHABETS[1].list == 18 and #Overlay.STAMP_ALPHABETS[2].list == 18
+            and #Overlay.STAMP_ALPHABETS[3].list == 18 and #Overlay.STAMP_ALPHABETS[4].list == 18)
+        local SL, SR = Overlay.SplitParts(-17833, "4c0ebd")
+        Check("overlay: s7", SL == "▬●▼◁■■" and SR == "  ┣╗┏╝╔╚", SL .. "|" .. SR)
+        Check("overlay: s8", math.floor(10 * Overlay.SPLIT.ratio + 0.5) == 22
+            and math.floor(8 * Overlay.SPLIT.ratio + 0.5) == 18)
+        Check("overlay: s9", Overlay.Compose("stamp", { session = -17833, check = "4c0ebd", stampAlphabet = "split" })
+            == "▬●▼◁■■  ┣╗┏╝╔╚")
+        local Tested = Overlay.Compose("stamp", { session = -17833, check = "4c0ebd", stampAlphabet = "test" })
+        Check("overlay: s10", Tested == "G ωβθιδδ·εναομξ\nC югпфжж·зщбышъ\nS ▬●▼◁■■▪△◊○◉▶◆\nB ═┓┻╋┛┛║┣╗┏╝╔╚", Tested)
+        Check("overlay: short room names", Overlay.ShortRoom("TT_Combat_25") == "Combat25"
+            and Overlay.ShortRoom("AF_MainpathLarge_00") == "MainpathLarge00" and Overlay.ShortRoom("TT_HospitalBlocker") == "HospitalBlocker"
+            and Overlay.ShortRoom("CD_Asc_Large_01") == "AscLarge01" and Overlay.ShortRoom("Combat") == "Combat"
+            and Overlay.ShortRoom("") == nil and Overlay.ShortRoom(nil) == nil, Overlay.ShortRoom("TT_Combat_25"))
+        local Start = Overlay.SessionEpoch("56193300\n")
+        Check("overlay: s11", Start == 1798185600 and Overlay.SessionEpoch(EpochText) == 1798185600,
+            tostring(Start) .. " " .. tostring(Overlay.SessionEpoch(EpochText)))
+        Check("overlay: s12", Overlay.SessionEpoch(nil) == nil and Overlay.SessionEpoch("") == nil
+            and Overlay.SessionEpoch("x") == nil)
+        Check("overlay: s13", Overlay.Session(1798185600, 1798185600) == 0 and Overlay.Session(1798185600 + 52342.7, 1798185600) == 52342
+            and Overlay.Session(1798185595, 1798185600) == -5 and Overlay.Session(nil, 1798185600) == nil
+            and Overlay.Session(0 / 0, 1798185600) == nil and Overlay.Session(1798185600, nil) == nil)
+        Check("overlay: s14", Overlay.Check(52342, "869cab12", 1798185600) == "4ddd2e"
+            and Overlay.Check(0, "869cab", 1798185600) == "ae9e76" and Overlay.Check(-5, "869CAB", 1798185600) == "3d62df",
+            Overlay.Check(52342, "869cab12", 1798185600))
+        Check("overlay: s15", Overlay.Check(nil, "869cab", 1) == nil and Overlay.Check(5, "-", 1) == nil
+            and Overlay.Check(5, nil, 1) == nil and Overlay.Check(5.5, "869cab", 1) == nil and Overlay.Check(5, "86", 1) == nil
+            and Overlay.Check(5, "869cab", nil) == nil)
+        local Stamped = { version = "0.9.0", set = "glitchless", fingerprint = "869cab12", session = 52342, check = "4ddd2e",
+            state = "rules on" }
+        Check("overlay: s16", Overlay.Compose("minimal", Stamped):find("^SpeedrunKit 0%.9%.0 | glitchless | 869cab\n"
+            .. "52342:4ddd2e\nrules on\n") ~= nil, Overlay.Compose("minimal", Stamped))
+        Check("overlay: s17", Overlay.Compose("stamp", Stamped) == "52342:4ddd2e",
+            Overlay.Compose("stamp", Stamped))
+        Check("overlay: s18", Overlay.Compose("extended", Stamped)
+            :find("^SpeedrunKit 0%.9%.0 | glitchless | 869cab\n52342:4ddd2e\nrules on | warnings ") ~= nil)
+        Check("overlay: s19", Overlay.Compose("stamp", { session = "-" }) == "-:-",
+            Overlay.Compose("stamp", { session = "-" }))
         Check("overlay: a rules file's error, without its folders",
             Overlay.ShortError("could not read C:\\Mods\\SpeedrunKit\\rules\\phase3.lua: C:\\Mods\\SpeedrunKit\\rules\\phase3.lua:101: unexpected symbol near <eof>")
                 == "phase3.lua:101: unexpected symbol near <eof>"
@@ -465,9 +596,30 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
             and Overlay.Compose("extended", { kills = 0, killMinutes = 0 }):find("\nkills 0 | - per min\n", 1, true) ~= nil
             and Overlay.Compose("extended", {}):find("\nkills -\n", 1, true) ~= nil)
         local InTower = Overlay.Compose("minimal", { version = "0.5.2", inTower = true, kills = 12, killMinutes = 4 })
-        Check("overlay: minimal shows the kills in the Tower only", select(2, InTower:gsub("\n", "\n")) == 4
-            and InTower:find("\nkills 12 | 3.0 per min$") ~= nil
+        local function Ends(Text, Tail) return Text:sub(-#Tail) == Tail end
+        Check("overlay: minimal shows the climb and the kills in the Tower only", select(2, InTower:gsub("\n", "\n")) == 5
+            and Ends(InTower, "\nrun - | - -\nphase - | room - | section -\nkills 12 | 3.0 per min")
             and Overlay.Compose("minimal", { kills = 12, killMinutes = 4 }):find("kills", 1, true) == nil, InTower)
+        -- The Tower progress overlay (0.9.0): phase, room and the section's time; splits and the game's counters.
+        local Climb = { inTower = true, kills = 40, killMinutes = 5, tower = { phase = 3, room = 7, section = 151.25,
+            splits = { { phase = 1, seconds = 252.5, kills = 18 }, { phase = 2, seconds = 363, kills = 22 } },
+            time = 766.4, score = 123456, gameKills = 41, rooms = 23, step = 9 } }
+        local Shown = Overlay.Compose("minimal", Climb)
+        Check("overlay: the Tower's phase, room and section", Ends(Shown, "\nphase 3 | room 7 | section 00:02:31.2\nkills 40 | 8.0 per min"), Shown)
+        Shown = Overlay.Compose("extended", Climb)
+        Check("overlay: the Tower's splits and the game's counters", Shown:find("\nphase 3 | room 7 | section 00:02:31.2\n"
+            .. "splits p1 00:04:12.5 18k, p2 00:06:03.0 22k\n", 1, true) ~= nil
+            and Shown:find("\ngame 00:12:46.4 | score 123456 | kills 41 | rooms 23\n  step 9\ncycle ", 1, true) ~= nil, Shown)
+        local Long = { inTower = true, tower = { splits = {} } }
+        for i = 1, 9 do Long.tower.splits[i] = { phase = i, seconds = 60, kills = i } end
+        Shown = Overlay.Compose("extended", Long)
+        Check("overlay: the last six splits", Shown:find("\nsplits p4 00:01:00.0 4k, p5 00:01:00.0 5k, p6 00:01:00.0 6k,\n"
+            .. "  p7 00:01:00.0 7k, p8 00:01:00.0 8k, p9 00:01:00.0 9k\n", 1, true) ~= nil and Shown:find("p3 ", 1, true) == nil, Shown)
+        Shown = Overlay.Compose("extended", { inTower = true })
+        Check("overlay: the Tower's lines with nothing known", Shown:find("\nphase - | room - | section -\nsplits -\n"
+            .. "game - | score - | kills - | rooms - | step -\n", 1, true) ~= nil, Shown)
+        Check("overlay: no Tower lines outside the Tower", Overlay.Compose("extended", { tower = Climb.tower }):find("phase ", 1, true) == nil
+            and Overlay.Compose("minimal", { tower = Climb.tower }):find("phase ", 1, true) == nil)
         Check("overlay: extended keeps the order", Ext:find("^SpeedrunKit") ~= nil and Ext:find("\nhooks ", 1, true) ~= nil)
         local T = { start = 1766500000.25, splits = { { biome = "Crimson Wastes", at = 662.1 } } }
         local Back = Overlay.LoadTimer(Overlay.SaveTimer(T))
@@ -481,7 +633,31 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
         Check("overlay: settings clamped", St.refresh_ms == 100 and St.size == 10 and St.corner == "upper-right"
             and St.start == "none" and St.key == "F6" and #Wn == 4, #Wn)
         St, Wn = Overlay.Settings(nil)
-        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 10 and St.corner == "upper-right" and #Wn == 0)
+        Check("overlay: settings default", St.refresh_ms == 250 and St.size == 10 and St.corner == "upper-right" and #Wn == 0
+            and St.seed_prefix == "" and St.stamp_corner == "under-map" and St.stamp_size == 10 and St.stamp_opacity == 1
+            and St.stamp_alphabet == "split")
+        St, Wn = Overlay.Settings({ stamp_alphabet = "cyrillic" })
+        Check("overlay: s20", St.stamp_alphabet == "cyrillic" and #Wn == 0)
+        St, Wn = Overlay.Settings({ stamp_alphabet = "klingon" })
+        Check("overlay: s21", St.stamp_alphabet == "split" and #Wn == 1, Wn[1])
+        St, Wn = Overlay.Settings({ stamp_corner = "upper-left", stamp_size = 12 })
+        Check("overlay: s22", St.stamp_corner == "upper-left" and St.stamp_size == 12 and #Wn == 0)
+        St, Wn = Overlay.Settings({ stamp_corner = "middle", stamp_size = 4 })
+        Check("overlay: s23", St.stamp_corner == "under-map" and St.stamp_size == 8 and #Wn == 2, #Wn)
+        St, Wn = Overlay.Settings({ stamp_opacity = 0.5, corner = "under-map" })
+        Check("overlay: s24", St.stamp_opacity == 0.5 and St.corner == "under-map" and #Wn == 0)
+        St, Wn = Overlay.Settings({ stamp_opacity = 0 })
+        Check("overlay: s25", St.stamp_opacity == 0.05 and #Wn == 1)
+        St, Wn = Overlay.Settings({ stamp_opacity = "dark" })
+        Check("overlay: s26", St.stamp_opacity == 1 and #Wn == 1)
+        St, Wn = Overlay.Settings({ seed_prefix = "speedrun.com " })
+        Check("overlay: the seed's prefix, separator and all", St.seed_prefix == "speedrun.com " and #Wn == 0, St.seed_prefix)
+        St, Wn = Overlay.Settings({ seed_prefix = "a\nb\t" })
+        Check("overlay: the seed's prefix on one line", St.seed_prefix == "ab" and #Wn == 0, St.seed_prefix)
+        St, Wn = Overlay.Settings({ seed_prefix = 5 })
+        Check("overlay: a seed prefix that is no text", St.seed_prefix == "" and #Wn == 1, Wn[1])
+        St, Wn = Overlay.Settings({ seed_prefix = string.rep("x", 50) })
+        Check("overlay: a seed prefix too long", St.seed_prefix == string.rep("x", 40) and #Wn == 1, Wn[1])
         St, Wn = Overlay.Settings({ corner = "right" })
         Check("overlay: the middle of an edge", St.corner == "right" and #Wn == 0)
         St, Wn = Overlay.Settings({ corner = "upper-left" })
@@ -734,6 +910,21 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
             for _, Name in ipairs({ "default", "template" }) do
                 if Sets[Name] then Check(Name .. ": fixes no layout", Sets[Name].seeds == nil) end
             end
+            if TowerLayouts then
+                local Want = { TimelessTower_Phase1 = { ["10"] = 9000, ["00"] = 300 }, TimelessTower_Phase2 = { ["10"] = 6000, ["00"] = 600 },
+                    TimelessTower_Phase3 = { ["10"] = 9600, ["00"] = 2400 } }
+                for _, T in ipairs(Seeds.TOWER) do
+                    local G = TowerLayouts.generators[T.generator]
+                    local Stage = T.generator == "TimelessTower_Phase1" and "TTPersistentStage1" or "TTPersistentStage2"
+                    Check("the Tower's layout table: " .. T.generator .. "'s flags", G ~= nil
+                        and table.concat(G.order, ",") == Stage .. ",TT_Trailer_Run")
+                    for Folder, Count in pairs(Want[T.generator]) do
+                        local F = G and G.folders[Folder]
+                        Check("the Tower's layout table: " .. T.generator .. "/" .. Folder, F ~= nil and F.count == Count
+                            and #F.seeds == Count * 8, F and F.count)
+                    end
+                end
+            end
             Check("the forest's flag order matches the layout table",
                 table.concat(Seeds.FOREST_ORDER, ",") == table.concat(Layouts.generators.AlienForest.order, ","))
             Check("the tutorial's stages from the flags", Seeds.Stage({}) == "the tutorial"
@@ -839,6 +1030,24 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
         local TS, TW = Core.Switches(Sets.tower)
         Check("tower set: levels by the weapon's level, nothing locked", TS.level_by_weapon == true and TS.force_trait_level == -1
             and TS.disable_locked_traits == true and TS.one_kill_level_up == false and #TW == 0, TW[1])
+        -- Its fixed Tower layouts (0.9.0): phases 1 to 3 one seed for each folder, later one of each of phase 3's 48 kinds.
+        if Seeds and TowerLayouts then
+            local LN, LW = Seeds.TowerNormalize(Part and Part.layouts, TowerLayouts)
+            Check("tower set: layouts without warnings", LN ~= nil and LN.on == true and #LW == 0, LW[1])
+            local Picks = { phase1 = { ["10"] = 4183399820, ["00"] = 909153734 }, phase2 = { ["10"] = 1951375291, ["00"] = 3631335892 },
+                phase3 = { ["10"] = 3907283739, ["00"] = 4049318425 } }
+            for _, Key in ipairs({ "phase1", "phase2", "phase3" }) do
+                for _, Folder in ipairs({ "10", "00" }) do
+                    local Pool = LN and LN.lists[Key] and LN.lists[Key][Folder] or {}
+                    Check("tower set: " .. Key .. "'s layout for folder " .. Folder, #Pool == 1 and Pool[1] == Picks[Key][Folder],
+                        table.concat(Pool, ","))
+                end
+            end
+            for _, Folder in ipairs({ "10", "00" }) do
+                local Pool = LN and LN.lists.later and LN.lists.later[Folder] or {}
+                Check("tower set: later's 48 layouts for folder " .. Folder, #Pool == 48, #Pool)
+            end
+        end
     end
     if Nemesis then
         -- Floor pieces with whoever listens to their end-play: one platform holder each, in no fixed order,

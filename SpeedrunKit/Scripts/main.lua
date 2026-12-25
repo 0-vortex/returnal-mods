@@ -836,17 +836,32 @@ local function WatchLayoutLoad(Mine, Try)
             local F = Layout.inFlight
             if Layout.watch ~= Mine or not F then return end
             local Text = LayoutStatus()
-            local Result = Seeds.Outcome(F, Text, F.before, { biome = CurrentBiome(), state = CurrentBiomeState() })
+            -- A Tower section ends with a status of its own only: from phase 2 on the biome stays 14, and may
+            -- be running all along (0.9.0).
+            local Now = (not F.biome.tower) and { biome = CurrentBiome(), state = CurrentBiomeState() } or nil
+            local Result = Seeds.Outcome(F, Text, F.before, Now)
             if Result then
                 local P = Seeds.ParseStatus(Text)
                 if P and not P.error then Layout.lastFinal = Text end
                 Layout.counts[Result.count] = (Layout.counts[Result.count] or 0) + 1
                 Layout.last = Result.line
                 Out(nil, Result.line)
+                -- From phase 2 on a Tower section may not reach Running again, so its seed pops up here too.
+                if F.biome.tower and P and not P.error and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
                 CloseLayoutWatch("after the load")
             elseif Try >= WATCH_TRIES then
-                Layout.counts.problems = Layout.counts.problems + 1
-                Out(nil, "layouts: " .. F.biome.name .. ": after 60 s, no new layout status and the biome is not running")
+                -- A Tower section that got the seed of the section before keeps the same status.
+                local Same = F.biome.tower and F.seed and Seeds.ParseStatus(Text)
+                if Same and not Same.error and Same.generator == F.biome.generator and Same.seed == F.seed then
+                    Layout.counts.forced = Layout.counts.forced + 1
+                    Layout.last = string.format("layout %s: %s/%s (forced, the same layout as the section before)",
+                        F.biome.name, Same.folder .. (Same.variant ~= "" and ("/" .. Same.variant) or ""), tostring(Same.seed))
+                    Out(nil, Layout.last)
+                else
+                    Layout.counts.problems = Layout.counts.problems + 1
+                    Out(nil, "layouts: " .. F.biome.name .. ": after 60 s, no new layout status"
+                        .. (F.biome.tower and "" or " and the biome is not running"))
+                end
                 CloseLayoutWatch("no end of the load seen")
             else
                 WatchLayoutLoad(Mine, Try + 1)
@@ -858,37 +873,20 @@ end
 -- OnBiomeChanged, on every way into a biome, before its generator exists (RE-079): a biome that
 -- is not one of the six, a daily challenge, or the Tower gets no forced seed.
 local function OnBiomeChanged(Context, Id)
-    if Layout.norm == nil then return end
     local Biome = tonumber(Id)
     if Biome == nil or Biome == 0 then return end -- 0 (NoBiome) is sent when a biome is left
+    -- A new biome load: a watch still open is a load that is over, and its forced seed must not reach this
+    -- one. A Tower section given the seed of the section before keeps the same status, so its watch can stay
+    -- open up to 60 s, also with a set that fixes no other layout (0.9.0, the review).
+    if Layout.inFlight then CloseLayoutWatch("a new biome load") end
+    if Layout.norm == nil then return end
     if Seeds.BiomeOfId(Biome) == nil or LeaveLayoutsAlone(Context, Biome) then CloseLayoutWatch("a biome left to the game") end
 end
 
--- A layout generator's construction: the story-state folder from the live flags, then its seed.
-local function OnGenerator(Object)
-    if Layout.norm == nil or not Valid(Object) then return end
-    if FullName(Object):find("Default__", 1, true) then return end -- class default objects, at start-up and class loads
-    local ClassName = "?"
-    pcall(function() ClassName = Object:GetClass():GetFName():ToString() end)
-    local Biome = Seeds.BiomeOfClass(ClassName)
-    local Why = Biome == nil and ("not a generator of biomes 1 to 6: " .. ClassName) or LeaveLayoutsAlone(Object, nil)
-    if Why then
-        CloseLayoutWatch("left to the game")
-        Layout.decision = { generator = Biome and Biome.generator, source = "left to the game" }
-        Layout.counts.left = Layout.counts.left + 1
-        Out(nil, "layouts: left to the game: " .. Why)
-        return
-    end
-    local Flags = ReadFlags(Object)
-    local Entry = Layout.layouts.generators[Biome.generator]
-    if not Flags or not Entry then
-        CloseLayoutWatch("no story state")
-        Layout.counts.problems = Layout.counts.problems + 1
-        Out(nil, "layouts: random for " .. Biome.name .. ": " .. (Flags and "no layout table entry" or "the profile's story flags could not be read"))
-        return
-    end
-    local Folder = Seeds.Folder(Entry.order, Flags)
-    local Seed, Source = Seeds.Pick(Layout.norm, Layout.layouts, Biome.generator, Folder)
+-- Forces Seed (nil: none, the game draws) for the load under way, with the flag fallback off, and
+-- watches the load (WatchLayoutLoad). Biome is { name, generator, ebiome }, Folder the folder the flags
+-- select, Source the seed's (Seeds.Pick). Used by the six biomes' generators and by the Tower's (0.9.0).
+function Layout.Start(Biome, Folder, Seed, Source)
     -- The status now, if it is a finished layout; a status in between ("Loading Generator") says
     -- nothing, so then the last one a load ended with.
     local Now = LayoutStatus()
@@ -919,9 +917,45 @@ local function OnGenerator(Object)
     Layout.watch = Layout.watch + 1
     Layout.inFlight = { biome = Biome, folder = Folder, seed = Seed, source = Source, before = Before }
     -- What the overlay names this load's source as (line 4).
-    Layout.decision = { generator = Biome.generator, seed = Seed,
+    Layout.decision = { generator = Biome.generator, name = Biome.name, seed = Seed,
         source = Seed and (Source == "set" and "forced" or "default") or "random" }
     WatchLayoutLoad(Layout.watch, 1)
+end
+
+-- A layout generator's construction: the story-state folder from the live flags, then its seed. The
+-- Tower's generators go to Layout.OnTower (the Tower block below).
+local function OnGenerator(Object)
+    if not Valid(Object) then return end
+    if FullName(Object):find("Default__", 1, true) then return end -- class default objects, at start-up and class loads
+    local ClassName = "?"
+    pcall(function() ClassName = Object:GetClass():GetFName():ToString() end)
+    if Layout.OnTower and Layout.OnTower(Object, ClassName) then return end
+    if Layout.norm == nil then
+        -- No seeds for biomes 1 to 6: this load gets the game's own switches, whatever a Tower section set
+        -- (0.9.0, the review). Only a set that ever forced a seed has anything to put back.
+        CloseLayoutWatch("left to the game")
+        return
+    end
+    local Biome = Seeds.BiomeOfClass(ClassName)
+    local Why = Biome == nil and ("not a generator of biomes 1 to 6: " .. ClassName) or LeaveLayoutsAlone(Object, nil)
+    if Why then
+        CloseLayoutWatch("left to the game")
+        Layout.decision = { generator = Biome and Biome.generator, source = "left to the game" }
+        Layout.counts.left = Layout.counts.left + 1
+        Out(nil, "layouts: left to the game: " .. Why)
+        return
+    end
+    local Flags = ReadFlags(Object)
+    local Entry = Layout.layouts.generators[Biome.generator]
+    if not Flags or not Entry then
+        CloseLayoutWatch("no story state")
+        Layout.counts.problems = Layout.counts.problems + 1
+        Out(nil, "layouts: random for " .. Biome.name .. ": " .. (Flags and "no layout table entry" or "the profile's story flags could not be read"))
+        return
+    end
+    local Folder = Seeds.Folder(Entry.order, Flags)
+    local Seed, Source = Seeds.Pick(Layout.norm, Layout.layouts, Biome.generator, Folder)
+    Layout.Start(Biome, Folder, Seed, Source)
 end
 
 -- srk_status: what each biome would get now, and what the loads since start-up got.
@@ -961,7 +995,14 @@ local Ov = {
     pending = nil, -- the timer read from state/timer.lua at start-up, until a cycle's start says it is this cycle's
     enteredAt = {}, biome = nil, biomeName = nil, pc = nil, ioWarned = false, cycleWarned = false,
     kills = 0, killsFrom = nil, -- your kills since the cycle started or the Tower was entered, and since when (wall time)
+    epoch = nil, session = nil,
 }
+
+do
+    local Folder, Sep = ModFolder()
+    Ov.epoch = Overlay.SessionEpoch(Folder and FileText(Folder .. Sep .. "Scripts" .. Sep .. "~srk_tz.dat.bak") or nil)
+    Ov.session = Overlay.Session(os.time(), Ov.epoch)
+end
 
 -- The player controller, kept: UEHelpers.GetPlayerController looks through every object (FindAllOf),
 -- so it is looked for again only when MayLook says so and the kept one is gone. A biome entry forgets
@@ -1055,6 +1096,13 @@ local Tower = {
     online = nil, onlineWhy = nil, -- the game's last answer, and why there was none
     doors = 0, swaps = 0, restores = 0, problems = 0, last = "the door not used yet",
     gearHooked = false, gearTries = 0, doorHook = nil, doorTried = nil, doorTries = 0, -- RemoveGear's hook; the door's Interact, by address
+    -- Fixed Tower layouts (0.9.0): the set's (Seeds.TowerNormalize), read once for each rules table, its warnings, why
+    -- none are used, the Tower's layout table, the draws left of each list and folder, the last section's phase.
+    layoutsFor = nil, layouts = nil, layoutWarnings = {}, layoutsOff = nil, layoutTable = nil, bags = {}, lastPhase = nil,
+    lastSeed = nil, -- the seed the last section was given, so the next one doesn't get it again
+    -- The Tower progress overlay (0.9.0): the climb, { sections = { { phase, from = wall time, kills = the climb's
+    -- kills then } }, kills = your kills in it }, a new one at each phase 1; and the game's own counters, as last read.
+    climb = nil, counters = nil,
 }
 local TowerPart, TowerAllows, TowerStateText, TowerNow, DefaultGunLine, RegisterTowerHooks, TowerOnBiomeChanged,
     TowerRulesChanged, TowerStatus
@@ -1272,7 +1320,7 @@ do
             #Failed > 0 and ("; could not: " .. table.concat(Failed, ", ")) or ""))
     end
 
-    -- The overlay's line 2 in the Tower, from the game's last answer (the overlay asks nothing itself).
+    -- The overlay's state line in the Tower, from the game's last answer (the overlay asks nothing itself).
     function TowerStateText()
         local Part = TowerPart()
         if not Part or not Part.enabled then return "left to the game (Tower)" end
@@ -1361,6 +1409,201 @@ do
         end
     end
 
+    -- Fixed Tower layouts (0.9.0; README, "Fixed Tower layouts"). Each Tower section is a biome load of its
+    -- own, drawn at its elevator, and the Tower has no suspend file (RE-P042). At the section's generator
+    -- its phase comes from the generator and the section before it (Seeds.TowerSection), its folder from
+    -- the profile's two flags (RE-P043), and a seed of the set's list for that phase and folder is forced
+    -- with the six biomes' switches (Layout.Start); a list hands out each of its seeds once before any
+    -- comes again. Only offline with the set's Tower part on (TowerAllows), like the rest of the part.
+
+    -- The set's Tower layouts, or nil: none, off, or not readable (Tower.layoutsOff says why). Loads the
+    -- Tower's layout table the first time a set has any.
+    local function TowerLayouts()
+        local Part = TowerPart()
+        if not Part or Part.layouts == nil then
+            Tower.layoutsFor, Tower.layouts, Tower.layoutWarnings, Tower.layoutsOff = nil, nil, {}, nil
+            return nil
+        end
+        if Tower.layoutsFor ~= State.rules then
+            Tower.layoutsFor, Tower.bags, Tower.layoutsOff = State.rules, {}, nil
+            Tower.layouts, Tower.layoutWarnings = nil, {}
+            if not Tower.layoutTable then
+                local Ok, Table = pcall(Load, "srk_tower_layouts")
+                if Ok and type(Table) == "table" then Tower.layoutTable = Table
+                else Tower.layoutsOff = "the Tower's layout table could not be loaded: " .. tostring(Table) end
+            end
+            if Tower.layoutTable then
+                Tower.layouts, Tower.layoutWarnings = Seeds.TowerNormalize(Part.layouts, Tower.layoutTable)
+                if not Tower.layouts then Tower.layoutsOff = "tower.layouts can't be read"
+                elseif not Tower.layouts.on then Tower.layoutsOff = "tower.layouts.enabled = false" end
+            end
+        end
+        return (Tower.layouts and Tower.layouts.on) and Tower.layouts or nil
+    end
+
+    -- How many seeds each list has for each folder, for the rules lines.
+    local function LayoutsText(Norm)
+        local Parts = {}
+        for _, L in ipairs(Seeds.TOWER_LISTS) do
+            local Pools, Folders, Text = Norm.lists[L.key] or {}, {}, {}
+            for Folder in pairs(Pools) do Folders[#Folders + 1] = Folder end
+            table.sort(Folders, function(A, B) return A > B end) -- 10, the orb shot, first
+            for _, Folder in ipairs(Folders) do Text[#Text + 1] = #Pools[Folder] .. " for folder " .. Folder end
+            Parts[#Parts + 1] = L.key .. " " .. (#Text > 0 and table.concat(Text, " and ") or "the game's own")
+        end
+        return table.concat(Parts, "; ")
+    end
+
+    -- The game instance's counter TTPhaseCount, by GetTimelessTowerPhase (RE-P026: the HUD's phase less one); at a
+    -- section's generator it is already the new section's (RE-P044, read in code). nil when it can't be read.
+    local function PhaseCount(Context)
+        local Value = nil
+        pcall(function() Value = tonumber(StaticFindObject(STATICS_CDO):GetTimelessTowerPhase(Context)) end)
+        return (Value and Value >= 0) and Value or nil
+    end
+
+    -- A profile flag by the game's own GetPersistentGameplayFlag (RE-081): true or false, or nil when it can't
+    -- be asked. A second reading of the folder's flags, since a seed outside the folder fails the load.
+    local function PersistentFlag(Context, Name)
+        local Value = nil
+        pcall(function() Value = StaticFindObject(STATICS_CDO):GetPersistentGameplayFlag(Context, FName(Name)) end)
+        if type(Value) == "boolean" then return Value end
+        return nil
+    end
+
+    -- A layout generator's construction (OnGenerator): true for the Tower's, with the section's seed set
+    -- (or the game's own draw, said in the log); false for every other generator.
+    function Layout.OnTower(Object, ClassName)
+        local T = Seeds.TowerOfClass(ClassName)
+        if not T then return false end
+        local Count = PhaseCount(Object) -- raised before this generator is made (RE-P044)
+        local Phase, List = Seeds.TowerSection(Tower.lastPhase, T.generator, Count)
+        Tower.lastPhase = Phase
+        -- A phase 1 starts a new climb, with kills of its own: a restart's cycle start, which zeroes the kill
+        -- count, comes after its generator.
+        if Phase == 1 or not Tower.climb then Tower.climb = { sections = {}, kills = 0 } end
+        local Sections = Tower.climb.sections
+        Sections[#Sections + 1] = { phase = Phase, from = WallNow(), kills = Tower.climb.kills }
+        local Section = { name = Phase and ("Tower phase " .. Phase) or "Tower phase 4 or later", generator = T.generator,
+            ebiome = T.ebiome, tower = true }
+        local Before = Tower.lastSeed
+        Tower.lastSeed = nil
+        local Norm = TowerLayouts()
+        local Why = nil
+        if not Norm then
+            -- Said only when something could have fixed this load: the set's Tower layouts, or its seeds.
+            Why = Tower.layoutsOff or (Layout.norm ~= nil and "this set fixes no Tower layout") or nil
+            if not Why then return true end
+        else
+            local Allowed, NotWhy = TowerAllows(true)
+            if not Allowed then Why = NotWhy end
+        end
+        if Why then
+            CloseLayoutWatch("left to the game")
+            Layout.decision = { generator = T.generator, name = Section.name, source = "left to the game" }
+            Layout.counts.left = Layout.counts.left + 1
+            Out(nil, "layouts: left to the game: " .. Section.name .. ": " .. Why)
+            return true
+        end
+        local Flags = ReadFlags(Object)
+        local Entry = Tower.layoutTable.generators[T.generator]
+        if not Flags or not Entry then
+            CloseLayoutWatch("no profile state")
+            Layout.counts.problems = Layout.counts.problems + 1
+            Out(nil, "layouts: random for " .. Section.name .. ": "
+                .. (Flags and "not in the Tower's layout table" or "the profile's flags could not be read"))
+            return true
+        end
+        local Folder = Seeds.Folder(Entry.order, Flags)
+        for i, Name in ipairs(Entry.order) do
+            local Game = PersistentFlag(Object, Name)
+            if Game ~= nil and Game ~= (Folder:sub(i, i) == "1") then
+                CloseLayoutWatch("the flags disagree")
+                Layout.counts.problems = Layout.counts.problems + 1
+                Out(nil, string.format("layouts: the game's own draw for %s: the profile's flag %s is %s in its list but %s"
+                    .. " to the game, so folder %s is not sure", Section.name, Name, tostring(not Game), tostring(Game), Folder))
+                return true
+            end
+        end
+        local Seed, Source, Pool = nil, "random", nil
+        if not Entry.folders[Folder] then
+            Source = "unknown folder" -- the developer trailer's 01 and 11
+        else
+            Pool = Norm.lists[List] and Norm.lists[List][Folder] or nil
+            local Bag = List .. "/" .. Folder
+            Tower.bags[Bag] = Tower.bags[Bag] or {}
+            Seed = Seeds.TowerDraw(Pool, Tower.bags[Bag], nil, Before) -- not the section before's layout again
+            if Seed then Source = "set" end
+        end
+        Out(nil, string.format("layouts: %s, folder %s%s: %s", Section.name, Folder, Count and (", TTPhaseCount " .. Count
+            .. ((Phase and Count + 1 ~= Phase) and (", which would be phase " .. (Count + 1) .. ": SpeedrunKit's own count is used") or ""))
+            or "",
+            Seed and string.format("seed %d of the set's %s list (%s)", Seed, List, #Pool == 1 and "its one seed for this folder"
+                or (#Pool .. " seeds for this folder, " .. #Tower.bags[List .. "/" .. Folder] .. " still to come before any comes again"))
+            or (Source == "unknown folder" and "the game's own draw (a folder the Tower's layout table hasn't)"
+                or ("the game's own draw (the set's " .. List .. " list has no seed for this folder)"))))
+        Tower.lastSeed = Seed
+        Layout.Start(Section, Folder, Seed, Source)
+        return true
+    end
+
+    -- The Tower progress overlay (0.9.0; README, "The Tower's climb"). The game's own counters, read only: the
+    -- phase as the HUD counts it (GetTimelessTowerPhase, RE-P026); the rooms, the section's as the HUD shows
+    -- them and the climb's, from the game state's ProgressManager (RE-P044), which needs no scored run; in a
+    -- scored run the play mode's phase, room, time and score (RE-P028, RE-P029: a score is never written); and
+    -- the difficulty manager's kills, rooms and step (RE-P028). Its ActiveTime is no clock (RE-P044). nil for
+    -- what can't be read.
+    local DIFFICULTY_CDO = "/Script/Returnal.Default__DifficultyManagerComponent"
+    function Tower.GameCounters(PC)
+        local C = {}
+        if not Valid(PC) then return C end -- no call with an empty world context
+        pcall(function()
+            local Counter = tonumber(StaticFindObject(STATICS_CDO):GetTimelessTowerPhase(PC))
+            if Counter and Counter >= 0 then C.counter = Counter end
+        end)
+        pcall(function()
+            local Instance = StaticFindObject(GAMEPLAY_STATICS_CDO):GetGameInstance(PC)
+            local Mode = Instance:GetTimelessTowerManager():GetPlayMode()
+            if Valid(Mode) then
+                C.displayPhase, C.room = tonumber(Mode.DisplayPhaseCounter), tonumber(Mode.DisplayRoomCounter)
+                C.time, C.score = tonumber(Mode.TimeElapsed), tonumber(Mode.TotalScore)
+            end
+        end)
+        pcall(function()
+            local Progress = StaticFindObject(GAMEPLAY_STATICS_CDO):GetGameState(PC).ProgressManager
+            if Valid(Progress) then
+                C.biomeRooms = tonumber(Progress:GetBiomeExploredRooms())
+                C.climbRooms = tonumber(Progress:GetTotalExploredRooms())
+            end
+        end)
+        pcall(function()
+            local D = StaticFindObject(DIFFICULTY_CDO):GetDifficultyManager(PC)
+            if Valid(D) then
+                C.kills, C.rooms, C.step = tonumber(D.EnemyKillCounter), tonumber(D.RoomActivationCounter), tonumber(D.Step)
+            end
+        end)
+        return C
+    end
+
+    -- What srk_overlay's Tower lines show: the phase (the play mode's, as the HUD shows it; else the game's
+    -- counter; else SpeedrunKit's own count), the room, the section's time so far, the finished sections'
+    -- times and kills, and the game's counters. The counters are read again when Slow.
+    function Tower.Progress(PC, Slow)
+        if Slow or not Tower.counters then Tower.counters = Tower.GameCounters(PC) end
+        local C = Tower.counters
+        local P = { room = C.biomeRooms or C.room, time = C.time, score = C.score, gameKills = C.kills, rooms = C.climbRooms,
+            step = C.step, splits = {} }
+        local Sections = Tower.climb and Tower.climb.sections or {}
+        local Current = Sections[#Sections]
+        P.phase = (C.displayPhase and C.displayPhase + 1) or (C.counter and C.counter + 1) or (Current and Current.phase)
+        if Current then P.section = WallNow() - Current.from end
+        for i = 1, #Sections - 1 do
+            local A, B = Sections[i], Sections[i + 1]
+            P.splits[i] = { phase = A.phase, seconds = B.from - A.from, kills = B.kills - A.kills }
+        end
+        return P
+    end
+
     -- Every biome change, before a restart's new player exists (RE-P025): a Tower biome keeps the start
     -- weapon for its restarts while the set allows it; any other biome gets the game's own back.
     function TowerOnBiomeChanged(Biome)
@@ -1387,6 +1630,7 @@ do
             end
             Out(nil, "Tower: " .. Tower.last)
         else
+            Tower.lastPhase, Tower.lastSeed, Tower.climb, Tower.counters = nil, nil, nil, nil -- the next Tower section is a new climb's
             local B = Seeds.BiomeOfId(Biome)
             RestoreStartGun("on entering " .. (B and B.name or ("biome " .. tostring(Biome))))
             -- The start weapon's class, loaded during the biome's load, so the door needn't load it.
@@ -1407,10 +1651,16 @@ do
             Out(Ar, string.format("rules, tower: %s; start weapon %s; the main game %s", Part.enabled and "on, offline only" or "off",
                 Part.start and Core.WeaponName(Part.start) or "the game's own", Part.only and "left to the game" or "with the set too"))
         end
+        if Part and Part.layouts ~= nil then
+            local Norm = TowerLayouts()
+            for i = 1, math.min(#Tower.layoutWarnings, 5) do Out(Ar, "rules, tower.layouts: " .. Tower.layoutWarnings[i]) end
+            if #Tower.layoutWarnings > 5 then Out(Ar, "rules, tower.layouts: " .. (#Tower.layoutWarnings - 5) .. " more warnings (srk_status lists them)") end
+            Out(Ar, "rules, tower: layouts " .. (Norm and ("fixed: " .. LayoutsText(Norm)) or ("the game's own: " .. tostring(Tower.layoutsOff))))
+        end
     end
 
-    -- srk_status's Tower lines.
-    function TowerStatus(Ar)
+    -- srk_status's Tower lines. World: for the profile's flags.
+    function TowerStatus(Ar, World)
         local Part = TowerPart()
         if not Part then
             Out(Ar, "Tower: " .. ((State.off or not State.rules) and "the rules are off" or "this set has no Tower part")
@@ -1434,14 +1684,48 @@ do
             .. ", the door's Interact " .. (Tower.doorHook and "in" or (Tower.gearHooked and "not needed (RemoveGear's is in)"
                 or "not yet (its Blueprint loads with the first biome's Tower room)")))
         Out(Ar, "Tower: the default gun now: " .. DefaultGunLine())
+        -- The fixed Tower layouts: what each list has for the folder the profile's flags select now.
+        if Part and Part.layouts ~= nil then
+            local Norm = TowerLayouts()
+            if not Norm then
+                Out(Ar, "Tower layouts: the game's own: " .. tostring(Tower.layoutsOff))
+            else
+                local Flags = ReadFlags(World)
+                for _, L in ipairs(Seeds.TOWER_LISTS) do
+                    local Entry = Tower.layoutTable.generators[L.generator]
+                    local Folder = (Flags and Entry) and Seeds.Folder(Entry.order, Flags) or nil
+                    local Pool = Folder and Norm.lists[L.key] and Norm.lists[L.key][Folder] or nil
+                    Out(Ar, string.format("Tower layouts: %s, folder %s: %s", L.key, Folder or "? (the profile's flags can't be read now)",
+                        Pool and (#Pool == 1 and tostring(Pool[1]) or (#Pool .. " seeds, each once before any comes again"))
+                        or "the game's own draw"))
+                end
+            end
+            for _, W in ipairs(Tower.layoutWarnings or {}) do Out(Ar, "  tower.layouts warning: " .. W) end
+            Out(Ar, "Tower layouts: the last section's phase: " .. (Tower.lastPhase and tostring(Tower.lastPhase)
+                or "none since the Tower was entered, or 4 or later"))
+        end
+        -- The Tower progress overlay's values, as the overlay reads them.
+        local P = Tower.Progress(PlayerController(true), true)
+        local Splits = {}
+        for _, X in ipairs(P.splits) do
+            Splits[#Splits + 1] = string.format("p%s %.1f s %d kills", tostring(X.phase or "?"), X.seconds, X.kills)
+        end
+        local C = Tower.counters or {}
+        Out(Ar, string.format("Tower climb: phase %s (play mode %s, counter %s, SpeedrunKit's %s), room %s, section %s s; sections done: %s",
+            tostring(P.phase), tostring(C.displayPhase), tostring(C.counter), tostring(Tower.lastPhase), tostring(P.room),
+            P.section and string.format("%.1f", P.section) or "nil", #Splits > 0 and table.concat(Splits, ", ") or "none"))
+        Out(Ar, string.format("Tower, the game's own (read only): time %s, score %s; rooms explored: this section %s (the play mode's %s),"
+            .. " the climb %s; difficulty manager: kills %s, rooms %s, step %s", tostring(P.time), tostring(P.score),
+            tostring(C.biomeRooms), tostring(C.room), tostring(C.climbRooms), tostring(C.kills), tostring(C.rooms), tostring(C.step)))
     end
 end
 
--- Every biome entry: its time, the biome line 2 checks for the Tower, and a split for one of the six
+-- Every biome entry: its time, the biome the state line checks for the Tower, and a split for one of the six
 -- (srk_overlay's Split: none when the timer is in that biome already, as after a resume).
 local function OverlayOnBiomeChanged(Id, WorldContext)
     local Biome = tonumber(Id)
     if not Biome or Biome == 0 then return end
+    local Was = Ov.biome
     Layout.decision = nil
     Ov.pc = nil
     Ov.biome = Biome
@@ -1449,7 +1733,9 @@ local function OverlayOnBiomeChanged(Id, WorldContext)
     local B = Seeds.BiomeOfId(Biome)
     Ov.biomeName = B and B.name or nil
     if B and Ov.timer and Overlay.Split(Ov.timer, B.name, WallNow(), CycleTime(WorldContext, false)) then SaveTimerFile() end
-    if TOWER_BIOMES[Biome] then Ov.kills, Ov.killsFrom = 0, WallNow() end
+    -- Kills count from the Tower's entry over the whole climb: from phase 2 on each section is a biome change
+    -- inside the Tower, which doesn't reset them (0.9.0). A restart there is a fresh cycle, which does.
+    if TOWER_BIOMES[Biome] and not (Was and TOWER_BIOMES[Was]) then Ov.kills, Ov.killsFrom = 0, WallNow() end
     local OkTower, ErrTower = pcall(TowerOnBiomeChanged, Biome)
     if not OkTower then Out(nil, "Tower, on a biome change: " .. tostring(ErrTower)) end
 end
@@ -1460,20 +1746,27 @@ local function OnBiomeStateChanged(Id, NewState)
     if tonumber(NewState) ~= 2 then return end
     local Biome = tonumber(Id)
     local B = Seeds.BiomeOfId(Biome)
-    local Name = B and B.name or ("biome " .. tostring(Biome))
     local P = Seeds.ParseStatus(LayoutStatus())
+    -- A Tower section: its phase's generator, from the status, since phases 2 and on share biome 14 (0.9.0).
+    if not B and TOWER_BIOMES[Biome] and P and not P.error then B = Seeds.TowerOfGenerator(P.generator) end
+    local Name = B and B.name or ("biome " .. tostring(Biome))
     if B and P and not P.error and P.generator == B.generator then
         local Source = "the game's own"
         local D = Layout.decision
         if D and D.generator == B.generator then
             Source = D.source
-            if D.seed and P.seed ~= D.seed then Source = "resumed, not forced" end -- a resumed cycle keeps its layout
+            local InTower = not Seeds.BiomeOfId(Biome)
+            if D.name and InTower then Name = D.name end -- the Tower's phase, from its section
+            -- A resumed cycle keeps its layout; the Tower has no suspend file (RE-P042).
+            if D.seed and P.seed ~= D.seed then Source = InTower and "not the forced seed" or "resumed, not forced" end
         end
         -- The layout line: the seed and its source. The story state, folder and variant go on the
         -- extended view's load line.
         local Named = Seeds.StateName(B.generator, P.folder)
         Ov.lastLoad = Name .. " " .. tostring(P.seed) .. " (" .. Source .. ")"
         Ov.lastWhere = (Named and (Named .. " ") or "") .. P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "")
+        -- The seed in the game's own notification, whatever the overlay's mode (the user, 25 Dec 2026).
+        if State.rules and not State.off and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
     else
         Ov.lastLoad = Name .. " - (" .. (B and "its layout could not be read" or "the game's own") .. ")"
         Ov.lastWhere = nil
@@ -1571,7 +1864,7 @@ local function DebugKeysOff(PC)
 end
 
 -- A rules file that didn't load, once per error at the next cycle start, as the game's own HUD notice,
--- so it shows with the overlay off too; the overlay's line 2 and srk_status keep it.
+-- so it shows with the overlay off too; the overlay's state line and srk_status keep it.
 local function NoticeRulesError()
     if not State.rulesError or State.rulesErrorShown == State.rulesError then return end
     State.rulesErrorShown = State.rulesError
@@ -1615,7 +1908,7 @@ local function Prepare(Reason, Ar, Override)
             State.rulesError = Err
             Out(Ar, Err .. (State.rules and not State.off and "; the previous rules stay in effect"
                 or "; no rules are in effect, so weapons roll as in the game")
-                .. "; the overlay's line 2 shows the error until a set loads")
+                .. "; the overlay's state line shows the error until a set loads")
             return false
         end
         State.rules, State.rulesError, State.off, State.fingerprint = Rules, nil, false, Print
@@ -1957,6 +2250,7 @@ local function RegisterOverlayHooks()
         if Mine then
             Ov.kills = Ov.kills + 1
             Ov.killsFrom = Ov.killsFrom or WallNow()
+            if Tower.climb then Tower.climb.kills = Tower.climb.kills + 1 end -- the climb's own count, for its splits
         end
     end)
     OverlayHookDone = A and B and C and D
@@ -2139,6 +2433,7 @@ local function RegisterLockdownHooks()
             if Valid(PC) then Local = PlayerState:get():GetAddress() == PC.PlayerState:GetAddress() end
         end)
         if Local and Index then LockOnRoom(PlayerController(false) or Hud, Index) end
+        if Local and Index and Layout.NotifyRoom then pcall(Layout.NotifyRoom, PlayerController(false) or Hud, Index) end
     end)
     Hook(LOCK_CHANGED, function(Context, RoomIndex, NewLock)
         if Attempt(function() return NewLock:get() end) ~= true then return end
@@ -2268,10 +2563,10 @@ local function PlatformLine()
         Nemesis.Now(#Holders, #Pieces))
 end
 
--- Line 2, from what SpeedrunKit already knows, so it costs no search: the rules (off, or none loaded),
+-- The state line, from what SpeedrunKit already knows, so it costs no search: the rules (off, or none loaded),
 -- the daily challenge, and the biome last entered for the Tower.
 local function OverlayState(PC)
-    -- A rules file that doesn't load, on line 2 in both modes: without it a broken edit looked like a set
+    -- A rules file that doesn't load, on the state line in both modes: without it a broken edit looked like a set
     -- that rolls as in the plain game (two runners, 24 Dec 2026).
     if State.rulesError then
         return "rules error: " .. (Overlay.ShortError(State.rulesError) or "?")
@@ -2317,8 +2612,12 @@ local function Snapshot(Mode, Slow)
     local PC = PlayerController(Slow)
     S.version, S.set, S.fingerprint, S.practice = Core.VERSION, (State.loadedName == SetName and State.label) or SetName,
         State.fingerprint, Practice.level
+    S.session, S.check = Ov.session or "-", Overlay.Check(Ov.session, State.fingerprint, Ov.epoch)
+    S.stampAlphabet = View.settings.stamp_alphabet
+    if Mode == "stamp" then return S end
     S.kills, S.killMinutes = Ov.kills, Ov.killsFrom and (WallNow() - Ov.killsFrom) / 60 or nil
     S.inTower = Ov.biome ~= nil and TOWER_BIOMES[Ov.biome] == true
+    S.tower = S.inTower and Attempt(function() return Tower.Progress(PC, Slow) end) or nil
     if Slow or S.state == nil then S.state = Attempt(function() return OverlayState(PC) end) end
     S.layout, S.where = Ov.lastLoad, Ov.lastWhere
     if Ov.timer then
@@ -2382,12 +2681,11 @@ end
 -- The widget, made again when a biome load, a restart or a resume has taken it off the viewport. Never
 -- two: one still alive is removed first; one already gone is only forgotten, since a call on it could
 -- reach freed memory. nil when the class or the player is not there yet.
-local function EnsureWidget(MayLook)
-    if Valid(View.widget) and Attempt(function() return View.widget:IsInViewport() end) == true then return View.widget end
-    if Valid(View.widget) then pcall(function() View.widget:RemoveFromParent() end) end
-    View.widget, View.text = nil, nil
+-- A text widget like the overlay's, in the viewport: the game's heading widget, its text left-justified, the game's
+-- font at FontSize with a black outline, taking no input. nil when the class or the player is not there yet; also
+-- whether the left-justification and the outline took.
+function View.Make(PC, FontSize)
     local Class = StaticFindObject(WIDGET_CLASS)
-    local PC = PlayerController(MayLook)
     local Lib = StaticFindObject(WIDGET_LIB)
     if not (Valid(Class) and PC and Valid(Lib)) then return nil end
     local W = Attempt(function() return Lib:Create(PC, Class, PC) end)
@@ -2397,59 +2695,159 @@ local function EnsureWidget(MayLook)
     local Text = Attempt(function() return W.TextWidget end)
     if Valid(Text) then pcall(function() Text.Justification = 0 end) end
     W:AddToViewport(1000)
+    pcall(function() W:SetVisibility(3) end) -- HitTestInvisible: no input
+    local Font = StaticFindObject(FONT_PATH)
+    if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
+    pcall(function() W:SetFontSize(FontSize) end)
+    pcall(function() W:SetShadowOffset({ X = 2, Y = 2 }) end)
+    pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 }) end)
+    local Justified, Outlined = false, false
+    if Valid(Text) then
+        Justified = pcall(function() Text:SetJustification(0) end)
+            or Attempt(function() return Text.Justification end) == 0
+        -- A black outline keeps the text readable over a bright scene: the same font and size, outlined.
+        local FontObject = Valid(Font) and Font or Attempt(function() return Text.Font.FontObject end)
+        if Valid(FontObject) then
+            Outlined = pcall(function()
+                Text:SetFont({ FontObject = FontObject, Size = FontSize,
+                    OutlineSettings = { OutlineSize = 1, OutlineColor = { R = 0, G = 0, B = 0, A = 1 } } })
+            end) and Attempt(function() return Text.Font.OutlineSettings.OutlineSize end) == 1
+            -- A font the call could not set in full goes back to the widget's own.
+            if not (Attempt(function() return Text.Font.Size end) == FontSize
+                and Valid(Attempt(function() return Text.Font.FontObject end))) then
+                Outlined = false
+                if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
+                pcall(function() W:SetFontSize(FontSize) end)
+            end
+        end
+    end
+    return W, Justified, Outlined
+end
+
+-- Both widgets off the screen and forgotten.
+function View.Drop()
+    for _, Name in ipairs({ "widget", "widget2" }) do
+        if Valid(View[Name]) then pcall(function() View[Name]:RemoveFromParent() end) end
+        View[Name] = nil
+    end
+    View.text, View.text2 = nil, nil
+end
+
+function View.Family(Mode)
+    if Mode ~= "stamp" then return "overlay" end
+    return View.settings.stamp_alphabet == "split" and "split" or "stamp"
+end
+
+local function EnsureWidget(MayLook)
+    local Family = View.Family(View.Shown and View.Shown() or View.mode)
+    local function Alive(W) return Valid(W) and Attempt(function() return W:IsInViewport() end) == true end
+    if Alive(View.widget) and (Family ~= "split" or Alive(View.widget2)) then return View.widget end
+    View.Drop()
+    local PC = PlayerController(MayLook)
+    if not PC then return nil end
     local Width, Height = 1920, 1080
     pcall(function()
         local Size = StaticFindObject(LAYOUT_LIB):GetViewportSize(PC)
         Width, Height = Size.X, Size.Y
     end)
-    local Corner = View.settings.corner
+    View.placed = Family
+    if Family == "split" then
+        local Small = View.settings.stamp_size
+        local Big = math.floor(Small * Overlay.SPLIT.ratio + 0.5)
+        local W = View.Make(PC, Big)
+        if not W then return nil end
+        local W2 = View.Make(PC, Small)
+        if not W2 then
+            pcall(function() W:RemoveFromParent() end)
+            return nil
+        end
+        local Scale = tonumber(Attempt(function() return StaticFindObject(LAYOUT_LIB):GetViewportScale(PC) end)) or (Height / 1080)
+        local Px = 4 / 3 * Scale -- pixels per point: Slate's 96 dots per inch, at the viewport's scale
+        local Left, Right = Overlay.SplitParts(Ov.session or "-", "000000")
+        local LeftW = utf8.len(Left) * Overlay.SPLIT.advance * Big * Px
+        local Gap = Overlay.SPLIT.gap * Overlay.SPLIT.advance * Small * Px
+        local RightW = utf8.len(Right) * Overlay.SPLIT.advance * Small * Px
+        local X = Width - Height * Overlay.UNDER_MAP.right - (LeftW + Gap + RightW) / 2
+        local Y = Height - Height * Overlay.SPLIT.middle
+        pcall(function() W:SetAlignmentInViewport({ X = 0, Y = 0.5 }) end)
+        pcall(function() W:SetPositionInViewport({ X = X, Y = Y }, true) end)
+        pcall(function() W2:SetAlignmentInViewport({ X = 0, Y = 0.5 }) end)
+        pcall(function() W2:SetPositionInViewport({ X = X + LeftW + Gap, Y = Y }, true) end)
+        for _, Each in ipairs({ W, W2 }) do pcall(function() Each:SetRenderOpacity(View.settings.stamp_opacity) end) end
+        View.widget, View.widget2 = W, W2
+        return W
+    end
+    local Stamp = Family == "stamp"
+    local Corner = Stamp and View.settings.stamp_corner or View.settings.corner
+    local FontSize = Stamp and View.settings.stamp_size or View.settings.size
+    local W, Justified, Outlined = View.Make(PC, FontSize)
+    if not W then return nil end
+    View.justified, View.outlined = Justified, Outlined
     local Right, Bottom = Corner:find("right", 1, true) ~= nil, Corner:find("bottom", 1, true) ~= nil
     local Upper = Corner:find("upper", 1, true) ~= nil -- upper-right, upper-left: that edge, a fifth of the way down
     local Middle = not Upper and Corner:find("-", 1, true) == nil -- right, left: the middle of that edge
-    pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Middle and 0.5 or (Bottom and 1 or 0) }) end)
-    pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16,
-        Y = Middle and (Height / 2) or (Upper and (Height * Overlay.UPPER)) or (Bottom and (Height - 16)) or 16 }, true) end)
-    pcall(function() W:SetVisibility(3) end) -- HitTestInvisible: no input
-    local Font = StaticFindObject(FONT_PATH)
-    if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
-    pcall(function() W:SetFontSize(View.settings.size) end)
-    pcall(function() W:SetShadowOffset({ X = 2, Y = 2 }) end)
-    pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 }) end)
-    View.justified, View.outlined = false, false
-    if Valid(Text) then
-        View.justified = pcall(function() Text:SetJustification(0) end)
-            or Attempt(function() return Text.Justification end) == 0
-        -- A black outline keeps the text readable over a bright scene: the same font and size, outlined.
-        local FontObject = Valid(Font) and Font or Attempt(function() return Text.Font.FontObject end)
-        if Valid(FontObject) then
-            View.outlined = pcall(function()
-                Text:SetFont({ FontObject = FontObject, Size = View.settings.size,
-                    OutlineSettings = { OutlineSize = 1, OutlineColor = { R = 0, G = 0, B = 0, A = 1 } } })
-            end) and Attempt(function() return Text.Font.OutlineSettings.OutlineSize end) == 1
-            -- A font the call could not set in full goes back to the widget's own.
-            if not (Attempt(function() return Text.Font.Size end) == View.settings.size
-                and Valid(Attempt(function() return Text.Font.FontObject end))) then
-                View.outlined = false
-                if Valid(Font) then pcall(function() W:SetFontFamily(Font) end) end
-                pcall(function() W:SetFontSize(View.settings.size) end)
-            end
-        end
+    if Corner == "under-map" then
+        -- Centred under the game's map, its bottom edge just above the screen's (Overlay.UNDER_MAP, shares of the
+        -- height, which the game's HUD scales with).
+        pcall(function() W:SetAlignmentInViewport({ X = 0.5, Y = 1 }) end)
+        pcall(function() W:SetPositionInViewport({ X = Width - Height * Overlay.UNDER_MAP.right,
+            Y = Height - Height * Overlay.UNDER_MAP.bottom }, true) end)
+    else
+        pcall(function() W:SetAlignmentInViewport({ X = Right and 1 or 0, Y = Middle and 0.5 or (Bottom and 1 or 0) }) end)
+        pcall(function() W:SetPositionInViewport({ X = Right and (Width - 16) or 16,
+            Y = Middle and (Height / 2) or (Upper and (Height * Overlay.UPPER)) or (Bottom and (Height - 16)) or 16 }, true) end)
     end
+    if Stamp then pcall(function() W:SetRenderOpacity(View.settings.stamp_opacity) end) end
     View.widget = W
     return W
 end
 
 -- The loop, at engine ticks, only while the mode is not none. A new mode ends the old loop.
+-- The mode the overlay shows.
+function View.Shown()
+    if View.mode ~= "none" then return View.mode end
+    return (State.rules and not State.off) and "stamp" or "none"
+end
+
 local function Refresh(Mine)
     ExecuteWithDelay(View.settings.refresh_ms, function()
         AtTick(function()
-            if View.loop ~= Mine or View.mode == "none" then return end
+            if View.loop ~= Mine then return end
             local Ok, Problem = pcall(function()
+                local Mode = View.Shown()
+                if Mode == "none" then
+                    if View.widget ~= nil or View.widget2 ~= nil then View.Drop() end
+                    return
+                end
                 View.tick = View.tick + 1
                 local Slow = View.tick % 4 == 1
+                -- Between modes, the widgets are made again in their own place and size.
+                if (View.widget ~= nil or View.widget2 ~= nil) and View.placed ~= View.Family(Mode) then View.Drop() end
                 local W = EnsureWidget(Slow)
-                if W then
-                    local Text = Overlay.Compose(View.mode, Snapshot(View.mode, Slow))
+                -- Above the game and its HUD (ZOrder 1000), but hidden while the game is paused, as by its pause
+                -- menu, so a menu is never covered (the user, 25 Dec 2026: "higher than the normal game, but lower
+                -- than the pause menu"). A widget made while paused is hidden at the next tick.
+                local PC = PlayerController(false)
+                local Paused = PC ~= nil and Attempt(function() return StaticFindObject(GAMEPLAY_STATICS_CDO):IsGamePaused(PC) end) == true
+                if Paused or View.hidden then
+                    for _, Name in ipairs({ "widget", "widget2" }) do
+                        if Valid(View[Name]) then pcall(function() View[Name]:SetVisibility(Paused and 2 or 3) end) end
+                    end
+                    View.hidden = Paused
+                end
+                if W and View.placed == "split" then
+                    local S = Snapshot(Mode, Slow)
+                    local Left, Right = Overlay.SplitParts(S.session, S.check or "-")
+                    if Left ~= View.text then
+                        W:SetText(FText(Left))
+                        View.text = Left
+                    end
+                    if Right ~= View.text2 and Valid(View.widget2) then
+                        View.widget2:SetText(FText(Right))
+                        View.text2 = Right
+                    end
+                elseif W then
+                    local Text = Overlay.Compose(Mode, Snapshot(Mode, Slow))
                     if Text ~= View.text then
                         W:SetText(FText(Text))
                         View.text = Text
@@ -2465,20 +2863,43 @@ local function Refresh(Mine)
     end)
 end
 
--- The mode, with a short game notice. none removes the widget and stops the loop.
-local function SetMode(Mode)
+-- A short message in the game's own notification for Seconds (4 by default): a layout's seed at each load and
+-- at each room (0.9.0), and the overlay's mode changes. The same text within 3 s shows once: one load's start
+-- and its Tower section's end, or a door crossed twice.
+function Layout.Notify(Text, Seconds)
+    if Text == Layout.noted and Layout.notedAt and WallNow() - Layout.notedAt < 3 then return end
+    Layout.noted, Layout.notedAt = Text, WallNow()
+    pcall(function()
+        StaticFindObject(HUD_CDO):HUDShowOverlayNotification(PlayerController(true), FText(Text), Seconds or 4)
+    end)
+end
+
+-- A layout's seed in that notification, after settings.lua's overlay.seed_prefix (the user, 25 Dec 2026:
+-- "{prefix}{seed}", such as "speedrun.com 1951375291"; nothing before it by default).
+function Layout.NotifySeed(Seed)
+    Layout.Notify((View.settings.seed_prefix or "") .. tostring(Seed))
+end
+
+-- Each room the player enters, while a rules set is on: the layout's seed and the room's short name,
+-- "{prefix}{seed}:{room}" (the user, 25 Dec 2026: "seed:simplified room name in every room"), so the seed shows
+-- however a section began.
+function Layout.NotifyRoom(Context, Index)
+    if not (State.rules and not State.off) then return end
+    local P = Seeds.ParseStatus(LayoutStatus())
+    if not P or P.error then return end
+    local Room = Overlay.ShortRoom(LockRoomName(Context, Index))
+    Layout.Notify((View.settings.seed_prefix or "") .. tostring(P.seed) .. (Room and (":" .. Room) or ""), 3)
+end
+
+-- The mode, with a short game notice unless Quiet. The loop runs in every mode (View.Shown).
+local function SetMode(Mode, Quiet)
     View.mode = Mode
     View.loop = View.loop + 1
-    if Mode == "none" then
-        if Valid(View.widget) then pcall(function() View.widget:RemoveFromParent() end) end
-        View.widget, View.text = nil, nil
-    else
-        View.tick = 0
-        Refresh(View.loop)
-    end
-    pcall(function()
-        StaticFindObject(HUD_CDO):HUDShowOverlayNotification(PlayerController(true), FText("SpeedrunKit overlay: " .. Mode), 1.5)
-    end)
+    View.tick = 0
+    Refresh(View.loop)
+    if Quiet then return end
+    Layout.noted = nil -- a mode change always shows
+    Layout.Notify("SpeedrunKit overlay: " .. Mode, 1.5)
 end
 
 local function OverlayStatus(Ar)
@@ -2941,7 +3362,7 @@ local function Status(Ar)
     local KillMinutes = Ov.killsFrom and (WallNow() - Ov.killsFrom) / 60 or nil
     Out(Ar, string.format("kills since the cycle started or the Tower was entered: %d%s (counted whether the overlay is on or off)",
         Ov.kills, (KillMinutes and KillMinutes > 0.05) and string.format(", %.1f a minute over %.1f minutes", Ov.kills / KillMinutes, KillMinutes) or ""))
-    TowerStatus(Ar)
+    TowerStatus(Ar, World)
     Out(Ar, "Nemesis' platform holders kept: " .. PlatformLine())
     ConsumablesStatus(Ar)
     local Table = FindTable(false)
@@ -3008,7 +3429,15 @@ local function SelfTest(Ar)
         Out(Ar, "self-test: the layout table could not be loaded: " .. tostring(Layouts))
         Layouts = nil
     end
-    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis)
+    local OkTower, TowerLayoutTable = pcall(Load, "srk_tower_layouts")
+    if not OkTower then
+        Out(Ar, "self-test: the Tower's layout table could not be loaded: " .. tostring(TowerLayoutTable))
+        TowerLayoutTable = nil
+    end
+    local Folder, Sep = ModFolder()
+    local EpochText = Folder and FileText(Folder .. Sep .. "Scripts" .. Sep .. "~srk_tz.dat.bak") or nil
+    local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis,
+        TowerLayoutTable, EpochText)
     -- srk_ui's: the rules set "ui" and the Settings page's rows (0.8.0).
     local OkUi, UiPassed, UiFailed = pcall(function()
         return Load("srk_ui_tests")(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Overlay, Menu.UI)
@@ -3149,8 +3578,7 @@ function Actions.OverlaySetting(Name, Value)
         local S = Overlay.Settings(Raw)
         S.key = View.settings.key
         View.settings = S
-        if Valid(View.widget) then pcall(function() View.widget:RemoveFromParent() end) end
-        View.widget, View.text = nil, nil
+        View.Drop()
     end
     return Ok, Err
 end
@@ -3448,7 +3876,7 @@ ExecuteInGameThread(function()
     pcall(ConsumablesStatus, nil, true)
     if not Ok then Out(nil, "preparing the rules failed: " .. tostring(Err)) end
     pcall(ReapplyLockdowns)
-    if View.settings.start ~= "none" then SetMode(View.settings.start) end
+    SetMode(View.settings.start, View.settings.start == "none")
     -- The page in the game's Settings menu (srk_menu.lua): a watch for the menu's tabs, nothing more until
     -- one is made.
     local OkMenu, ErrMenu = pcall(Menu.Start, Actions)

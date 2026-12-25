@@ -16,6 +16,8 @@ return {
     --                             -- top-right, top-left, bottom-right, bottom-left
     --     size = 10,           -- font size, 8 to 48
     --     refresh_ms = 250,    -- how often the values are read, 100 to 2000
+    --     seed_prefix = "",    -- the text before each layout's seed in its popup, the separator included:
+    --                          -- "speedrun.com " shows "speedrun.com 1951375291"; "" shows the seed alone
     -- },
 
     -- SpeedrunKit's page in the game's Settings menu (Settings, Gameplay, SPEEDRUNKIT) never writes this file:
