@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.2"
+Core.VERSION = "0.9.3"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -786,6 +786,15 @@ function Core.LiftStep(W, Riding, HostRiding, Now)
     W.over = W.over or Now
     if Now - W.over < Core.LIFT_SETTLE_SECONDS then return W, false end
     return nil, W.guest == true
+end
+
+-- The screen's own fade (0.9.3, RE-P067): a Pylioid portal's instant transition and a fall black the viewport
+-- with FadeOutScreen, and only their own last step fades it in. A black that has lasted SCREEN_STUCK_SECONDS
+-- while no ride or transition runs on this PC is one whose end was skipped.
+Core.SCREEN_STUCK_SECONDS = 8
+
+function Core.ScreenStuck(Since, Now, Busy)
+    return Since ~= nil and not Busy and Now - Since >= Core.SCREEN_STUCK_SECONDS
 end
 
 -- The stacks to give back, in rising pocket order, to a character with Pockets pockets. A kind already

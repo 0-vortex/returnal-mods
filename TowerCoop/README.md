@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.9.2, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113) (mod 113). **Partly tested: the first two-player run (25 Dec 2026) had the co-op key, the door and its gate tether, the tether off, the follow, the shared logs and the leaderboard stop working; the rest has not run in game yet. It ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.9.3, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113) (mod 113). **Partly tested: the first two-player run (25 Dec 2026) had the co-op key, the door and its gate tether, the tether off, the follow, the shared logs and the leaderboard stop working; the rest has not run in game yet. It ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -22,6 +22,7 @@ Version 0.9.2, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returna
 - **Both ride the door, together.** The door strips each rider's gear, as it does alone (`RemoveGear`, RE-P052). Its ride runs on the host's PC for either rider, so a guest's ride also clears the host's suspended cycle, as the host's own ride does, and nothing of the guest's (RE-P052). A guest who rides first waits in the door room; the Tower loads when they get there (`client_triggers`).
 - **Only the host starts an elevator; the guest rides along** (0.5.0). Since 0.9.1 the guest's PC shows no prompt on the Tower's elevators; a guest without 0.9.1 who presses one anyway leaves it stuck at "LOADING" for the host until the host's PC frees it, once that ride is over ("Riding together"). A guest who uses an elevator's prompt themselves rides on the host's PC, with that ride's effects on the host's character (RE-P047). With `ride_along`, the guest just stands in the host's room: when the host's ride starts, the guest's PC rides its own copy of that elevator ("Riding together", below).
 - **Use it on its own.** Other mods that change the tether or move the guest do the same jobs, and get in each other's way.
+- **The Pylioid's portal is the host's** (0.9.3). Each PC has its own portal, and the guest's PC removes its own as it appears: the host's portal carries the host, and the follow brings the guest after the trip, as after any of the host's rides.
 - **Revive a downed partner before you ride.** The host gets a notice when the guest goes down. TowerCoop does not move a downed guest.
 - **No score in co-op** (by design): with the default `coop_scoring = "none"` a co-op climb has no score at all, and the panel shows both players' kills only. The game keeps none for the guest anyway: the Tower's score belongs to a play mode that only the host's PC starts (RE-P050).
 - **A section change may still drop the guest for a moment.** The gates' tether triggers should bring the guest beside the host before the section switches ("The gates", below). If they don't, the old section unloads under the guest, who is moved to the host once the new section runs and may take a fall's damage once.
@@ -34,7 +35,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.9.2 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.9.3 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `redux_coop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, that's a fault in TowerCoop: send your log ("Reading the logs", below). To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -45,7 +46,7 @@ Then start co-op as usual, walk to the Tower's door together and ride it, and ty
 - `redux_coop go`: the same as F3.
 - **F7** (either PC, alone): the co-op key (below). `redux_coop coop` does the same. `coop_key` and `coop_modifier` change it.
 - **F8** (either PC): a mark. `MARK 1`, `MARK 2` and so on go into both PCs' logs, each with a snapshot of both players, and the partner gets a notice. `redux_coop mark <note>` does the same with a note, such as `redux_coop mark guest fell through the floor`. `mark_key` and `mark_modifier` change it.
-- `redux_coop fadein`: fades the camera back in now, for a black screen the mod missed.
+- `redux_coop fadein`: fades the screen and the camera back in now, and releases a ride's hold left on you, for a black screen the mod missed (0.9.3).
 - `redux_coop lift` (host): restarts the elevators of your room, for one stuck at "LOADING" after the guest pressed it (0.9.1, below). The host's PC does it by itself once such a ride is over.
 - `redux_coop gates`: what this PC sees of the door and the Tower's biome triggers: each trigger's gate, config, `CanBeTriggeredByClient`, box and tether trigger. The test plan asks for it at each gate.
 - `redux_coop tether off`, `redux_coop tether game`, `redux_coop tether auto`: the tether's distances off, the game's own, or back to the setting (off in the Tower only), for this session.
@@ -250,7 +251,7 @@ Whoever tests reads their own log, and the partner's may never come back. So eac
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session. Each step says what to look for; `redux_coop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press F8 at each moment worth a note, and keep notes against the mark numbers.
 
-1. **Start.** Both logs: `[TowerCoop] 0.9.2 loaded` and `started`. `redux_coop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.9.2 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
+1. **Start.** Both logs: `[TowerCoop] 0.9.3 loaded` and `started`. `redux_coop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.9.3 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `redux_coop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -294,6 +295,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.9.3** (25 Dec 2026): from the second two-player run. A Pylioid portal left the guest's screen black and him held and invulnerable. Each PC has its own portal, and the guest's ran an instant transition on his PC, which the follow's move cut short. That skipped its last step: the fade-in of the screen's own overlay, which `StopCameraFade` can't lift, and the stop of the ride's hold, which the mod's `ride_held` turns on for the guest (RE-P067). Now the guest's PC removes its own Pylioid portals as they appear, and the fade-in also lifts the screen's fade (`FadeInScreen`, when the game's own fade-out was seen, or always with `redux_coop fadein`). A black screen or hold left 8 s with no ride or transition running on that PC is lifted by itself.
 - **0.9.2** (25 Dec 2026): from the second two-player run: the host's PC never saw the Tower's door, so it stayed shut for co-op, while the guest's PC saw and opened its own. The watches miss the objects a streamed room brings in on some loads, so in a session the door's objects, and on the host the gates' triggers, are also looked for by name every 2 s, one kind at a time.
 - **0.9.1** (25 Dec 2026): from the first two-player run. A guest's own press on a Tower elevator ran its ride on the host's PC and left that elevator stuck at "LOADING" for the host (RE-P066). Now the guest's PC switches the Tower elevators' prompts off on that PC, and the host's PC restarts an elevator once a guest's ride on it is over; `redux_coop lift` does it by hand. The run also had the co-op key, the door and its gate tether, the tether off, the follow, the shared logs and the leaderboard stop working.
 - **0.9.0** (25 Dec 2026): the gun comes back too, through the developers' own weapon spawner with plain values, by RE-P060 1d: its traits, level and stat blocks, with nothing left behind for another gun. New setting `keep_weapon`. Untested.

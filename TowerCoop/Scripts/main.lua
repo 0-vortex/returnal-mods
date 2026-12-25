@@ -1,4 +1,4 @@
--- TowerCoop 0.9.2 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.9.3 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -65,6 +65,7 @@ local PATH = {
     widgetLib = "/Script/UMG.Default__WidgetBlueprintLibrary",
     layoutLib = "/Script/UMG.Default__WidgetLayoutLibrary",
     font = "/Game/UI/Fonts/SourceCodePro-SemiBold_Font.SourceCodePro-SemiBold_Font",
+    screen = "/Script/HMQScreen.Default__HMQScreenBlueprintLibrary",
 }
 local HOOK = {
     restart = "/Script/Engine.PlayerController:ClientRestart",
@@ -554,18 +555,47 @@ end
 -- The tether's fade is the engine's camera fade, held when finished; a fade from where it stands to 0, or
 -- StopCameraFade, lifts it (RE-P047). A screen that is not faded is left alone: a fade that starts at 1
 -- would flash it black (0.6.4).
-local function FadeIn(PC)
+-- Fades this PC's view back in: the screen's own fade (FadeInScreen, RE-P067) when the mark says it is faded
+-- or Force asks, and the camera's.
+local function FadeIn(PC, Force)
+    local Screen = (Force or Fade.screenAt) and Cdo(PATH.screen) or nil
+    local Also = ""
+    if Screen and pcall(function() Screen:FadeInScreen(PC, 0.5, 0, { R = 0, G = 0, B = 0, A = 1 }) end) then
+        Fade.screenAt, Also = nil, ", FadeInScreen"
+    end
     local Manager = Attempt(function() return PC.PlayerCameraManager end)
-    if not Valid(Manager) then return false, "no camera manager" end
+    if not Valid(Manager) then return Also ~= "", "no camera manager" .. Also end
     local Amount = Attempt(function() return tonumber(Manager.FadeAmount) end)
-    if Amount ~= nil and Amount <= 0.01 then return true, "the screen was not faded" end
+    if Amount ~= nil and Amount <= 0.01 then return true, "the camera was not faded" .. Also end
     if Amount ~= nil then
         if pcall(function() Manager:StartCameraFade(Amount, 0.0, 0.3, { R = 0, G = 0, B = 0, A = 1 }, false, false) end) then
-            return true, string.format("StartCameraFade from %.2f", Amount)
+            return true, string.format("StartCameraFade from %.2f", Amount) .. Also
         end
     end
     local Stopped, Err = pcall(function() Manager:StopCameraFade() end)
-    return Stopped, Stopped and "StopCameraFade" or tostring(Err)
+    return Stopped, (Stopped and "StopCameraFade" or tostring(Err)) .. Also
+end
+
+-- A ride or an instant transition running on this PC's copy of any Tower elevator (RE-P066, RE-P067).
+function Fade.Busy()
+    for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
+        if Valid(Attempt(function() return E.RoutePlayer end)) or Attempt(function() return E.InstantTransitionActive end) == true then
+            return true
+        end
+    end
+    return false
+end
+
+-- The mist effect's hold left on this PC's own character, when its stop was skipped: on the guest's PC the mod
+-- turns that hold on in the Tower (ride_held), so a skipped stop leaves him held, hidden and invulnerable. Lifted
+-- as the elevator's own end does (RE-P067). Nil when nothing was held.
+function Fade.Unhold(PC)
+    local Pawn = Attempt(function() return PC.Pawn end)
+    if not Valid(Pawn) or Attempt(function() return tonumber(Pawn.ControlFlags) end) ~= 8 then return nil end
+    pcall(function() PC:SetCinematicMode(false, true, false, true, false) end)
+    pcall(function() Pawn.ControlFlags = 0 end)
+    pcall(function() Pawn.CharacterMovement:SetMovementMode(1, 0) end)
+    return "the ride's hold released (cinematic mode off, ControlFlags 0, walking)"
 end
 
 -- A tether that left TeleportTriggered without arriving leaves the screen black: faded back in once the
@@ -584,7 +614,8 @@ local function FadeTick(Now, PC, TetherState)
     if P and (G.biomeState == Core.RUNNING or Now - P.since > 10) then
         Fade.pending = nil
         local Ok, How = FadeIn(PC)
-        Event("fade in (" .. tostring(P.seen) .. "): " .. (Ok and "done, " or "FAILED, ") .. tostring(How))
+        local Released = (G.role == "guest" and not Fade.Busy()) and Fade.Unhold(PC) or nil
+        Event("fade in (" .. tostring(P.seen) .. "): " .. (Ok and "done, " or "FAILED, ") .. tostring(How) .. (Released and ("; " .. Released) or ""))
     end
 end
 
@@ -733,12 +764,13 @@ local CLASS = {
     enter = "/Game/Gameplay/Blueprints/BP_BiomeEnterTrigger",
     load = "/Game/Gameplay/Blueprints/BP_BiomeLoadUnloadTrigger",
     tether = "/Game/Gameplay/Blueprints/BP_BiomeTransitionTetherTrigger",
+    portal = "/Game/Gameplay/Enemies/CrystalLizard/BP_TT_CrystalLizardPortal", -- the Pylioid's (0.9.3)
 }
 local BOX_CLASS = "/Script/Engine.BoxComponent"
 local SECTION_RIDE = 2 -- E_TimelessTowerElevatorReturnMode BiomeTransition: a boss room's exit elevator (RE-P044)
 
 local Gates = {
-    seen = { condition = {}, door = {}, enter = {}, load = {} }, -- address -> object, from the watches
+    seen = { condition = {}, door = {}, enter = {}, load = {}, portal = {} }, -- address -> object, from the watches
     watched = {},     -- kind -> true once watched
     changed = {},     -- "address:field" -> { object, field, original, gate } for every value the mod set
     tethers = {},     -- enter trigger address -> { actor, gate, at }
@@ -798,7 +830,7 @@ local function Watch(Kind)
 end
 
 local function WatchAll()
-    for _, Kind in ipairs({ "condition", "door", "enter", "load" }) do Watch(Kind) end
+    for _, Kind in ipairs({ "condition", "door", "enter", "load", "portal" }) do Watch(Kind) end
     if Gates.watched.enter and HookGateWaits then HookGateWaits() end -- a hook that failed is tried again
 end
 
@@ -1839,6 +1871,7 @@ function Lifts.GuestTick(Now)
         end
         return
     end
+    Lifts.GuestCleanup(Now)
     for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
         local Name = Valid(E) and NameOf(E) or nil
         local I = Name and Attempt(function() return E.Interactable end) or nil
@@ -1848,6 +1881,42 @@ function Lifts.GuestTick(Now)
             Once("lift-off", "lift: an elevator's prompt can't be switched off on this PC (no Interactable, or the call failed): the guest can still press it")
         end
     end
+end
+
+-- The Pylioid's portal on the guest's PC (0.9.3, RE-P067): each PC has its own, and the guest's runs an
+-- instant transition for the guest on his PC, which the follow's moves can cut short, leaving his screen black
+-- and the ride's hold on him. So the guest's PC removes its own portals as they appear: the host's portal
+-- carries the host, and the follow brings the guest, as after any of the host's rides.
+function Lifts.PortalTick()
+    if not (G.role == "guest" and G.inTower) then return end
+    for Address, O in pairs(Gates.seen.portal) do
+        Gates.seen.portal[Address] = nil
+        if Valid(O) and pcall(function() O:K2_DestroyActor() end) then
+            Lifts.portals = (Lifts.portals or 0) + 1
+            Event("lift: a Pylioid portal removed on this PC: the host's carries the host, and the follow brings you")
+        end
+    end
+end
+
+-- The guest's PC, every 2 s in the Tower: portals the watch missed, and a black screen or hold left behind.
+function Lifts.GuestCleanup(Now)
+    for _, O in ipairs(Attempt(function() return FindAllOf("BP_TT_CrystalLizardPortal_C") end) or {}) do
+        local Address = Attempt(function() return O:GetAddress() end)
+        if Address then Gates.seen.portal[Address] = O end
+    end
+    Lifts.PortalTick()
+    local PC = G.pc
+    if not Valid(PC) then return end
+    local Held = Attempt(function() return tonumber(PC.Pawn.ControlFlags) end) == 8
+    Fade.heldAt = Held and (Fade.heldAt or Now) or nil
+    local Since = Fade.screenAt
+    if Fade.heldAt and (not Since or Fade.heldAt < Since) then Since = Fade.heldAt end
+    if not Core.ScreenStuck(Since, Now, Fade.Busy()) then return end
+    local Ok, How = FadeIn(PC, Fade.screenAt ~= nil)
+    local Released = Fade.Unhold(PC)
+    Fade.heldAt = nil
+    Event(string.format("black screen or hold for %d s with no ride or transition running: lifted (%s%s)", math.floor(Now - Since),
+        Ok and tostring(How) or ("fade FAILED: " .. tostring(How)), Released and ("; " .. Released) or ""))
 end
 
 -- The host's PC: an elevator of the host's room ridden while the host isn't riding is the guest's press.
@@ -2524,6 +2593,7 @@ local function Poll()
     HeldTick(Now, PC)
     HoldTick(Now, PC, Pawn, Other)
     Lifts.GuestTick(Now)
+    Lifts.PortalTick()
     Lifts.HostTick(Now, Pawn)
     -- An ended climb has no partner to gain until the next one begins (its play mode, if the begin's hook is not in).
     if Board.ended and Valid(PlayMode(PC)) then Board.ended = false end
@@ -2616,6 +2686,9 @@ local function RegisterGameHooks()
     -- The partner's modifiers, as the inventory's own handlers report them (0.3.1).
     Hook("/Script/Returnal.Inventory:HandleMetaModifierAdded", function(Context, _, Name) NoteModifier(Context, Name, 1) end)
     Hook("/Script/Returnal.Inventory:HandleMetaModifierRemoved", function(Context, _, Name) NoteModifier(Context, Name, -1) end)
+    -- The screen's own fade (0.9.3, RE-P067): the mark tells the fade-in to lift a black the camera's isn't.
+    Hook("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeOutScreen", function() Fade.screenAt = os.clock() end)
+    Hook("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeInScreen", function() Fade.screenAt = nil end)
 end
 
 -- The engine's classes are there from the start; ClientMessage carries the host's lines to the guest: the
@@ -2732,8 +2805,12 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
         elseif Word == "fadein" then
             local PC = G.pc
             local Done, How = false, "no player controller"
-            if Valid(PC) then Done, How = FadeIn(PC) end
-            Out(Ar, "fade in: " .. (Done and "done, " or "FAILED, ") .. tostring(How))
+            local Released = nil
+            if Valid(PC) then
+                Done, How = FadeIn(PC, true)
+                if not Fade.Busy() then Released = Fade.Unhold(PC) end
+            end
+            Out(Ar, "fade in: " .. (Done and "done, " or "FAILED, ") .. tostring(How) .. (Released and ("; " .. Released) or ""))
         elseif Word == "tether" and (Arg == "off" or Arg == "game" or Arg == "auto") then
             Tether.override = Arg ~= "auto" and Arg or nil
             TetherTick(os.clock(), true)

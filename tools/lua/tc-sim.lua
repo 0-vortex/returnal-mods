@@ -329,6 +329,9 @@ Fake.Class("BP_BiomeTransitionTetherTrigger_C",
     end)
 local ConditionClass = Fake.Class("BPC_InteractConditionMultiplayer_C",
     GAME .. "Components/BPC_InteractConditionMultiplayer.BPC_InteractConditionMultiplayer_C", {})
+-- The Pylioid's portal (RE-P067), loaded from the start as the game loads it with its enemy.
+local PortalClass = Fake.Class("BP_TT_CrystalLizardPortal_C", GAME .. "Enemies/CrystalLizard/BP_TT_CrystalLizardPortal.BP_TT_CrystalLizardPortal_C",
+    { K2_DestroyActor = function(Self) rawset(Self, "__alive", false) end })
 local DoorClass = Fake.Class("BP_MistElevatorNode_Tower_C", GAME .. "LevelDesign/BP_MistElevatorNode_Tower.BP_MistElevatorNode_Tower_C",
     { K2_GetActorLocation = function() return { X = -27000, Y = -6000, Z = 107000 } end })
 local ElevatorClass = Fake.Class("BP_TimelessTowerElevator_C", nil, {
@@ -662,6 +665,28 @@ if Scenario == "guest" then
     Fake.Run(1)
     Check("the guest rides its own copy of the host's elevator", E2.__rodeBy == Me and Logged("riding along with the host from room 2") ~= nil)
     Check("the guest's PC switches the Tower elevators' prompts off, on this PC only (0.9.1)", E2.Interactable.__local == false)
+    -- The Pylioid's portal on the guest's PC (0.9.3, RE-P067): removed as it appears, before it opens.
+    local Portal = PortalClass.Make(nil)
+    Fake.Made(GAME .. "Enemies/CrystalLizard/BP_TT_CrystalLizardPortal.BP_TT_CrystalLizardPortal_C", Portal)
+    Fake.Run(0.5)
+    Check("the guest's PC removes a Pylioid portal before it opens (0.9.3)", Portal:IsValid() == false
+        and Logged("a Pylioid portal removed on this PC") ~= nil)
+    local Silent = PortalClass.Make(nil)
+    Fake.Run(2.5)
+    Check("and one the watch missed, within 2 s", Silent:IsValid() == false)
+    -- A screen left black by the screen's own fade, and the ride's hold left on: lifted after 8 s with nothing running.
+    W.screenIn = 0
+    Obj("HMQScreenBlueprintLibrary", nil, { FadeInScreen = function() W.screenIn = W.screenIn + 1 end },
+        "/Script/HMQScreen.Default__HMQScreenBlueprintLibrary")
+    rawget(PC, "__methods").SetCinematicMode = function(_, On) W.cinematic = On end
+    Fire("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeOutScreen")
+    Me.ControlFlags = 8
+    Fake.Run(4)
+    Check("not lifted while it could still be a transition", W.screenIn == 0 and Me.ControlFlags == 8)
+    Fake.Run(5)
+    Check("a black screen left 8 s with nothing running is faded in (FadeInScreen)", W.screenIn == 1, W.screenIn)
+    Check("and the ride's hold released", Me.ControlFlags == 0 and W.cinematic == false
+        and Logged("black screen or hold for") ~= nil)
     Check("an ordinary elevator gets no phase mark", E2.__phaseMarked == nil)
     -- Both arrive; then the host rides again while the guest is elsewhere.
     Other.__pos, Other.CharacterMovement.MovementMode = { X = 35000, Y = 0, Z = 0 }, 1

@@ -543,6 +543,10 @@ return function(Core, Print)
         Go = select(2, Core.LiftStep(Lw, false, false, 33))
         Check("lift: a ride the host joins counts as the host's", Go == false)
         Check("lift: no ride, nothing to do", select(2, Core.LiftStep(nil, false, false, 40)) == false)
+        -- A screen left black (0.9.3).
+        Check("screen: black 8 s with nothing running is stuck", Core.ScreenStuck(10, 18, false) and not Core.ScreenStuck(10, 17.9, false))
+        Check("screen: not while a ride or transition runs", not Core.ScreenStuck(10, 30, true))
+        Check("screen: not faded, not stuck", not Core.ScreenStuck(nil, 30, false))
     end
 
     return Passed, Failed
