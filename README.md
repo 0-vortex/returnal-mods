@@ -71,11 +71,16 @@ docker compose run --rm srk-tests
 docker compose run --rm srk-page-sim
 ```
 
+```bash
+docker compose run --rm md-tests
+```
+
 - `syntax` parses every `.lua` of every mod as UE4SS would load it: a file that doesn't parse stops its whole mod in game.
 - `luacheck` checks them with [`.luacheckrc`](.luacheckrc): undefined globals (it knows UE4SS's), unused values, shadowed names. Give it paths to check fewer: `docker compose run --rm luacheck SpeedrunKit`.
 - `locals` prints, for every file, the most local variables one of its functions has in scope at once. Lua 5.4 refuses to load a function with more than 200, and SpeedrunKit's `main.lua` is close: check it after adding a top-level `local` there.
 - `srk-tests` runs SpeedrunKit's tests (`srk_selftest` runs the same ones in game).
 - `srk-page-sim` runs SpeedrunKit's own `main.lua` and its Settings page on a stand-in for UE4SS ([`tools/lua/fake/`](tools/lua/fake/)): it opens a simulated Settings menu, changes the page's rows, closes and reopens the menu and runs the console commands, then checks the files the page wrote. It shows SpeedrunKit's own mistakes before a launch, not how the game takes the page.
+- `md-tests` runs MegaDebug's own `main.lua` on the same stand-in: `md_killall`, `md_onehit` and `megadebug_info`'s boss check, with ordinary enemies and enemies of boss classes, whatever the game's `IsBoss` answers and when a class can't be read, and the refusals in a boss fight and in the Tower. It shows MegaDebug's own mistakes, not what the game does with the calls.
 - `docker compose run --rm lua -e 'print(_VERSION)'` runs any Lua 5.4 command in the repo.
 
 The first run builds the image from [`tools/lua/Dockerfile`](tools/lua/Dockerfile): Alpine's Lua 5.4 and luacheck from LuaRocks. The containers mount the repo read-only and have no network.
