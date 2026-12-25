@@ -1,4 +1,4 @@
--- TowerCoop 0.6.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.6.1 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -1238,32 +1238,51 @@ local function GiveBack(Other, S, Name)
     Event("loadout: " .. Keep.last)
 end
 
--- Every 2 s on the host: keep the partner's numbers; a new character of a partner kept before is a rejoin.
-local function KeepTick(Now, Other)
-    if not (Set.keep_loadout and G.role == "host" and Valid(Other)) then
+local function AddressOf(Object)
+    if not Valid(Object) then return nil end
+    return Attempt(function() return Object:GetAddress() end)
+end
+
+-- Every 2 s on the host: keep the partner's numbers. A new character of a partner kept before is a rejoin
+-- only when it is a new connection (a new controller) in the same world (this PC's own character the same
+-- one). A respawn or a level load keeps the partner's controller, and a new cycle or a reload replaces this
+-- PC's character too: then the game's own loadout stands and nothing is given back; after a new world, what
+-- was counted before is dropped, since it went with the old cycle.
+local function KeepTick(Now, Pawn, Other)
+    if not (Set.keep_loadout and G.role == "host" and Valid(Other) and Valid(Pawn)) then
         Keep.current = nil
         return
     end
     if Now - (Keep.checked or -1e9) < 2 then return end
     Keep.checked = Now
     local Name = PlayerNameOf(Other)
-    local Address = Attempt(function() return Other:GetAddress() end)
-    if not (Name and Address) then return end
+    local Address = AddressOf(Other)
+    local Controller = AddressOf(Attempt(function() return Other.Controller end))
+    local Mine = AddressOf(Pawn)
+    if not (Name and Address and Controller and Mine) then return end
     local S = Keep.snaps[Name]
     if S and S.pawn and S.pawn ~= Address then
-        Keep.current = nil -- not counted until given back
-        Keep.arrived[Address] = Keep.arrived[Address] or Now
-        if Now - Keep.arrived[Address] < 2 then return end
-        S.pawn = Address
-        Keep.current = Name
-        GiveBack(Other, S, Name)
-        return
+        if S.controller ~= Controller and S.host == Mine then
+            Keep.current = nil -- not counted until given back
+            Keep.arrived[Address] = Keep.arrived[Address] or Now
+            if Now - Keep.arrived[Address] < 2 then return end
+            S.pawn, S.controller = Address, Controller
+            Keep.current = Name
+            GiveBack(Other, S, Name)
+            return
+        end
+        local NewWorld = S.host ~= Mine
+        if NewWorld then S.mods = {} end
+        Keep.last = Name .. " has a new character " .. (NewWorld
+            and "in a new world (a new cycle or a reload): the game's loadout stands, the count starts again"
+            or "on the same connection (a respawn or a level load): nothing given back")
+        Event("loadout: " .. Keep.last)
     end
     if not S then
         S = { mods = {} }
         Keep.snaps[Name] = S
     end
-    S.pawn = Address
+    S.pawn, S.controller, S.host = Address, Controller, Mine
     S.maxHealth = MaxHealthOf(Other) or S.maxHealth
     S.level = Attempt(function() return tonumber(Other.ProficiencyComponent:GetLevel()) end) or S.level
     Keep.current = Name
@@ -1286,7 +1305,8 @@ end
 -- with the section at a biome change.
 
 local Ride = { hostRiding = false, hostFrom = nil, hostFromPos = nil, pending = nil, done = 0, missed = 0, held = false,
-    myRiding = false, myFrom = nil, myFromPos = nil, holds = {}, holdBiome = nil, last = "nothing yet" }
+    heldTried = nil, myRiding = false, myRideSince = nil, myFrom = nil, myFromPos = nil, holds = {}, holdBiome = nil,
+    last = "nothing yet" }
 
 local function ModeOf(Pawn)
     return Attempt(function() return tonumber(Pawn.CharacterMovement.MovementMode) end)
@@ -1326,14 +1346,20 @@ local function RideTick(Now, PC, Pawn, Other)
         local Me = { room = RoomOf(Pawn), mode = ModeOf(Pawn), downed = Attempt(function() return tonumber(Pawn.DownedState) end) }
         local Go, WhyNot = Core.RideAlong(Ride.hostFrom, Me)
         if not Go then
-            RideNote("the host rides from room " .. tostring(Ride.hostFrom) .. "; not along: " .. WhyNot .. " (the follow brings you)")
+            RideNote("the host may be riding from room " .. tostring(Ride.hostFrom) .. "; not along: " .. WhyNot .. " (the follow brings you)")
         else
             local Copy = ElevatorsIn(Ride.hostFrom, Ride.hostFromPos)[1]
+            local IsRide, NotRide = Core.RideAtElevator(Copy and Copy.d,
+                Attempt(function() return tonumber(Other.DownedState) end), Set.ride_near)
             if not Copy then
                 Ride.missed = Ride.missed + 1
-                RideNote("the host rides from room " .. tostring(Ride.hostFrom) .. ", but no elevator of that room is here (the follow brings you)")
+                RideNote("the host may be riding from room " .. tostring(Ride.hostFrom) .. ", but no elevator of that room is here (the follow brings you)")
+            elseif not IsRide then
+                RideNote("the host's movement in room " .. tostring(Ride.hostFrom) .. " is not an elevator ride (" .. NotRide .. "): not along")
             else
-                Ride.pending = { e = Copy.e, from = Ride.hostFrom, until_ = Now + Core.RIDE_WAIT_SECONDS }
+                -- Still riding a second later, or it was not a ride: the copy goes then.
+                Ride.pending = { e = Copy.e, from = Ride.hostFrom, after = Now + Core.RIDE_CONFIRM_SECONDS,
+                    until_ = Now + Core.RIDE_CONFIRM_SECONDS + Core.RIDE_WAIT_SECONDS }
             end
         end
     elseif HostMode ~= nil and not Core.RIDING[HostMode] then
@@ -1343,6 +1369,14 @@ local function RideTick(Now, PC, Pawn, Other)
     end
     local P = Ride.pending
     if not P then return end
+    if Now < P.after then
+        if not Ride.hostRiding then
+            Ride.pending = nil
+            RideNote(string.format("the host's riding movement in room %s ended within %g s: not an elevator ride, not along",
+                tostring(P.from), Core.RIDE_CONFIRM_SECONDS))
+        end
+        return
+    end
     if not Valid(P.e) or Now > P.until_ then
         Ride.pending = nil
         Ride.missed = Ride.missed + 1
@@ -1370,19 +1404,30 @@ end
 -- in the Tower, the flag is on; elsewhere the mod puts it back off. It lives in the game instance's memory,
 -- not in the save.
 local HMQ_LIBRARY = "/Script/HMQGame.Default__HMQGameBlueprintLibrary"
-local function HeldTick(PC)
+-- A set that fails, or reads back otherwise, is tried again every 2 s.
+local function HeldTick(Now, PC)
     local Want = Set.ride_along and Set.ride_held and G.role == "guest" and G.inTower
-    if Want == Ride.held then return end
+    if Want == Ride.held then
+        Ride.heldTried = nil
+        return
+    end
+    if Ride.heldTried and Now - Ride.heldTried < 2 then return end
     local Lib = Cdo(HMQ_LIBRARY)
     if not Lib then
         Once("hmq-library", "HMQGameBlueprintLibrary was not found, so the guest is not held still during rides")
         return
     end
-    local Ok = pcall(function() Lib:SetGameInstanceFlag(PC, FName("MEFClientPlrManipOn"), Want) end)
-    local Now = Attempt(function() return Lib:HasGameInstanceFlag(PC, FName("MEFClientPlrManipOn")) end)
-    Ride.held = Want
-    Event("ride: the game's hold on the guest during rides " .. (Want and "on" or "off") ..
-        ((Ok and Now == Want) and "" or (" (NOT confirmed: the flag reads " .. tostring(Now) .. ")")))
+    local Ok, Err = pcall(function() Lib:SetGameInstanceFlag(PC, FName("MEFClientPlrManipOn"), Want) end)
+    local Reads = Attempt(function() return Lib:HasGameInstanceFlag(PC, FName("MEFClientPlrManipOn")) end)
+    local Word = Want and "on" or "off"
+    if Ok and (Reads == Want or Reads == nil) then
+        Ride.held, Ride.heldTried = Want, nil
+        Event("ride: the game's hold on the guest during rides " .. Word .. (Reads == nil and " (the flag could not be read back)" or ""))
+    else
+        Ride.heldTried = Now
+        Once("held:" .. Word, "ride: the game's hold on the guest during rides could NOT be turned " .. Word .. " ("
+            .. (Ok and ("the flag reads " .. tostring(Reads)) or tostring(Err)) .. "); tried again every 2 s")
+    end
 end
 
 local function Hold(PC, At, On)
@@ -1391,27 +1436,39 @@ end
 
 -- The host's PC, at each poll in the Tower.
 local function HoldTick(Now, PC, Pawn, Other)
-    if G.biome ~= Ride.holdBiome then -- a new section: its holds went with the old one's rooms
+    -- A new section: its holds went with the old one's rooms. An unreadable biome (nil) is no new section.
+    if G.biome ~= nil and G.biome ~= Ride.holdBiome then
         Ride.holds, Ride.holdBiome = {}, G.biome
     end
     if not (G.role == "host" and G.inTower and Set.hold_rooms and Valid(Pawn)) then return end
     local Mode = ModeOf(Pawn)
     if Core.RideStarted(Ride.myRiding, Mode) then
-        Ride.myRiding = true
+        Ride.myRiding, Ride.myRideSince = true, Now
         if Valid(Other) and Ride.myFromPos then
             local Copy = ElevatorsIn(Ride.myFrom, Ride.myFromPos)[1]
-            local Dest = Copy and Location(Attempt(function() return Copy.e:GetDestinationActor() end)) or nil
-            local H = { at = Now, src = Ride.myFromPos, dst = Dest, arrival = nil }
-            H.srcHeld = Hold(PC, H.src, true)
-            H.dstHeld = Dest ~= nil and Hold(PC, Dest, true)
-            Ride.holds[#Ride.holds + 1] = H
-            Event(string.format("ride: holding room %s%s for the guest", tostring(Ride.myFrom), Dest and " and the destination" or ""))
+            local IsRide, NotRide = Core.RideAtElevator(Copy and Copy.d,
+                Attempt(function() return tonumber(Pawn.DownedState) end), Set.ride_near)
+            if not IsRide then
+                Out(nil, "ride: no rooms held, this movement is not an elevator ride (" .. NotRide .. ")")
+            else
+                local Dest = Location(Attempt(function() return Copy.e:GetDestinationActor() end))
+                local H = { at = Now, ride = Now, src = Ride.myFromPos, dst = Dest, arrival = nil }
+                H.srcHeld = Hold(PC, H.src, true)
+                H.dstHeld = Dest ~= nil and Hold(PC, Dest, true)
+                Ride.holds[#Ride.holds + 1] = H
+                Event(string.format("ride: holding room %s%s for the guest", tostring(Ride.myFrom), Dest and " and the destination" or ""))
+            end
         end
     elseif Mode ~= nil and not Core.RIDING[Mode] then
         if Ride.myRiding then
             Ride.myRiding = false
+            -- Over within a second: a grapple or the like at the elevator, not a ride; its holds go at once.
+            local Short = Now - (Ride.myRideSince or Now) < Core.RIDE_CONFIRM_SECONDS
             local Arrival = RoomOf(Pawn)
-            for _, H in ipairs(Ride.holds) do H.arrival = H.arrival or Arrival end
+            for _, H in ipairs(Ride.holds) do
+                if Short and H.ride == Ride.myRideSince then H.notRide = true end
+                H.arrival = H.arrival or Arrival
+            end
         end
         local Room = RoomOf(Pawn)
         if Room ~= nil and Room >= 0 then Ride.myFrom, Ride.myFromPos = Room, Location(Pawn) end
@@ -1421,11 +1478,12 @@ local function HoldTick(Now, PC, Pawn, Other)
         local GuestMode = Valid(Other) and ModeOf(Other) or nil
         local Arrived = H.arrival ~= nil and Valid(Other) and RoomOf(Other) == H.arrival
             and not (GuestMode ~= nil and Core.RIDING[GuestMode])
-        if Arrived or Now - H.at > Core.HOLD_SECONDS or not Valid(Other) then
+        if H.notRide or Arrived or Now - H.at > Core.HOLD_SECONDS or not Valid(Other) then
             if H.srcHeld then Hold(PC, H.src, false) end
             if H.dstHeld then Hold(PC, H.dst, false) end
             table.remove(Ride.holds, i)
-            Event("ride: let go of the held rooms (" .. (Arrived and "the guest is there" or "30 s, or the guest left") .. ")")
+            Event("ride: let go of the held rooms (" .. (H.notRide and "not an elevator ride: it was over within a second"
+                or (Arrived and "the guest is there" or "30 s, or the guest left")) .. ")")
         end
     end
 end
@@ -1531,17 +1589,21 @@ end
 local Shared = { out = {}, inbox = {}, inboxSince = nil, seq = 0, sent = 0, got = 0, dropped = 0, missing = 0, lastSeq = nil,
     relay = nil, problem = nil }
 local SEND_PER_POLL = 3 -- the lines sent at one poll: the engine closes a connection whose reliable calls pile up
-local Hello = { key = nil, since = nil, got = nil, heard = false, sentAt = nil, warned = false }
+local Hello = { key = nil, since = nil, got = nil, heard = false, sentAt = nil, warned = false, pending = nil, queued = false }
 local Seen = { addr = nil, key = nil, room = nil, mode = nil, pos = nil, fallSince = nil, fallLogged = false, downed = 0 }
 local HELLO_ANSWER_SECONDS = 5 -- a hello is answered when this PC's own went out longer ago than this
 local Snap = { at = -1e9 }
 local Marks = { n = 0 }
 
+local function IsHello(Kind) return Kind == "hello" or Kind == "helloback" end
+
+-- Queued for the partner, the oldest line dropped past 50 (never a hello).
 Share = function(Kind, Text, First)
     if not Set.share_log then return end
     if #Shared.out >= 50 then
-        table.remove(Shared.out, 1)
-        Shared.dropped = Shared.dropped + 1
+        local Drop = 1
+        while Shared.out[Drop] and IsHello(Shared.out[Drop].kind) do Drop = Drop + 1 end
+        if table.remove(Shared.out, Drop) then Shared.dropped = Shared.dropped + 1 end
     end
     table.insert(Shared.out, First and 1 or (#Shared.out + 1), { kind = Kind, text = Text, time = os.date("%H:%M:%S") })
 end
@@ -1582,33 +1644,39 @@ local function SendLine(PC, Other, Line)
     return Ok, Ok and nil or tostring(Err)
 end
 
+-- A line that could not be sent stays first in the queue for the next poll, and its number is used only
+-- once it went out, so the partner sees no gap that isn't one.
 local function FlushShared(PC, Other)
     if not ((G.role == "host" or G.role == "guest") and Valid(Other)) then
         Shared.out = {}
+        Hello.queued = false -- a hello still to go is queued again when the partner is back
         return
     end
     for _ = 1, SEND_PER_POLL do
-        local Item = table.remove(Shared.out, 1)
+        local Item = Shared.out[1]
         if not Item then break end
-        Shared.seq = Shared.seq + 1
-        local Ok, Why = SendLine(PC, Other, Core.EncodeLog(Shared.seq, Item.kind, Item.time, Item.text))
-        if Ok then
-            Shared.sent = Shared.sent + 1
-        else
+        local Ok, Why = SendLine(PC, Other, Core.EncodeLog(Shared.seq + 1, Item.kind, Item.time, Item.text))
+        if not Ok then
             if Why ~= Shared.problem then
                 Shared.problem = Why
-                Out(nil, "the partner's log gets nothing from this PC: " .. tostring(Why))
+                Out(nil, "the partner's log gets nothing from this PC for now: " .. tostring(Why) .. " (kept, tried again)")
             end
-            Shared.out = {}
             break
+        end
+        table.remove(Shared.out, 1)
+        Shared.seq, Shared.sent = Shared.seq + 1, Shared.sent + 1
+        if IsHello(Item.kind) then Hello.pending, Hello.queued = nil, false end
+        if Shared.problem then
+            Shared.problem = nil
+            Out(nil, "the partner's log gets this PC's lines again")
         end
     end
 end
 
--- The hello goes before anything else queued for the partner.
+-- The hello goes before anything else queued for the partner, and is queued again until it went out.
 local function SendHello(Now, Kind)
     Share(Kind, Core.HelloText(Core.VERSION, G.role, Core.SettingsDigest(Set)), true)
-    Hello.sentAt = Now
+    Hello.sentAt, Hello.pending, Hello.queued = Now, Kind, true
 end
 
 local function FlushInbox(Now, PC)
@@ -1652,6 +1720,8 @@ local function HelloTick(Now, PC, Other)
         Hello.key, Hello.since, Hello.got, Hello.heard, Hello.sentAt, Hello.warned = Key, Now, nil, false, nil, false
         Shared.lastSeq = nil
         if Set.share_log then SendHello(Now, "hello") end
+    elseif Set.share_log and Hello.pending and not Hello.queued then
+        SendHello(Now, Hello.pending) -- its queue was emptied while the partner was away a moment
     end
     if Set.share_log and not Hello.heard and not Hello.warned and Now - Hello.since >= Core.HELLO_WAIT_SECONDS then
         Hello.warned = true
@@ -1818,7 +1888,7 @@ local function Poll()
     FadeTick(Now, PC, TetherState)
     FollowTick(Now, PC, Pawn, Other, TetherState)
     RideTick(Now, PC, Pawn, Other)
-    HeldTick(PC)
+    HeldTick(Now, PC)
     HoldTick(Now, PC, Pawn, Other)
     if G.inTower and InCoopNow() then
         if not Board.coop and Valid(PlayMode(PC)) then Event("leaderboard: a partner in this climb: it will send nothing when it ends") end
@@ -1833,7 +1903,7 @@ local function Poll()
     PanelTick(Now, PC)
     DownTick(PC, Other)
     GatesTick(Now, PC)
-    KeepTick(Now, Other)
+    KeepTick(Now, Pawn, Other)
     local Partnered = HelloTick(Now, PC, Other)
     SeenTick(Now, Other)
     SnapTick(Now, PC, Pawn, Other)

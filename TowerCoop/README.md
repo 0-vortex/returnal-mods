@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.6.0. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.6.1. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -33,7 +33,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.6.0 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.6.1 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -78,6 +78,7 @@ The output goes to the console, to `UE4SS.log`, prefixed `[TowerCoop]`, and to T
 | `coop_key`, `coop_modifier` | `"HOME"`, `"none"` | either | The co-op key; a key equal to the go key leaves it off |
 | `coop_scoring` | `"none"` | both | `"none"` (your choice): a climb with a partner has no score at all from the moment the partner is there, and the panel shows kills only. `"display"`: its score shows and the local best is kept, but nothing is sent. Either way nothing goes to the leaderboard |
 | `ride_along` | `true` | guest | When the host's elevator ride starts from the guest's room, the guest's PC rides its own copy of that elevator |
+| `ride_near` | `1000` | both | In cm: how near its room's elevator the rider stood for a riding movement to count as a ride (below). 100 to 10000 |
 | `ride_held` | `true` | guest | In the Tower, the game holds the guest still and invulnerable during the guest's own rides, as it holds the host (below) |
 | `hold_rooms` | `true` | host | While the guest rides, the host's PC keeps the ride's two rooms loaded, until the guest is there or for 30 s |
 | `keep_loadout` | `true` | host | A partner who comes back gets their maximum health, proficiency and modifiers back (below) |
@@ -143,12 +144,13 @@ A partner who comes back is a new character with the Chronosis's client loadout,
 - **Kept while the partner plays:**
   - their maximum health and proficiency level, read every 2 s;
   - their modifiers (artifacts, parasites, malfunctions): each one by the name the inventory's own `HandleMetaModifierAdded` and `HandleMetaModifierRemoved` report.
-- **Given back** 2 s after the same partner's new character appears:
+- **Given back** 2 s after the same partner comes back, that is, after a new connection (a new controller on the host) while the host's own character is still the same one:
   - each modifier with `Inventory:ServerCollectArtefact(Name)`;
   - the maximum health with `HealthComponent:SetMaxHealth`;
   - the proficiency with `ProficiencyComponent:SetLevel`.
 
   RE-P053 found none of these writing a flag or a statistic.
+- **Nothing given back** (0.6.1) for a new character on the same connection, such as a respawn or a level load: the game keeps that loadout itself. After a new cycle or a reload, which also replace the host's own character, what was kept before is dropped, since it went with the old cycle.
 - **Two trophies steered around**, since the project never touches achievements:
   - the proficiency comes back at most one level under its maximum, because `OnRep_Level` reports the trophy `MaxProficiency`;
   - at most four parasites come back, because a count of exactly 5 reports `MaxParasites`;
@@ -164,7 +166,8 @@ A Tower elevator's ride runs only on the PC that runs it and moves one pawn. It 
 
 - **The guest rides along:**
   - When the host's pawn starts riding from the room the guest stands in, the guest's PC takes its own copy of that room's elevator, matched by the room index the copy keeps (`ElevatorRoomIndex`).
-  - It waits up to 3 s for that copy's destination to load, then rides it with `ExecuteRoute(GuestController, GuestPawn)`. That moves the guest's own pawn, as the game takes the client's position (RE-P050).
+  - **A ride, not a grapple** (0.6.1): the game shows a ride on the guest's PC only as the host's movement turning to none, flying or custom, and a grapple, a cinematic, a downing or a death look the same. So the host must have stood within `ride_near` (10 m) of that elevator just before, must not be down, and must still ride a second later; only then does the guest's copy go. Each start turned down is logged with its reason and distance: if real rides are turned down, raise `ride_near`. The host's PC applies the same test before it holds rooms, and lets go at once of rooms held for a "ride" that was over within a second.
+  - It waits up to 3 s more for that copy's destination to load, then rides it with `ExecuteRoute(GuestController, GuestPawn)`. That moves the guest's own pawn, as the game takes the client's position (RE-P050).
   - Where a room has two elevators (only `TT_Reward_10` does), it takes the one nearer the host.
 - **What the ride does on the guest's PC** (RE-P055):
   - It marks the room cleared there (the minimap and the run's counts).
@@ -221,7 +224,7 @@ Whoever tests reads their own log, and the partner's may never come back. So eac
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press END at each moment worth a note, and keep notes against the mark numbers.
 
-1. **Start.** Both logs: `[TowerCoop] 0.6.0 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.6.0 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
+1. **Start.** Both logs: `[TowerCoop] 0.6.1 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.6.1 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -265,6 +268,12 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.6.1** (25 Dec 2026): fixes from a code review. Untested.
+  - Riding along: a ride is a riding movement at an elevator (`ride_near`), with the host up, still riding a second later. Before, a grapple, a cinematic or a downing in a room with an elevator could send the guest off alone, and made the host hold rooms.
+  - The partner's loadout comes back only after a real rejoin (a new connection in the same world). Before, a respawn or a level load gave it again, and a new cycle could get the old one.
+  - A biome that can't be read for a moment no longer drops the host's room holds without letting them go.
+  - The ride hold (`MEFClientPlrManipOn`) is tried again every 2 s until it reads back.
+  - The partner log: a line that can't be sent waits for the next poll instead of the whole queue being dropped, so the hello is never lost and the numbers show no false gaps. The partner's text loses control characters, so it can't forge lines in your log.
 - **0.6.0** (25 Dec 2026): one log tells the whole run.
   - Each PC sends its events, marks and snapshots to the partner's log: the host's with `ClientMessage`, the guest's with the relay's `ServerSendGenericSignalFromClient` (RE-P047, RE-P050).
   - Each PC says hello with its version and settings, and warns when the partner shows no TowerCoop.

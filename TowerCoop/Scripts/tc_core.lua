@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.6.0"
+Core.VERSION = "0.6.1"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -65,6 +65,7 @@ Core.DEFAULTS = {
     keep_loadout = true,
     coop_scoring = "none",
     ride_along = true,
+    ride_near = 1000,
     ride_held = true,
     hold_rooms = true,
     share_log = true,
@@ -101,6 +102,7 @@ local SPECS = {
     keep_loadout = { kind = "boolean" },
     coop_scoring = { kind = "choice", choices = { "none", "display" } },
     ride_along = { kind = "boolean" },
+    ride_near = { kind = "number", min = 100, max = 10000 },
     ride_held = { kind = "boolean" },
     hold_rooms = { kind = "boolean" },
     share_log = { kind = "boolean" },
@@ -248,12 +250,27 @@ end
 -- Riding together (0.5.0) ---------------------------------------------------------------------------
 
 Core.RIDE_WAIT_SECONDS = 3  -- how long the guest's copy may take to have its destination loaded
+Core.RIDE_CONFIRM_SECONDS = 1 -- a ride lasts seconds; a grapple, a cinematic or a fall into none much less
 Core.HOLD_SECONDS = 30      -- the most the host holds a ride's two ends for the guest
 Core.SECTION_RIDE = 2       -- E_TimelessTowerElevatorReturnMode BiomeTransition (RE-P044)
 
 -- A player's ride just started: it rides now and did not at the last look.
 function Core.RideStarted(WasRiding, Mode)
     return not WasRiding and Mode ~= nil and Core.RIDING[Mode] == true
+end
+
+-- Whether a riding movement that just started (none, flying or custom) is an elevator ride: the rider stood
+-- within Near cm of an elevator of its room just before, and is not down. A grapple, a cinematic, a death
+-- or a downing switch the movement mode the same way. Distance is from the rider's last spot on the ground
+-- to the nearest elevator of that room, nil when none is there. Returns true, or false and why not.
+function Core.RideAtElevator(Distance, Downed, Near)
+    if Downed ~= nil and Downed ~= 0 then return false, "the host is down" end
+    if Distance == nil then return false, "no elevator of that room is here" end
+    if Distance > Near then
+        return false, string.format("the host stood %.0f m from its room's elevator, more than ride_near (%.0f m): "
+            .. "a grapple, a cinematic or a fall", Distance / 100, Near / 100)
+    end
+    return true
 end
 
 -- Whether the guest's PC should ride along with the host's ride that just started from room From.
@@ -287,7 +304,8 @@ function Core.DecodeLog(Line)
     if type(Line) ~= "string" or #Line > Core.LOG_TEXT_MAX + 60 then return nil end
     local Seq, Kind, Time, Text = Line:match("^" .. Core.LOG_MESSAGE .. " (%d+) (%a+) (%d%d:%d%d:%d%d) (.*)$")
     if not Seq then return nil end
-    return { seq = math.tointeger(tonumber(Seq)), kind = Kind, time = Time, text = Text }
+    -- The sender strips them too, but a line comes from another PC: a newline in it would forge log lines.
+    return { seq = math.tointeger(tonumber(Seq)), kind = Kind, time = Time, text = (Text:gsub("%c", " ")) }
 end
 
 -- The hello's text and back: "TowerCoop <version> as <role>; <settings>".
@@ -305,8 +323,8 @@ local function OnOff(B) return B and "on" or "off" end
 
 -- The settings that matter for reading a log, on one line.
 function Core.SettingsDigest(S)
-    return string.format("follow=%s ride=%s held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
-        .. "scoring=%s keep_loadout=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), OnOff(S.ride_held), OnOff(S.hold_rooms),
+    return string.format("follow=%s ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
+        .. "scoring=%s keep_loadout=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_held), OnOff(S.hold_rooms),
         OnOff(S.tether_off), OnOff(S.fade_fix), OnOff(S.gate_tether), tostring(S.client_triggers), OnOff(S.door),
         tostring(S.coop_scoring), OnOff(S.keep_loadout), tostring(S.method))
 end

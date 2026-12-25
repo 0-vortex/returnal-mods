@@ -91,6 +91,7 @@ local W = {
     multi = Scenario ~= "solo", client = Scenario == "guest", biome = 1, state = 2, tether = 0,
     loaded = { [0] = true, [1] = true }, score = nil, mult = nil, snapBack = false,
     fades = {}, notices = {}, signals = {}, messages = {}, tethers = {}, holds = {},
+    relayDown = Scenario == "guest", flagFailures = 0,
 }
 
 -- TowerCoop's log lines for the partner (0.6.0) among the lines sent (W.messages or W.signals), and the rest.
@@ -232,7 +233,7 @@ local Relay = Obj("ServerRelay", nil, {
 })
 Obj("ServerRelay", nil, { Get = function() return Relay end }, "/Script/Returnal.Default__ServerRelay")
 Obj("TouristPlayerController", nil, { GetServerRelay = function() return Relay end })
-rawget(PC, "__methods").GetServerRelay = function() return Relay end
+rawget(PC, "__methods").GetServerRelay = function() if W.relayDown then return nil end return Relay end
 Obj("TouristHUD", nil, {
     HUDShowOverlayNotification = function(_, _, Text) W.notices[#W.notices + 1] = Text:ToString() end,
 }, "/Script/Returnal.Default__TouristHUD")
@@ -385,7 +386,13 @@ Obj("TouristSocialManager", nil, { GetSocialManager = function() return Social e
 -- The game instance's flags (HMQGameBlueprintLibrary).
 W.flags = {}
 Obj("HMQGameBlueprintLibrary", nil, {
-    SetGameInstanceFlag = function(_, _, Name, On) W.flags[Name:ToString()] = On end,
+    SetGameInstanceFlag = function(_, _, Name, On)
+        if W.flagFailures > 0 then
+            W.flagFailures = W.flagFailures - 1
+            error("the game instance is not ready")
+        end
+        W.flags[Name:ToString()] = On
+    end,
     HasGameInstanceFlag = function(_, _, Name) return W.flags[Name:ToString()] == true end,
 }, "/Script/HMQGame.Default__HMQGameBlueprintLibrary")
 
@@ -453,6 +460,12 @@ Check("the gate classes are watched", Fake.notify[GAME .. "Blueprints/BP_BiomeEn
 local Condition, DoorNode = MakeDoor()
 Fake.Run(2.5)
 Check("role", Logged("this PC is " .. (Scenario == "gates" and "host" or Scenario)) ~= nil)
+if Scenario == "guest" then
+    -- The relay was not there for the guest's first lines: they were kept, not lost.
+    Check("a failed send keeps the lines", Logged("the partner's log gets nothing from this PC for now: no ServerRelay (kept, tried again)") ~= nil
+        and #W.signals == 0)
+    W.relayDown = false
+end
 if Scenario == "solo" then
     Check("alone the door stays the game's", Condition.RequiresMultiplayer == false and DoorNode.AllowMultiplePlayers == false)
 else
@@ -462,7 +475,8 @@ end
 Check("outside the Tower the tether is the game's", Game())
 Check("outside the Tower no panel", Panel() == nil)
 
--- Into the Tower.
+-- Into the Tower. The guest's first try at the ride hold fails.
+W.flagFailures = 1
 W.biome = 13
 Fake.Run(0.6)
 Check("in the Tower: the tether's four distances at 9,999,999", AllAt(9999999), Asset.DefaultSettings.TriggerDistanceHorizontal)
@@ -472,6 +486,8 @@ if Scenario == "guest" then
     -- The guest arrives in the Tower biome away from the host: a section follow moves it after 1.5 s.
     Fake.Run(2.5)
     Check("in the Tower the guest is held still during its own rides", W.flags.MEFClientPlrManipOn == true)
+    Check("after a failed first try, tried again", Logged("could NOT be turned on (") ~= nil
+        and Logged("ride: the game's hold on the guest during rides on") ~= nil)
     Check("entering the Tower moves the guest to the host", Distance(Me.__pos, Other.__pos) < 200,
         string.format("%.0f cm", Distance(Me.__pos, Other.__pos)))
     Check("that move stopped the guest's momentum", (Me.CharacterMovement.__stopped or 0) >= 1)
@@ -590,21 +606,23 @@ if Scenario == "guest" then
 
     -- Riding together (0.5.0): the host's ride starts in the guest's room, so the guest's PC rides its copy.
     W.loaded[2], W.loaded[3], W.loaded[5], W.loaded[7] = true, true, true, true
-    local E2 = Elevator(2, { X = 26000, Y = 0, Z = 0 })
+    local E2 = Elevator(2, { X = 25600, Y = 0, Z = 0 })
     Other.__pos, Other.CharacterMovement.MovementMode = { X = 25000, Y = 0, Z = 0 }, 1
     Me.__pos, Me.CharacterMovement.MovementMode = { X = 25500, Y = 0, Z = 0 }, 1
     Fake.Run(2)
     Other.CharacterMovement.MovementMode = 5
     Fake.Run(0.5)
+    Check("not along in the first second: it could still be a grapple", E2.__rodeBy == nil)
+    Fake.Run(1)
     Check("the guest rides its own copy of the host's elevator", E2.__rodeBy == Me and Logged("riding along with the host from room 2") ~= nil)
     Check("an ordinary elevator gets no phase mark", E2.__phaseMarked == nil)
     -- Both arrive; then the host rides again while the guest is elsewhere.
     Other.__pos, Other.CharacterMovement.MovementMode = { X = 35000, Y = 0, Z = 0 }, 1
     Me.__pos, Me.CharacterMovement.MovementMode = { X = 25500, Y = 0, Z = 0 }, 1
-    local E3 = Elevator(3, { X = 36000, Y = 0, Z = 0 })
+    local E3 = Elevator(3, { X = 35600, Y = 0, Z = 0 })
     Fake.Run(1)
     Other.CharacterMovement.MovementMode = 5
-    Fake.Run(0.5)
+    Fake.Run(1.5)
     Check("not along from another room", E3.__rodeBy == nil and Logged("not along: you are not in the host's room") ~= nil)
     -- The destination not loaded here in time: the follow is left to do it.
     Other.CharacterMovement.MovementMode = 1
@@ -612,7 +630,7 @@ if Scenario == "guest" then
     Fake.Run(1)
     E3.__loaded = false
     Other.CharacterMovement.MovementMode = 5
-    Fake.Run(4)
+    Fake.Run(5)
     Check("not along when the destination is not loaded in 3 s", E3.__rodeBy == nil
         and Logged("the elevator's destination was not loaded here in time") ~= nil)
     -- A section elevator also gets its phase mark; of two in a room, the nearer one to the host.
@@ -622,15 +640,41 @@ if Scenario == "guest" then
     local Near = Elevator(7, { X = 75200, Y = 0, Z = 0 }, 2)
     Fake.Run(1.5)
     Other.CharacterMovement.MovementMode = 5
-    Fake.Run(0.5)
+    Fake.Run(1.5)
     Check("of two elevators in a room, the one nearer the host", Near.__rodeBy == Me and Far.__rodeBy == nil)
     Check("a section elevator gets MarkPhaseAsComplete", Near.__phaseMarked == 1)
     Other.CharacterMovement.MovementMode, Me.CharacterMovement.MovementMode = 1, 1
+    Fake.Run(1)
+    -- What only looks like a ride (0.6.1): the host's movement switches to flying for half a second at the
+    -- elevator (a grapple), or 25 m from it, or the host is down; the guest stays put each time.
+    local E5 = Elevator(5, { X = 55500, Y = 0, Z = 0 })
+    Other.__pos, Me.__pos = { X = 55000, Y = 0, Z = 0 }, { X = 55300, Y = 0, Z = 0 }
+    Fake.Run(2)
+    Other.CharacterMovement.MovementMode = 5
+    Fake.Run(0.5)
+    Other.CharacterMovement.MovementMode = 1
+    Fake.Run(1.5)
+    Check("a half-second flight at the elevator is no ride", E5.__rodeBy == nil
+        and Logged("the host's riding movement in room 5 ended within 1 s: not an elevator ride, not along") ~= nil)
+    Other.__pos = { X = 58000, Y = 0, Z = 0 }
+    Fake.Run(1)
+    Other.CharacterMovement.MovementMode = 5
+    Fake.Run(1.5)
+    Check("a riding movement 25 m from the elevator is no ride", E5.__rodeBy == nil
+        and Logged("the host stood 25 m from its room's elevator, more than ride_near (10 m)") ~= nil)
+    Other.CharacterMovement.MovementMode = 1
+    Other.__pos = { X = 55000, Y = 0, Z = 0 }
+    Fake.Run(1)
+    Other.DownedState, Other.CharacterMovement.MovementMode = 5, 0
+    Fake.Run(1.5)
+    Check("a downed host is not riding", E5.__rodeBy == nil and Logged("is not an elevator ride (the host is down)") ~= nil)
+    Other.DownedState, Other.CharacterMovement.MovementMode = 0, 1
     Fake.Run(1)
 
     -- One-sided testing (0.6.0). The guest's lines go to the host's log with the relay; the host has shown
     -- no TowerCoop in 20 s, then its lines come with ClientMessage.
     local Sent = LogLines(W.signals)
+    Check("the relay back: the kept lines go", Logged("the partner's log gets this PC's lines again") ~= nil)
     Check("the guest's first line to the host: its hello", Sent[1] and Sent[1].kind == "hello"
         and Sent[1].text:find("TowerCoop " .. Version .. " as guest; follow=on", 1, true) ~= nil, Sent[1] and Sent[1].text)
     Check("the guest's events go to the host's log", AnyLine(Sent, "event", "go to host") ~= nil)
@@ -781,14 +825,28 @@ elseif Scenario == "host" then
     Fake.Run(2.5)
     local Status = table.concat(Fake.Command("towercoop") or {}, "\n")
     Check("the partner's loadout is kept", Status:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Status)
+    -- A respawn or a level load (0.6.1): a new character, the same player and connection; nothing is given.
+    local Again = Pawn("OtherRespawned", { X = 2000, Y = 0, Z = 0 }, 3)
+    Loadout(Again, 15, 15, 4.5)
+    Again.PlayerState, Again.Controller = Other.PlayerState, GuestPC
+    rawset(Other, "__alive", false)
+    W.other = Again
+    Fake.Run(5)
+    Check("a respawn on the same connection gets nothing given back", Again.Inventory.__given == nil
+        and Logged("Partner has a new character on the same connection (a respawn or a level load): nothing given back") ~= nil)
+    Check("and is seen as a new character of the same player", Logged("seen: the partner has a new character") ~= nil)
     -- The partner drops (the engine destroys their character), and comes back as a new one with the
     -- client loadout.
     W.multi, W.other = false, nil
-    rawset(Other, "__alive", false)
+    rawset(Again, "__alive", false)
     Fake.Run(2.5)
     local Back = Pawn("OtherAgain", { X = 2000, Y = 0, Z = 0 }, 3)
     Loadout(Back, 0, 15, 3)
-    Back.Controller = GuestPC
+    -- A rejoin is a new connection: a new controller.
+    Back.Controller = Obj("BP_TouristPlayerController_C", { Pawn = Back }, {
+        IsLocalController = function() return false end,
+        ClientMessage = function(_, Text, Type) W.messages[#W.messages + 1] = { text = Text, type = Type } end,
+    })
     W.multi, W.other = true, Back
     -- The guest's TowerCoop sees a new host too, and says hello again; its numbers go on.
     FromGuest(3, "hello", CoreSim.HelloText("0.5.9", "guest", "follow=on"))
@@ -836,6 +894,11 @@ elseif Scenario == "host" then
     Fake.Run(0.5)
     Check("the host's ride holds its source and its destination", #W.holds == 2 and W.holds[1].on == true
         and W.holds[1].at.X == 500 and W.holds[2].at.X == 35000, #W.holds)
+    -- A poll that can't read the biome is no new section: the holds stay, and are let go later (0.6.1).
+    W.biome = nil
+    Fake.Run(0.3)
+    W.biome = 13
+    Fake.Run(1)
     Me.__pos, Me.CharacterMovement.MovementMode = { X = 35000, Y = 0, Z = 0 }, 1
     Fake.Run(1)
     Check("not let go while the guest is not there", #W.holds == 2)
@@ -848,14 +911,30 @@ elseif Scenario == "host" then
     Back.__pos = { X = 500, Y = 0, Z = 0 }
     Fake.Run(1)
     Me.CharacterMovement.MovementMode = 5
-    Fake.Run(0.5)
+    Fake.Run(1.5)
     Me.CharacterMovement.MovementMode = 1
     Fake.Run(31)
     Check("let go after 30 s without the guest", #W.holds == 8 and W.holds[7].on == false and W.holds[8].on == false, #W.holds)
-    -- A section change drops the holds with the old section's rooms, without a call.
+    -- A half-second flight at the elevator holds and lets go at once; one 25 m from it holds nothing (0.6.1).
     Fake.Run(1)
     Me.CharacterMovement.MovementMode = 5
     Fake.Run(0.5)
+    Me.CharacterMovement.MovementMode = 1
+    Fake.Run(0.5)
+    Check("a short flight at the elevator lets go at once", #W.holds == 12 and W.holds[11].on == false
+        and Logged("not an elevator ride: it was over within a second") ~= nil, #W.holds)
+    Me.__pos = { X = 37600, Y = 0, Z = 0 }
+    Fake.Run(1)
+    Me.CharacterMovement.MovementMode = 5
+    Fake.Run(1)
+    Check("a riding movement 25 m from the elevator holds nothing", #W.holds == 12
+        and Logged("ride: no rooms held, this movement is not an elevator ride") ~= nil, #W.holds)
+    Me.CharacterMovement.MovementMode = 1
+    Me.__pos = { X = 35000, Y = 0, Z = 0 }
+    -- A section change drops the holds with the old section's rooms, without a call.
+    Fake.Run(1)
+    Me.CharacterMovement.MovementMode = 5
+    Fake.Run(1.5)
     local Held = #W.holds
     W.biome = 14
     Fake.Run(31)

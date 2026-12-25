@@ -121,6 +121,14 @@ return function(Core, Print)
         and Snap:find("partner: room 4 flying hp 3.00/3.00 DOWN 5", 1, true) and Snap:find("apart 123 m", 1, true)
         and Snap:find("co-op (off the board)", 1, true), Snap)
     Check("log: no partner", Core.SnapshotText({}):find("partner: absent", 1, true) ~= nil)
+    -- 0.6.1: a riding movement is a ride only at an elevator, with the rider up.
+    Check("ride start: near the elevator", Core.RideAtElevator(600, 0, 1000) == true)
+    local IsRide, NotRide = Core.RideAtElevator(2500, 0, 1000)
+    Check("ride start: 25 m from it is not a ride", IsRide == false and NotRide:find("25 m from its room's elevator", 1, true) ~= nil, NotRide)
+    Check("ride start: a downed host is not riding", select(2, Core.RideAtElevator(100, 5, 1000)) == "the host is down")
+    Check("ride start: no elevator, no ride", Core.RideAtElevator(nil, 0, 1000) == false)
+    local Forged = Core.DecodeLog("TowerCoopLog1 5 event 21:00:00 x\n21:00:01 MARK 9: forged")
+    Check("a partner's line can't forge lines", Forged and Forged.text == "x 21:00:01 MARK 9: forged", Forged and Forged.text)
     -- The co-op key (0.3.0).
     local Ahead = Core.SpotAhead({ X = 100, Y = 0, Z = 500 }, 90, 600, 90)
     Check("coop: 6 m ahead at the feet", math.abs(Ahead.X - 100) < 1e-9 and math.abs(Ahead.Y - 600) < 1e-9 and Ahead.Z == 410,

@@ -76,6 +76,11 @@ return {
     -- Guest's PC: when the host's elevator ride starts from the room the guest is in, the guest's PC rides
     -- its own copy of that elevator, so both arrive together. The follow stays the fallback.
     ride_along = true,
+    -- Guest's PC: how near its room's elevator (in cm) the host stood just before a riding movement (none,
+    -- flying or custom) for it to count as an elevator ride. A grapple, a cinematic or a fall switches the
+    -- movement the same way. The log names the distance of each start it turns down: raise this if real
+    -- rides are turned down. 100 to 10000.
+    ride_near = 1000,
     -- Guest's PC, in the Tower: during the guest's own rides the game holds the guest still and
     -- invulnerable, as it holds the host (its game-instance flag MEFClientPlrManipOn, RE-P055). Without it
     -- a guest keeps movement input during a ride and can be hurt.
