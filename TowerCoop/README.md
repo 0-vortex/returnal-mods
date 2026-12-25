@@ -21,6 +21,7 @@ Version 0.7.0, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returna
 
 - **Both ride the door, together.** The door strips each rider's gear, as it does alone (`RemoveGear`, RE-P052). Its ride runs on the host's PC for either rider, so a guest's ride also clears the host's suspended cycle, as the host's own ride does, and nothing of the guest's (RE-P052). A guest who rides first waits in the door room; the Tower loads when they get there (`client_triggers`).
 - **Only the host starts an elevator; the guest rides along** (0.5.0). A guest who uses an elevator's prompt themselves rides on the host's PC, with that ride's effects on the host's character (RE-P047). With `ride_along`, the guest just stands in the host's room: when the host's ride starts, the guest's PC rides its own copy of that elevator ("Riding together", below).
+- **Use it on its own.** Other mods that change the tether or move the guest do the same jobs, and get in each other's way.
 - **Revive a downed partner before you ride.** The host gets a notice when the guest goes down. TowerCoop does not move a downed guest.
 - **No score in co-op** (by design): with the default `coop_scoring = "none"` a co-op climb has no score at all, and the panel shows both players' kills only. The game keeps none for the guest anyway: the Tower's score belongs to a play mode that only the host's PC starts (RE-P050).
 - **A section change may still drop the guest for a moment.** The gates' tether triggers should bring the guest beside the host before the section switches ("The gates", below). If they don't, the old section unloads under the guest, who is moved to the host once the new section runs and may take a fall's damage once.
@@ -35,7 +36,7 @@ On both PCs:
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
 4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.7.0 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
 
-Then start co-op as usual, walk to the Tower's door together and ride it, and type `redux_coop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
+Then start co-op as usual, walk to the Tower's door together and ride it, and type `redux_coop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, that's a fault in TowerCoop: send your log ("Reading the logs", below). To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
 ## Keys and commands
 
@@ -232,7 +233,7 @@ Whoever tests reads their own log, and the partner's may never come back. So eac
 
 ## Testing with two players
 
-Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `redux_coop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press F8 at each moment worth a note, and keep notes against the mark numbers.
+Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session. Each step says what to look for; `redux_coop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press F8 at each moment worth a note, and keep notes against the mark numbers.
 
 1. **Start.** Both logs: `[TowerCoop] 0.7.0 loaded` and `started`. `redux_coop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.7.0 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
