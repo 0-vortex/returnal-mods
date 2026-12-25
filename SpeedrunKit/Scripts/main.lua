@@ -1320,7 +1320,7 @@ do
             #Failed > 0 and ("; could not: " .. table.concat(Failed, ", ")) or ""))
     end
 
-    -- The overlay's line 2 in the Tower, from the game's last answer (the overlay asks nothing itself).
+    -- The overlay's state line in the Tower, from the game's last answer (the overlay asks nothing itself).
     function TowerStateText()
         local Part = TowerPart()
         if not Part or not Part.enabled then return "left to the game (Tower)" end
@@ -1720,7 +1720,7 @@ do
     end
 end
 
--- Every biome entry: its time, the biome line 2 checks for the Tower, and a split for one of the six
+-- Every biome entry: its time, the biome the state line checks for the Tower, and a split for one of the six
 -- (srk_overlay's Split: none when the timer is in that biome already, as after a resume).
 local function OverlayOnBiomeChanged(Id, WorldContext)
     local Biome = tonumber(Id)
@@ -1864,7 +1864,7 @@ local function DebugKeysOff(PC)
 end
 
 -- A rules file that didn't load, once per error at the next cycle start, as the game's own HUD notice,
--- so it shows with the overlay off too; the overlay's line 2 and srk_status keep it.
+-- so it shows with the overlay off too; the overlay's state line and srk_status keep it.
 local function NoticeRulesError()
     if not State.rulesError or State.rulesErrorShown == State.rulesError then return end
     State.rulesErrorShown = State.rulesError
@@ -1908,7 +1908,7 @@ local function Prepare(Reason, Ar, Override)
             State.rulesError = Err
             Out(Ar, Err .. (State.rules and not State.off and "; the previous rules stay in effect"
                 or "; no rules are in effect, so weapons roll as in the game")
-                .. "; the overlay's line 2 shows the error until a set loads")
+                .. "; the overlay's state line shows the error until a set loads")
             return false
         end
         State.rules, State.rulesError, State.off, State.fingerprint = Rules, nil, false, Print
@@ -2563,10 +2563,10 @@ local function PlatformLine()
         Nemesis.Now(#Holders, #Pieces))
 end
 
--- Line 2, from what SpeedrunKit already knows, so it costs no search: the rules (off, or none loaded),
+-- The state line, from what SpeedrunKit already knows, so it costs no search: the rules (off, or none loaded),
 -- the daily challenge, and the biome last entered for the Tower.
 local function OverlayState(PC)
-    -- A rules file that doesn't load, on line 2 in both modes: without it a broken edit looked like a set
+    -- A rules file that doesn't load, on the state line in both modes: without it a broken edit looked like a set
     -- that rolls as in the plain game (two runners, 24 Dec 2026).
     if State.rulesError then
         return "rules error: " .. (Overlay.ShortError(State.rulesError) or "?")
