@@ -458,15 +458,38 @@ end
 -- A room whose version the game draws with rand() as the room first loads (RE-082), so no seed or layout fixes
 -- it. A set can name the versions it may load: just before the room's pick the other versions get weight 0 on
 -- the room's own copy of its selector, and just after they get their weights back (RE-P063). Here alone are the
--- names the log, srk_status and the Settings page use, so the runners' names drop in later: the room, and the
--- route its route versions hold.
+-- names the log, srk_status and the Settings page use: the room, and its types, each a group of versions with
+-- the same route in the speedrunners' words, so their names can change here alone.
 Seeds.ROOMS = {
     { room = "SW_Boss_Tower_05", name = "Echoing Ruins' boss tower", selector = "SW_Boss_Tower_05_Selector_C",
         prefix = "SW_Boss_Tower_05_Path_", versions = { "A", "B", "C", "D", "E", "F", "G", "H", "I" },
-        -- The hook from the parasite extractor to the floor above, which skips the spiral climb: F seen in game
-        -- (25 Dec 2026), C predicted by its pieces (RE-P062), so F alone until C is seen.
-        route = { "F" }, routeName = "the hook climb" },
+        -- By the tower's bottom; its top doesn't matter for speed (the speedrunners, 25 Dec 2026). B, D and I are
+        -- never drawn. C, E, F and H seen in game (RE-P062).
+        types = {
+            { name = "fastest", versions = { "E", "H" } },       -- two ledge hooks: the runners' optimal route
+            { name = "parasite skip", versions = { "C", "F" } }, -- the floating hook over the parasite harvester
+            { name = "teleporter", versions = { "A", "G" } },    -- the mist elevator
+        } },
 }
+
+-- A room's type by its name, the way the rules spell keys; nil for another.
+function Seeds.RoomType(Room, Given)
+    if type(Given) ~= "string" then return nil end
+    local K = Key(Given)
+    for _, T in ipairs(Room.types or {}) do
+        if Key(T.name) == K then return T end
+    end
+    return nil
+end
+
+-- What a list of versions is called: its type's name when it is exactly a type's versions, else the letters.
+function Seeds.RoomLabel(Room, Versions)
+    local Text = table.concat(Versions or {}, " or ")
+    for _, T in ipairs(Room.types or {}) do
+        if table.concat(T.versions, " or ") == Text then return T.name .. " (" .. Text .. ")" end
+    end
+    return Text
+end
 
 -- A room by its level name or its name here, the way the rules spell keys; nil for another.
 function Seeds.FindRoom(Given)
@@ -487,7 +510,7 @@ function Seeds.RoomOfSelector(ClassName)
 end
 
 -- A set's rooms: { on = true or false, rooms = { [room] = { versions, in the room's order } } }, and the warnings.
--- A room takes true (the versions with its route), a version letter, or a list of them; false is the game's own.
+-- A room takes a type's name or a version letter, or a list of them; false is the game's own.
 -- enabled = false keeps them in the file and leaves every room to the game. No rooms gives nil.
 function Seeds.RoomsNormalize(Raw)
     local Warnings = {}
@@ -514,27 +537,33 @@ function Seeds.RoomsNormalize(Raw)
             Warn("rooms: %q is not a room SpeedrunKit knows (rooms: %s); ignored", tostring(K), table.concat(Names, ", "))
         elseif Norm.rooms[R.room] then
             Warn("rooms: %s is given twice; one of them is used", R.room)
+        elseif V == true then
+            local Types = {}
+            for i, T in ipairs(R.types or {}) do Types[i] = T.name end
+            Warn("rooms.%s = true: name one of its types (%s) or versions; the game's own", R.room, table.concat(Types, ", "))
         elseif V ~= false then
             local Want = {}
-            if V == true then
-                for _, L in ipairs(R.route) do Want[L] = true end
-            else
-                local List, Count, Holes = Entries(V)
-                for _, At in ipairs(Holes) do
-                    Warn("rooms.%s: entry %d is empty (an undefined name?); ignored", R.room, At)
-                end
-                for i = 1, Count do
-                    local L = List[i]
-                    local Letter = type(L) == "string" and L:upper() or nil
-                    local Known = false
-                    for _, X in ipairs(R.versions) do Known = Known or X == Letter end
-                    if L == nil then
-                        -- a hole, warned above
-                    elseif not Known then
-                        Warn("rooms.%s: %s is not one of its versions (%s); ignored", R.room, tostring(L), table.concat(R.versions, ", "))
-                    else
-                        Want[Letter] = true
-                    end
+            local Types = {}
+            for i, T in ipairs(R.types or {}) do Types[i] = T.name end
+            local List, Count, Holes = Entries(V)
+            for _, At in ipairs(Holes) do
+                Warn("rooms.%s: entry %d is empty (an undefined name?); ignored", R.room, At)
+            end
+            for i = 1, Count do
+                local L = List[i]
+                local T = Seeds.RoomType(R, L)
+                local Letter = type(L) == "string" and L:upper() or nil
+                local Known = false
+                for _, X in ipairs(R.versions) do Known = Known or X == Letter end
+                if L == nil then
+                    -- a hole, warned above
+                elseif T then
+                    for _, X in ipairs(T.versions) do Want[X] = true end
+                elseif not Known then
+                    Warn("rooms.%s: %s is neither one of its types (%s) nor one of its versions (%s); ignored", R.room,
+                        tostring(L), table.concat(Types, ", "), table.concat(R.versions, ", "))
+                else
+                    Want[Letter] = true
                 end
             end
             local Versions = {}

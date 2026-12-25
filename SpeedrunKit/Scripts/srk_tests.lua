@@ -545,17 +545,24 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
             and Seeds.FindRoom("sw boss tower 05") == Tower5 and Seeds.FindRoom("Nemesis") == nil and Seeds.FindRoom(nil) == nil)
         Check("rooms: by selector class", Seeds.RoomOfSelector("SW_Boss_Tower_05_Selector_C") == Tower5
             and Seeds.RoomOfSelector("SW_Boss_Tower_05") == nil)
-        local RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = true })
-        Check("rooms: true is the route's versions", RN ~= nil and RN.on and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "F" and #RW == 0, RW[1])
-        RN, RW = Seeds.RoomsNormalize({ ["Echoing Ruins' boss tower"] = { "f", "C", "C" } })
+        local RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = "fastest" })
+        Check("rooms: a type by name", RN ~= nil and RN.on and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "E,H" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ ["Echoing Ruins' boss tower"] = { "Parasite Skip", "a" } })
+        Check("rooms: types and letters together", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "A,C,F" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "f", "C", "C" } })
         Check("rooms: a list in the room's order", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "C,F" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = true })
+        Check("rooms: true names no type", RN ~= nil and RN.rooms.SW_Boss_Tower_05 == nil and #RW == 1
+            and AnyWarning(RW, "name one of its types (fastest, parasite skip, teleporter)"), RW[1])
         RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "Z", nil, "E" }, Nemesis = true })
         Check("rooms: what they ignore", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "E" and #RW == 3
-            and AnyWarning(RW, "Z is not one of its versions") and AnyWarning(RW, "entry 2 is empty") and AnyWarning(RW, "\"Nemesis\" is not a room"),
+            and AnyWarning(RW, "Z is neither one of its types") and AnyWarning(RW, "entry 2 is empty") and AnyWarning(RW, "\"Nemesis\" is not a room"),
             table.concat(RW, " | "))
+        Check("rooms: a label by type or by letters", Seeds.RoomLabel(Tower5, { "E", "H" }) == "fastest (E or H)"
+            and Seeds.RoomLabel(Tower5, { "C", "E" }) == "C or E" and Seeds.RoomType(Tower5, "TELEPORTER").versions[1] == "A")
         RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "Q" } })
         Check("rooms: no version left is the game's own", RN ~= nil and RN.rooms.SW_Boss_Tower_05 == nil and AnyWarning(RW, "names none of its versions"))
-        RN = Seeds.RoomsNormalize({ enabled = false, SW_Boss_Tower_05 = true })
+        RN = Seeds.RoomsNormalize({ enabled = false, SW_Boss_Tower_05 = "fastest" })
         Check("rooms: off", RN ~= nil and RN.on == false and RN.rooms.SW_Boss_Tower_05 ~= nil)
         Check("rooms: none, false and a wrong type", Seeds.RoomsNormalize(nil) == nil and Seeds.RoomsNormalize(5) == nil
             and Seeds.RoomsNormalize({ SW_Boss_Tower_05 = false }).rooms.SW_Boss_Tower_05 == nil)
