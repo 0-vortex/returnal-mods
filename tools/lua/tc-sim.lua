@@ -789,6 +789,8 @@ if Scenario == "guest" then
     BeginPlay(Boss)
     Fake.Run(2.5)
     Check("Algos stays hidden until the host's fight starts", Boss.__shown == nil)
+    Check("his full name, with his level's package, goes to both logs (RE-P068 1e)",
+        AnyLine(LogLines(W.signals), "event", "boss: noted at his begin play on this PC: BP_TTBoss_C ") ~= nil)
     Boss.BossState = 1
     Fake.Run(2.5)
     Check("the guest's PC shows Algos once the fight starts", Boss.__shown == 1 and Logged("boss: Algos shown on this PC") ~= nil)
@@ -1440,6 +1442,9 @@ elseif Scenario == "host" then
         Count("leaderboard: a co-op climb ended, with no play mode left"))
     Check("and goes to the partner's log", AnyLine(LogLines(W.messages), "event", "a co-op climb ended, with no play mode left") ~= nil)
     Check("an ended climb gains no partner before the next begins", (table.concat(Fake.Command("redux_coop") or {}, "\n")):find("this climb ended", 1, true) ~= nil)
+    -- Another mod calling the play mode's SubmitScore by name in co-op: only logged, as it may have sent (RE-P054).
+    Fire("/Script/Returnal.TouristArcadePlayMode:SubmitScore", Param(PlayMode))
+    Check("a SubmitScore by name in co-op is logged", Logged("leaderboard: the play mode's SubmitScore was called by name during a co-op climb") ~= nil)
     -- Riding together (0.5.0): the host's PC holds its ride's two rooms until the guest is there.
     local Dest = Obj("BP_TimelessTowerElevatorTarget", { __at = { X = 35000, Y = 0, Z = 0 } }, {
         K2_GetActorLocation = function(Self) return Self.__at end })

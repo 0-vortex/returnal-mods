@@ -891,6 +891,9 @@ function Found.Note(Object)
     if Had and Had.name == Name and Kind ~= "boss" then return Kind end
     Found[Kind][Address] = { obj = Object, name = Name, at = os.clock() }
     Found.new[Kind] = true
+    -- His full name holds his room level's package name, whose _b<n> must be the same on both PCs for the host's
+    -- copy to reach the guest's (RE-P068 1e): each PC's goes to both logs.
+    if Kind == "boss" then Event("boss: noted at his begin play on this PC: " .. Name) end
     return Kind
 end
 
@@ -2259,6 +2262,16 @@ function Lifts.HostTick(Now, Pawn, Other)
     if Room ~= Lifts.nearRoom or Now - Lifts.nearAt >= 2 then
         Lifts.near, Lifts.nearRoom, Lifts.nearAt = ElevatorsIn(Room, nil), Room, Now
     end
+    -- Algos's death on the host's PC, for the guest's log too: when his copy there should open its doors.
+    if Now - (Lifts.bossAt or -1e9) >= 2 then
+        Lifts.bossAt = Now
+        Found.Each("boss", function(B, Rec)
+            if not Rec.deadAt and Attempt(function() return B.HealthComponent.bIsAlive end) == false then
+                Rec.deadAt = Now
+                Event("boss: Algos is dead on the host's PC (DeathTime " .. tostring(Attempt(function() return tonumber(B.DeathTime) end)) .. ")")
+            end
+        end)
+    end
     local HostHeld = Lifts.Held(Pawn)
     local GuestHeld = not HostHeld and Lifts.Held(Other)
     for _, N in ipairs(Lifts.near) do
@@ -3034,6 +3047,15 @@ local function RegisterGameHooks()
         if G.inTower then Out(nil, "the screen fades out" .. (Fade.screenCause and (" (" .. Fade.screenCause .. ")") or "")) end
     end)
     Hook("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeInScreen", function() Fade.screenAt, Fade.screenCause = nil, nil end)
+    -- A second way to the Tower's score (RE-P054, re-read): the play mode's own SubmitScore can be called by name,
+    -- and the guard above does not stop that. Nothing in the game calls it on the Tower's play mode, and
+    -- TowerCoop never does; a call during a co-op climb (another mod, such as a debug menu) is logged, as its
+    -- score may then have gone to the leaderboard (0.9.6). The hook only looks.
+    Hook("/Script/Returnal.TouristArcadePlayMode:SubmitScore", function()
+        if Board.coop or InCoopNow() then
+            Event("leaderboard: the play mode's SubmitScore was called by name during a co-op climb, not by TowerCoop: its score may have been sent")
+        end
+    end)
 end
 
 -- The engine's classes are there from the start; ClientMessage carries the host's lines to the guest: the

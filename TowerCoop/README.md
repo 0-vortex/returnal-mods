@@ -226,7 +226,7 @@ Nothing in the game tests a climb for co-op: a scored climb's play mode, made by
   - A guest's PC gets a play mode of its own from the start elevator's ride (0.5.0), which the guard empties at once, with `"display"` too (0.6.4).
   - **The collection.** After a play mode is emptied, the mod asks for a garbage collection. The engine runs it at its next world tick, so since 0.6.4 the log looks 1.5 s later for whether the play mode is gone. Before, it looked at once and always said it was still there.
   - Each PC logs its end once, and the partner's log gets it as a partner line (0.6.3). With the default `coop_scoring = "none"` the line is `leaderboard: a co-op climb ended, with no play mode left: nothing to send`.
-- **Not covered:** closing the game in the middle of a climb was not read.
+- **Not covered:** closing the game in the middle of a climb was not read. Another mod that calls the play mode's `SubmitScore` by name during a co-op climb (a debug menu, say) sends its score past the guard: nothing in the game calls it on the Tower's play mode, and TowerCoop never does, so it logs such a call (0.9.6, RE-P054).
 
 ## Reading the logs (0.6.0)
 
@@ -283,7 +283,7 @@ Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op s
 
 16. **The logs (0.6.0):** press F8 once on each PC. Both logs have both marks, the PC's own as `MARK 1` and the partner's as `partner mark`, each with a snapshot. `redux_coop` shows `lines to the partner … sent … got (0 missing)`.
 
-17. **No lag (0.9.6):** the guest's game should run as smoothly in the Tower as alone. In the boss room the guest's log has `hook …BP_TTBoss_C:ReceiveBeginPlay: true` before the fight, `boss: Algos shown on this PC` once it starts, and after the kill `boss: Algos is dead on this PC (… DeathTime …)` and a line about his doors: send it, the `DeathTime` tells whether his copy is ticked.
+17. **No lag (0.9.6):** the guest's game should run as smoothly in the Tower as alone. In the boss room, each log has `boss: noted at his begin play on this PC: …` for both PCs (the two names should end alike, `_LevelInstance_<n>_b<n>`). The guest's log has `boss: his health on this PC …` once the fight reaches his copy, `boss: Algos shown on this PC`, the host's `boss: Algos is dead on the host's PC`, his own `boss: Algos is dead on this PC (… DeathTime …)` and a line about his doors. Stay in the room 15 s after the kill, and send the log: those lines tell whether his copy of Algos gets the host's fight at all (RE-P068).
 
 What to send back: the newest file in `TowerCoop/logs/` from your PC, `redux_coop` at the end, a screenshot of the panel (to see whether it sits well in the HUD), and your notes against the mark numbers. The partner's file adds detail if they can send it, but the partner lines in yours already carry their events and snapshots.
 
