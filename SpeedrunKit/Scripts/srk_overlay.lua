@@ -182,6 +182,34 @@ local LINES = {
         local Rate = (type(S.killMinutes) == "number" and S.killMinutes > 0.05) and string.format("%.1f", S.kills / S.killMinutes) or "-"
         return string.format("kills %d", math.floor(S.kills)) .. SEP .. Rate .. " per min"
     end,
+    -- The Tower's climb (0.9.0), in the Tower only: the phase and room as the game's HUD counts them, and how
+    -- long the section under way has run (real time, from its layout's load).
+    towerProgress = function(S)
+        if S.inTower ~= true then return false end
+        local T = type(S.tower) == "table" and S.tower or {}
+        return "phase " .. Whole(T.phase) .. SEP .. "room " .. Whole(T.room) .. SEP .. "section " .. Overlay.FormatTime(T.section)
+    end,
+    -- The climb's finished sections, the last six: phase, time and kills.
+    towerSplits = function(S)
+        if S.inTower ~= true then return false end
+        local T = type(S.tower) == "table" and S.tower or {}
+        local List = type(T.splits) == "table" and T.splits or {}
+        if #List == 0 then return "splits -" end
+        local Parts = {}
+        for i = math.max(1, #List - 5), #List do
+            local P = type(List[i]) == "table" and List[i] or {}
+            Parts[#Parts + 1] = "p" .. Whole(P.phase) .. " " .. Overlay.FormatTime(P.seconds) .. " " .. Whole(P.kills) .. "k"
+        end
+        return "splits " .. table.concat(Parts, ", ")
+    end,
+    -- The game's own counters, read only: the scored run's time and score, and the difficulty manager's kills,
+    -- rooms, active time and step (RE-P028).
+    towerGame = function(S)
+        if S.inTower ~= true then return false end
+        local T = type(S.tower) == "table" and S.tower or {}
+        return "game " .. Overlay.FormatTime(T.time) .. SEP .. "score " .. Whole(T.score) .. SEP .. "kills " .. Whole(T.gameKills)
+            .. SEP .. "rooms " .. Whole(T.rooms) .. SEP .. "active " .. Whole(T.active) .. SEP .. "step " .. Whole(T.step)
+    end,
     hooks = function(S)
         local Count = type(S.hooks) == "table" and #S.hooks or nil
         return "hooks " .. V(Count) .. "/" .. V(S.hooksOf) .. SEP .. "problems " .. V(S.problems)
@@ -189,9 +217,9 @@ local LINES = {
 }
 
 local SETS = {
-    minimal = { "title", "state", "layout", "run", "towerKills" },
+    minimal = { "title", "state", "layout", "run", "towerProgress", "towerKills" },
     extended = { "title", "stateAndWarnings", "layout", "loaded", "nextAct1", "nextAct2", "weapon", "roll", "level",
-        "integrity", "room", "run", "cycle", "kills", "counts", "hooks" },
+        "integrity", "room", "run", "towerProgress", "towerSplits", "towerGame", "cycle", "kills", "counts", "hooks" },
 }
 
 -- The overlay's text for a mode: its lines joined with line breaks, each wrapped at WIDTH; "" for none.

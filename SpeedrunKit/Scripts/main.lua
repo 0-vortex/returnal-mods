@@ -1082,6 +1082,9 @@ local Tower = {
     -- none are used, the Tower's layout table, the draws left of each list and folder, the last section's phase.
     layoutsFor = nil, layouts = nil, layoutWarnings = {}, layoutsOff = nil, layoutTable = nil, bags = {}, lastPhase = nil,
     lastSeed = nil, -- the seed the last section was given, so the next one doesn't get it again
+    -- The Tower progress overlay (0.9.0): the climb, { sections = { { phase, from = wall time, kills = the climb's
+    -- kills then } }, kills = your kills in it }, a new one at each phase 1; and the game's own counters, as last read.
+    climb = nil, counters = nil,
 }
 local TowerPart, TowerAllows, TowerStateText, TowerNow, DefaultGunLine, RegisterTowerHooks, TowerOnBiomeChanged,
     TowerRulesChanged, TowerStatus
@@ -1433,15 +1436,12 @@ do
         return table.concat(Parts, "; ")
     end
 
-    -- The game instance's TTPhaseCount (RE-P026: the HUD's phase less one), for the log only: whether it
-    -- goes up before or after a section's load isn't known. nil when it can't be read.
-    local function PhaseCount()
+    -- The game instance's counter TTPhaseCount, by GetTimelessTowerPhase (RE-P026: the HUD's phase less one), for
+    -- the log only: whether it goes up before or after a section's load isn't known. nil when it can't be read.
+    local function PhaseCount(Context)
         local Value = nil
-        pcall(function()
-            local Instance = StaticFindObject(GAMEPLAY_STATICS_CDO):GetGameInstance(PlayerController(true))
-            Value = Instance.TTPhaseCount
-        end)
-        return math.type(Value) == "integer" and Value or nil
+        pcall(function() Value = tonumber(StaticFindObject(STATICS_CDO):GetTimelessTowerPhase(Context)) end)
+        return (Value and Value >= 0) and Value or nil
     end
 
     -- A profile flag by the game's own GetPersistentGameplayFlag (RE-081): true or false, or nil when it can't
@@ -1460,6 +1460,11 @@ do
         if not T then return false end
         local Phase, List = Seeds.TowerSection(Tower.lastPhase, T.generator)
         Tower.lastPhase = Phase
+        -- A phase 1 starts a new climb, with kills of its own: a restart's cycle start, which zeroes the kill
+        -- count, comes after its generator.
+        if Phase == 1 or not Tower.climb then Tower.climb = { sections = {}, kills = 0 } end
+        local Sections = Tower.climb.sections
+        Sections[#Sections + 1] = { phase = Phase, from = WallNow(), kills = Tower.climb.kills }
         local Section = { name = Phase and ("Tower phase " .. Phase) or "Tower phase 4 or later", generator = T.generator,
             ebiome = T.ebiome, tower = true }
         local Before = Tower.lastSeed
@@ -1511,7 +1516,7 @@ do
             Seed = Seeds.TowerDraw(Pool, Tower.bags[Bag], nil, Before) -- not the section before's layout again
             if Seed then Source = "set" end
         end
-        local Count = PhaseCount()
+        local Count = PhaseCount(Object)
         Out(nil, string.format("layouts: %s, folder %s%s: %s", Section.name, Folder, Count and (", TTPhaseCount " .. Count) or "",
             Seed and string.format("seed %d of the set's %s list (%s)", Seed, List, #Pool == 1 and "its one seed for this folder"
                 or (#Pool .. " seeds for this folder, " .. #Tower.bags[List .. "/" .. Folder] .. " still to come before any comes again"))
@@ -1520,6 +1525,55 @@ do
         Tower.lastSeed = Seed
         Layout.Start(Section, Folder, Seed, Source)
         return true
+    end
+
+    -- The Tower progress overlay (0.9.0; README, "Overlay"). The game's own counters, read only: the phase as
+    -- the HUD counts it (GetTimelessTowerPhase, RE-P026), and in a scored run the play mode's phase, room,
+    -- time and score (UTimelessTowerPlayMode, RE-P028, RE-P029: a score is never written); the difficulty
+    -- manager's kills, rooms, active time and step (RE-P028). nil for what can't be read.
+    local DIFFICULTY_CDO = "/Script/Returnal.Default__DifficultyManagerComponent"
+    function Tower.GameCounters(PC)
+        local C = {}
+        if not Valid(PC) then return C end -- no call with an empty world context
+        pcall(function()
+            local Counter = tonumber(StaticFindObject(STATICS_CDO):GetTimelessTowerPhase(PC))
+            if Counter and Counter >= 0 then C.counter = Counter end
+        end)
+        pcall(function()
+            local Instance = StaticFindObject(GAMEPLAY_STATICS_CDO):GetGameInstance(PC)
+            local Mode = Instance:GetTimelessTowerManager():GetPlayMode()
+            if Valid(Mode) then
+                C.displayPhase, C.room = tonumber(Mode.DisplayPhaseCounter), tonumber(Mode.DisplayRoomCounter)
+                C.time, C.score = tonumber(Mode.TimeElapsed), tonumber(Mode.TotalScore)
+            end
+        end)
+        pcall(function()
+            local D = StaticFindObject(DIFFICULTY_CDO):GetDifficultyManager(PC)
+            if Valid(D) then
+                C.kills, C.rooms = tonumber(D.EnemyKillCounter), tonumber(D.RoomActivationCounter)
+                C.active, C.step = tonumber(D.ActiveTime), tonumber(D.Step)
+            end
+        end)
+        return C
+    end
+
+    -- What srk_overlay's Tower lines show: the phase (the play mode's, as the HUD shows it; else the game's
+    -- counter; else SpeedrunKit's own count), the room, the section's time so far, the finished sections'
+    -- times and kills, and the game's counters. The counters are read again when Slow.
+    function Tower.Progress(PC, Slow)
+        if Slow or not Tower.counters then Tower.counters = Tower.GameCounters(PC) end
+        local C = Tower.counters
+        local P = { room = C.room, time = C.time, score = C.score, gameKills = C.kills, rooms = C.rooms, active = C.active,
+            step = C.step, splits = {} }
+        local Sections = Tower.climb and Tower.climb.sections or {}
+        local Current = Sections[#Sections]
+        P.phase = (C.displayPhase and C.displayPhase + 1) or (C.counter and C.counter + 1) or (Current and Current.phase)
+        if Current then P.section = WallNow() - Current.from end
+        for i = 1, #Sections - 1 do
+            local A, B = Sections[i], Sections[i + 1]
+            P.splits[i] = { phase = A.phase, seconds = B.from - A.from, kills = B.kills - A.kills }
+        end
+        return P
     end
 
     -- Every biome change, before a restart's new player exists (RE-P025): a Tower biome keeps the start
@@ -1548,7 +1602,7 @@ do
             end
             Out(nil, "Tower: " .. Tower.last)
         else
-            Tower.lastPhase, Tower.lastSeed = nil, nil -- the next Tower section is a new climb's
+            Tower.lastPhase, Tower.lastSeed, Tower.climb, Tower.counters = nil, nil, nil, nil -- the next Tower section is a new climb's
             local B = Seeds.BiomeOfId(Biome)
             RestoreStartGun("on entering " .. (B and B.name or ("biome " .. tostring(Biome))))
             -- The start weapon's class, loaded during the biome's load, so the door needn't load it.
@@ -1622,6 +1676,18 @@ do
             Out(Ar, "Tower layouts: the last section's phase: " .. (Tower.lastPhase and tostring(Tower.lastPhase)
                 or "none since the Tower was entered, or 4 or later"))
         end
+        -- The Tower progress overlay's values, as the overlay reads them.
+        local P = Tower.Progress(PlayerController(true), true)
+        local Splits = {}
+        for _, X in ipairs(P.splits) do
+            Splits[#Splits + 1] = string.format("p%s %.1f s %d kills", tostring(X.phase or "?"), X.seconds, X.kills)
+        end
+        local C = Tower.counters or {}
+        Out(Ar, string.format("Tower climb: phase %s (play mode %s, counter %s, SpeedrunKit's %s), room %s, section %s s; sections done: %s",
+            tostring(P.phase), tostring(C.displayPhase), tostring(C.counter), tostring(Tower.lastPhase), tostring(P.room),
+            P.section and string.format("%.1f", P.section) or "nil", #Splits > 0 and table.concat(Splits, ", ") or "none"))
+        Out(Ar, string.format("Tower, the game's own (read only): time %s, score %s; difficulty manager: kills %s, rooms %s, active %s, step %s",
+            tostring(P.time), tostring(P.score), tostring(P.gameKills), tostring(P.rooms), tostring(P.active), tostring(P.step)))
     end
 end
 
@@ -1630,6 +1696,7 @@ end
 local function OverlayOnBiomeChanged(Id, WorldContext)
     local Biome = tonumber(Id)
     if not Biome or Biome == 0 then return end
+    local Was = Ov.biome
     Layout.decision = nil
     Ov.pc = nil
     Ov.biome = Biome
@@ -1637,7 +1704,9 @@ local function OverlayOnBiomeChanged(Id, WorldContext)
     local B = Seeds.BiomeOfId(Biome)
     Ov.biomeName = B and B.name or nil
     if B and Ov.timer and Overlay.Split(Ov.timer, B.name, WallNow(), CycleTime(WorldContext, false)) then SaveTimerFile() end
-    if TOWER_BIOMES[Biome] then Ov.kills, Ov.killsFrom = 0, WallNow() end
+    -- Kills count from the Tower's entry over the whole climb: from phase 2 on each section is a biome change
+    -- inside the Tower, which doesn't reset them (0.9.0). A restart there is a fresh cycle, which does.
+    if TOWER_BIOMES[Biome] and not (Was and TOWER_BIOMES[Was]) then Ov.kills, Ov.killsFrom = 0, WallNow() end
     local OkTower, ErrTower = pcall(TowerOnBiomeChanged, Biome)
     if not OkTower then Out(nil, "Tower, on a biome change: " .. tostring(ErrTower)) end
 end
@@ -2150,6 +2219,7 @@ local function RegisterOverlayHooks()
         if Mine then
             Ov.kills = Ov.kills + 1
             Ov.killsFrom = Ov.killsFrom or WallNow()
+            if Tower.climb then Tower.climb.kills = Tower.climb.kills + 1 end -- the climb's own count, for its splits
         end
     end)
     OverlayHookDone = A and B and C and D
@@ -2512,6 +2582,7 @@ local function Snapshot(Mode, Slow)
         State.fingerprint, Practice.level
     S.kills, S.killMinutes = Ov.kills, Ov.killsFrom and (WallNow() - Ov.killsFrom) / 60 or nil
     S.inTower = Ov.biome ~= nil and TOWER_BIOMES[Ov.biome] == true
+    S.tower = S.inTower and Attempt(function() return Tower.Progress(PC, Slow) end) or nil
     if Slow or S.state == nil then S.state = Attempt(function() return OverlayState(PC) end) end
     S.layout, S.where = Ov.lastLoad, Ov.lastWhere
     if Ov.timer then

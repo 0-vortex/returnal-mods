@@ -2,7 +2,7 @@
 
 Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.9.0 does five things: a rules set decides which weapon traits and alt-fires can roll and at which level, can fix the layouts of biomes 1 to 6, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls, its Disgorgers and fixed layouts, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own, in a file or on SpeedrunKit's page in the game's own Settings menu.
 
-**Status of 0.9.0, 25 Dec 2026:** 0.8.1, plus fixed Tower layouts: a set's Tower part can give each phase of the climb its own seeds, and the set `tower` fixes phases 1 to 3 and draws every later phase from one layout of each of phase 3's 48 kinds (below, [Fixed Tower layouts](#fixed-tower-layouts)). Read in the game's code and files, not tried in the Tower yet: nobody has forced a Tower seed so far.
+**Status of 0.9.0, 25 Dec 2026:** 0.8.1, plus fixed Tower layouts: a set's Tower part can give each phase of the climb its own seeds, and the set `tower` fixes phases 1 to 3 and draws every later phase from one layout of each of phase 3's 48 kinds (below, [Fixed Tower layouts](#fixed-tower-layouts)); and the overlay follows a climb from the game itself: the phase and room as the HUD counts them, the section's time, splits with your kills, and the game's own counters, read only (below, [The Tower's climb](#the-towers-climb)). Read in the game's code and files, not tried in the Tower yet: nobody has forced a Tower seed so far.
 
 **Status of 0.8.1, 25 Dec 2026:** 0.8.0, plus a quieter Tower door: the door Blueprint's hook, a backup, is registered only when the hook on RemoveGear is missing, with up to three tries. In 0.8.0 it was registered every time and failed on some starts while its Blueprint was still loading, leaving a long error in the log (seen by the MegaDebug session, 25 Dec); the start weapon was never affected. Not run in game yet.
 
@@ -209,11 +209,13 @@ Not in it: artifacts and parasites; consumables other than the Disgorgers; which
 
 F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, left-justified and outlined in black, on the right edge a fifth of the way down by default, where the game's own Performance HUD sits: the game's own HUD fills the four corners. It takes no input. While it is off, only a few light hooks run, each keeping a line or a number for when it is shown.
 
-- **Minimal**, four lines for a recording, and a fifth in the Tower, your kills and kills per minute (0.6.0):
+- **Minimal**, four lines for a recording, and two more in the Tower: the climb's phase, room and section time (0.9.0), and your kills and kills per minute (0.6.0):
   - the version, the rules set and the rules file's fingerprint;
   - the state: rules on (with "forced lockdowns" when random ones are off), off, or left to the game in a daily challenge or the Tower; since 0.6.0, "Tower rules on, offline" in the Tower with a set's Tower part, and "rules for the Tower only" in the main game with `only = true`; or, since 0.4.4, `rules error:` with the file, line and message of a rules file that doesn't load, and whether an earlier set is still in use;
   - this biome's layout seed and its source;
-  - the run timer and the last biome split.
+  - the run timer and the last biome split;
+  - in the Tower, `phase 3 | room 7 | section 00:02:31.2`: the phase and room as the game's HUD counts them, and how long the section under way has run, in real time from its layout's load (below, [The Tower's climb](#the-towers-climb));
+  - in the Tower, your kills over the climb and how many a minute.
 - **Extended** adds:
   - the warnings count, after the state;
   - the layout's story state, folder and variant, and the last load time;
@@ -225,7 +227,8 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - the game's own cycle time, and FPS;
   - your kills since the cycle started or the Tower was entered, and how many a minute in real time (0.6.0; in minimal mode too, in the Tower only). A kill counts when the enemy dies from your own hit; one killed by a hazard, a fall or another enemy doesn't (RE-P028). They are counted whether the overlay is on or off, and `srk_status` says them too;
   - deaths, cycles, loads and rolls;
-  - the hooks registered, of six, and the problems count.
+  - the hooks registered, of six, and the problems count;
+  - in the Tower, after the run line: the climb's line as in minimal mode, the finished sections' splits (`splits p1 00:04:12.5 18k, p2 00:06:03.0 22k`: phase, time and your kills, the last six), and the game's own counters (`game`: the scored run's time and score, then the difficulty manager's kills, rooms, active time and step).
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
@@ -239,6 +242,19 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 - **Settings,** in `settings.lua`'s `overlay` table: the key, the mode at start-up, the place (`upper-right` or `upper-left` for that edge a fifth of the way down, `right` or `left` for its middle, or a corner), the font size (10 by default) and the refresh rate. A wrong value gets its default, with a warning in `srk_status`. `srk_status` also says whether the text came out left-justified and outlined.
 - **The FPS and timings at the top right** are not SpeedrunKit's. They are either the game's own Performance HUD, a game setting (`PerformanceHUDSettings` in `GameUserSettings.ini`), or the engine's `stat fps` and `stat unit` displays, which Space toggles while UE4SS's CheatManagerEnablerMod is on (RE-163). Since 0.4.5 SpeedrunKit switches that key off; to clear a display already on, type `stat fps` and `stat unit` in the console.
 - `srk_overlay [none|minimal|extended]` does the same from the console.
+
+### The Tower's climb
+
+New in 0.9.0, for the runners who race on kills rather than score (24 Dec). Everything comes from the game, never from the screen, and nothing is written:
+
+- **Phase:** the scored run's own phase counter plus 1, which is what the HUD shows (RE-P026); without a scored run, the game's `TTPhaseCount` plus 1; without either, SpeedrunKit's own count of the climb's sections.
+- **Room:** the scored run's `DisplayRoomCounter`, the number beside the phase on the HUD (RE-P026). Not checked in game yet: whether the HUD shows it as it is or one higher.
+- **Section and splits:** SpeedrunKit's own, in real time: a section starts when its layout's load starts, and a phase 1 starts a new climb. A split keeps the section's time and your kills in it. Leaving the Tower ends the climb.
+- **Kills:** yours, as everywhere: each enemy your own hit kills (RE-P028). Since 0.9.0 they count over the whole climb; before, a section from phase 2 on could start them again. The game's own count, the difficulty manager's `EnemyKillCounter`, counts every actor you kill while it is active, so it can be higher.
+- **The game's counters** (`game` on the extended view, and `srk_status`): the scored run's time and score, read only (RE-P029); the difficulty manager's `RoomActivationCounter`, `ActiveTime` and `Step`, as they are. What raises them, and `ActiveTime`'s unit, are not read yet (RE-P028).
+- **Credit:** the idea of tracking a Tower run's numbers is marcinjakubowski's [returnal-stream-reader](https://github.com/marcinjakubowski/returnal-stream-reader), which reads the HUD's numbers from a stream. SpeedrunKit reads the game instead and uses none of its code.
+
+`srk_status` prints the same values, with each source of the phase.
 
 ## The Settings page
 

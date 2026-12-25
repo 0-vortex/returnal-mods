@@ -542,9 +542,30 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
             and Overlay.Compose("extended", { kills = 0, killMinutes = 0 }):find("\nkills 0 | - per min\n", 1, true) ~= nil
             and Overlay.Compose("extended", {}):find("\nkills -\n", 1, true) ~= nil)
         local InTower = Overlay.Compose("minimal", { version = "0.5.2", inTower = true, kills = 12, killMinutes = 4 })
-        Check("overlay: minimal shows the kills in the Tower only", select(2, InTower:gsub("\n", "\n")) == 4
-            and InTower:find("\nkills 12 | 3.0 per min$") ~= nil
+        local function Ends(Text, Tail) return Text:sub(-#Tail) == Tail end
+        Check("overlay: minimal shows the climb and the kills in the Tower only", select(2, InTower:gsub("\n", "\n")) == 5
+            and Ends(InTower, "\nrun - | - -\nphase - | room - | section -\nkills 12 | 3.0 per min")
             and Overlay.Compose("minimal", { kills = 12, killMinutes = 4 }):find("kills", 1, true) == nil, InTower)
+        -- The Tower progress overlay (0.9.0): phase, room and the section's time; splits and the game's counters.
+        local Climb = { inTower = true, kills = 40, killMinutes = 5, tower = { phase = 3, room = 7, section = 151.25,
+            splits = { { phase = 1, seconds = 252.5, kills = 18 }, { phase = 2, seconds = 363, kills = 22 } },
+            time = 766.4, score = 123456, gameKills = 41, rooms = 23, active = 766, step = 9 } }
+        local Shown = Overlay.Compose("minimal", Climb)
+        Check("overlay: the Tower's phase, room and section", Ends(Shown, "\nphase 3 | room 7 | section 00:02:31.2\nkills 40 | 8.0 per min"), Shown)
+        Shown = Overlay.Compose("extended", Climb)
+        Check("overlay: the Tower's splits and the game's counters", Shown:find("\nphase 3 | room 7 | section 00:02:31.2\n"
+            .. "splits p1 00:04:12.5 18k, p2 00:06:03.0 22k\n", 1, true) ~= nil
+            and Shown:find("\ngame 00:12:46.4 | score 123456 | kills 41 | rooms 23\n  active 766 | step 9\ncycle ", 1, true) ~= nil, Shown)
+        local Long = { inTower = true, tower = { splits = {} } }
+        for i = 1, 9 do Long.tower.splits[i] = { phase = i, seconds = 60, kills = i } end
+        Shown = Overlay.Compose("extended", Long)
+        Check("overlay: the last six splits", Shown:find("\nsplits p4 00:01:00.0 4k, p5 00:01:00.0 5k, p6 00:01:00.0 6k,\n"
+            .. "  p7 00:01:00.0 7k, p8 00:01:00.0 8k, p9 00:01:00.0 9k\n", 1, true) ~= nil and Shown:find("p3 ", 1, true) == nil, Shown)
+        Shown = Overlay.Compose("extended", { inTower = true })
+        Check("overlay: the Tower's lines with nothing known", Shown:find("\nphase - | room - | section -\nsplits -\n"
+            .. "game - | score - | kills - | rooms - | active - | step -\n", 1, true) ~= nil, Shown)
+        Check("overlay: no Tower lines outside the Tower", Overlay.Compose("extended", { tower = Climb.tower }):find("phase ", 1, true) == nil
+            and Overlay.Compose("minimal", { tower = Climb.tower }):find("phase ", 1, true) == nil)
         Check("overlay: extended keeps the order", Ext:find("^SpeedrunKit") ~= nil and Ext:find("\nhooks ", 1, true) ~= nil)
         local T = { start = 1766500000.25, splits = { { biome = "Crimson Wastes", at = 662.1 } } }
         local Back = Overlay.LoadTimer(Overlay.SaveTimer(T))
