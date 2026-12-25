@@ -897,6 +897,15 @@ elseif Scenario == "host" then
     Check("the panel shows no score for it", Panel3 and not Panel3.__text:find("SCORE", 1, true), Panel3 and Panel3.__text)
     EndClimb()
     Check("its end sends nothing", W.submitted == false)
+    -- The dying player's PC ends the climb a second time a little later (RE-P054): logged once, and the end
+    -- goes to the partner's log (0.6.3).
+    Fake.Run(0.6)
+    EndClimb()
+    Fake.Run(1)
+    Check("a co-op climb's end is logged once", Count("leaderboard: a co-op climb ended, with no play mode left: nothing to send") == 1,
+        Count("leaderboard: a co-op climb ended, with no play mode left"))
+    Check("and goes to the partner's log", AnyLine(LogLines(W.messages), "event", "a co-op climb ended, with no play mode left") ~= nil)
+    Check("an ended climb gains no partner before the next begins", (table.concat(Fake.Command("towercoop") or {}, "\n")):find("this climb ended", 1, true) ~= nil)
     -- Riding together (0.5.0): the host's PC holds its ride's two rooms until the guest is there.
     local Dest = Obj("BP_TimelessTowerElevatorTarget", { __at = { X = 35000, Y = 0, Z = 0 } }, {
         K2_GetActorLocation = function(Self) return Self.__at end })

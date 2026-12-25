@@ -1,4 +1,4 @@
--- TowerCoop 0.6.2 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.6.3 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -1600,7 +1600,7 @@ end
 -- An emptied play mode is still bound to its handlers until it is collected (RE-P054), so a garbage
 -- collection follows at once and the log says whether it is gone.
 
-local Board = { coop = false, emptied = 0, hooked = { begin = false, ["end"] = false }, last = "nothing kept off yet" }
+local Board = { coop = false, ended = false, emptied = 0, hooked = { begin = false, ["end"] = false }, last = "nothing kept off yet" }
 
 local function CollectNow(Old, Why)
     ExecuteWithDelay(300, function()
@@ -1641,7 +1641,7 @@ local function RegisterBoardHooks()
     if not Board.hooked.begin then
         local Ok = pcall(RegisterHook, HOOK.towerBegin, function()
             -- Before the begin: a new climb, co-op or not from its first moment.
-            Board.coop = InCoopNow()
+            Board.coop, Board.ended = InCoopNow(), false
             if Board.coop and Set.coop_scoring == "none" then
                 -- In case UE4SS gives no callback after it: the next game-thread turn, after the begin returns.
                 ExecuteInGameThread(function()
@@ -1658,11 +1658,16 @@ local function RegisterBoardHooks()
         Mark("begin", Ok)
     end
     if not Board.hooked["end"] then
+        -- Each PC ends its own climb here (RE-P054): the dying player's at once, and a second time later,
+        -- which finds nothing left; the downed partner's when the game over arrives from the host, a round
+        -- trip later. Each logs its end once, and the partner's log gets it as a partner line.
         local Ok = pcall(RegisterHook, HOOK.towerEnd, function(Context)
             if not Board.coop then return end
             local Manager = Attempt(function() return Context:get() end)
+            local HadMode = Manager ~= nil and Valid(Attempt(function() return Manager:GetPlayMode() end))
             if Manager then EmptyPlayMode(Manager, "a co-op climb ended: nothing sent to the leaderboard") end
-            Board.coop = false
+            if not HadMode then Event("leaderboard: a co-op climb ended, with no play mode left: nothing to send") end
+            Board.coop, Board.ended = false, true
         end)
         Out(nil, "hook " .. HOOK.towerEnd .. ": " .. tostring(Ok))
         Mark("end", Ok)
@@ -2001,7 +2006,9 @@ local function Poll()
     RideTick(Now, PC, Pawn, Other)
     HeldTick(Now, PC)
     HoldTick(Now, PC, Pawn, Other)
-    if G.inTower and InCoopNow() then
+    -- An ended climb has no partner to gain until the next one begins (its play mode, if the begin's hook is not in).
+    if Board.ended and Valid(PlayMode(PC)) then Board.ended = false end
+    if G.inTower and InCoopNow() and not Board.ended then
         if not Board.coop and Valid(PlayMode(PC)) then Event("leaderboard: a partner in this climb: it will send nothing when it ends") end
         Board.coop = true
         -- No score at all in co-op: a climb a partner joins half-way loses its play mode from then on too.
@@ -2163,7 +2170,7 @@ local function Status(Ar)
         Set.ride_along and "on" or "off", Set.hold_rooms and "on" or "off", Ride.done, Ride.missed, #Ride.holds, Ride.last))
     Out(Ar, string.format("leaderboard: co-op climbs kept off (coop_scoring %s, hooks %s/%s); this climb %s; %d play modes emptied; last: %s",
         Set.coop_scoring, Board.hooked.begin and "in" or "OUT", Board.hooked["end"] and "in" or "OUT",
-        Board.coop and "had a partner" or "solo so far", Board.emptied, Board.last))
+        Board.ended and "ended" or (Board.coop and "had a partner" or "solo so far"), Board.emptied, Board.last))
     Out(Ar, "partner loadout: " .. (Set.keep_loadout and "kept" or "off") .. (#Kept > 0 and ("; " .. table.concat(Kept, "; ")) or "; nothing kept yet")
         .. "; last: " .. Keep.last)
     local P = Stats.partner
