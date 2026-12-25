@@ -21,7 +21,7 @@ return {
     -- (RE-P050). "tether": the guest's PC asks the game's tether instead (the game streams the room, fades
     -- and teleports), which boss fights and elevator rides block, so the boss room always uses "self".
     method = "self",
-    go_key = "F3",              -- go to the host by hand (any name of UE4SS's Key table, such as F3 or HOME)
+    go_key = "F3",              -- go to the host by hand (any name of UE4SS's Key table, such as F3 or F4)
     go_modifier = "none",       -- "none", "shift", "control" or "alt", held with go_key
 
     -- (c) Both PCs. The tether's fade to black is cleared when the tether stops without arriving.
@@ -54,7 +54,9 @@ return {
     -- 0.3.0, either PC, alone: the co-op key. It puts a Chronosis of the game's own in front of you and
     -- uses it, so the lobby screen opens wherever you are: host, join or invite from there. The partner
     -- appears at that Chronosis. It is also the way back in after a partner dropped (README, "The co-op key").
-    coop_key = "HOME",     -- any name of UE4SS's Key table
+    -- UE4SS's key binds fire even while the console is open, so a key you type with there (HOME, END, a
+    -- letter) would go off mid-command: function keys are safe.
+    coop_key = "F7",       -- any name of UE4SS's Key table
     coop_modifier = "none", -- "none", "shift", "control" or "alt", held with coop_key
 
     -- 0.3.1, host's PC: a partner who comes back gets their maximum health, proficiency and modifiers
@@ -93,6 +95,6 @@ return {
     share_log = true,       -- send this PC's events, marks and snapshots to the partner's log, and take theirs
     log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder
     snapshot_s = 15,        -- a snapshot of both players every this many seconds, in co-op or in the Tower
-    mark_key = "END",       -- press to put "MARK n" in both PCs' logs; `towercoop mark <note>` adds a note
+    mark_key = "F8",        -- press to put "MARK n" in both PCs' logs; `towercoop mark <note>` adds a note
     mark_modifier = "none", -- "none", "shift", "control" or "alt", held with mark_key
 }

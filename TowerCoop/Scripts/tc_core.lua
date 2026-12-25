@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.6.3"
+Core.VERSION = "0.6.4"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -60,7 +60,7 @@ Core.DEFAULTS = {
     gate_margin = 1000,
     gate_wait_s = 15,
     client_triggers = "door",
-    coop_key = "HOME",
+    coop_key = "F7",
     coop_modifier = "none",
     keep_loadout = true,
     coop_scoring = "none",
@@ -71,7 +71,7 @@ Core.DEFAULTS = {
     share_log = true,
     log_file = true,
     snapshot_s = 15,
-    mark_key = "END",
+    mark_key = "F8",
     mark_modifier = "none",
 }
 
@@ -242,6 +242,13 @@ function Core.ClientTriggerWanted(Setting, Gate, Kind)
     return false
 end
 
+-- Whether Point is inside a box at Center with half-extents Extent, turned by Yaw degrees about Z.
+function Core.InBox(Center, Extent, Yaw, Point)
+    if not (Center and Extent and Point) then return false end
+    local L = Core.ToLocal(Center, Yaw, Point)
+    return math.abs(L.X) <= Extent.X and math.abs(L.Y) <= Extent.Y and math.abs(L.Z) <= Extent.Z
+end
+
 -- A box's half-extents grown by Margin on every side.
 function Core.GrowBox(Extent, Margin)
     return { X = Extent.X + Margin, Y = Extent.Y + Margin, Z = Extent.Z + Margin }
@@ -251,8 +258,22 @@ end
 
 Core.RIDE_WAIT_SECONDS = 3  -- how long the guest's copy may take to have its destination loaded
 Core.RIDE_CONFIRM_SECONDS = 1 -- a ride lasts seconds; a grapple, a cinematic or a fall into none much less
+Core.RIDE_CONFIRM_NONE = 0.25 -- movement none: the ride's own first frame, so one poll (below)
 Core.HOLD_SECONDS = 30      -- the most the host holds a ride's two ends for the guest
 Core.SECTION_RIDE = 2       -- E_TimelessTowerElevatorReturnMode BiomeTransition (RE-P044)
+
+-- How long a riding movement has to last to count as a ride. The ride's mist effect turns the rider's
+-- movement off (none) at its first frame, and the ride moves the pawn only slowly at first, while the
+-- guest's copy has to start before the host leaves the room (a player's room change clears the copy's
+-- destination, RE-P046). So none counts after one poll; flying and custom, which a grapple may use, after
+-- a second.
+function Core.RideConfirmSeconds(Mode)
+    if Mode == Core.MOVE.NONE then return Core.RIDE_CONFIRM_NONE end
+    return Core.RIDE_CONFIRM_SECONDS
+end
+
+-- The game's state (EGameState): a game over and the restart that follows it (RE-P054).
+Core.GAME_OVER, Core.RESTARTING = 3, 4
 
 -- A player's ride just started: it rides now and did not at the last look.
 function Core.RideStarted(WasRiding, Mode)

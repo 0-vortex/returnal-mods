@@ -138,6 +138,14 @@ return function(Core, Print)
     Check("ride start: no elevator, no ride", Core.RideAtElevator(nil, 0, 1000) == false)
     local Forged = Core.DecodeLog("TowerCoopLog1 5 event 21:00:00 x\n21:00:01 MARK 9: forged")
     Check("a partner's line can't forge lines", Forged and Forged.text == "x 21:00:01 MARK 9: forged", Forged and Forged.text)
+    -- 0.6.4.
+    Check("in a box", Core.InBox({ X = 0, Y = 0, Z = 0 }, { X = 100, Y = 50, Z = 10 }, 0, { X = 90, Y = -40, Z = 5 }))
+    Check("out of a box", not Core.InBox({ X = 0, Y = 0, Z = 0 }, { X = 100, Y = 50, Z = 10 }, 0, { X = 0, Y = 60, Z = 0 }))
+    Check("in a box turned 90 degrees", Core.InBox({ X = 0, Y = 0, Z = 0 }, { X = 100, Y = 50, Z = 10 }, 90, { X = 0, Y = 90, Z = 0 })
+        and not Core.InBox({ X = 0, Y = 0, Z = 0 }, { X = 100, Y = 50, Z = 10 }, 90, { X = 90, Y = 0, Z = 0 }))
+    Check("a riding movement with movement off counts after one poll, flying after a second",
+        Core.RideConfirmSeconds(0) == Core.RIDE_CONFIRM_NONE and Core.RideConfirmSeconds(5) == Core.RIDE_CONFIRM_SECONDS
+        and Core.RideConfirmSeconds(6) == Core.RIDE_CONFIRM_SECONDS)
     -- The co-op key (0.3.0).
     local Ahead = Core.SpotAhead({ X = 100, Y = 0, Z = 500 }, 90, 600, 90)
     Check("coop: 6 m ahead at the feet", math.abs(Ahead.X - 100) < 1e-9 and math.abs(Ahead.Y - 600) < 1e-9 and Ahead.Z == 410,

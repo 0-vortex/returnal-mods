@@ -177,8 +177,14 @@ local Me = Pawn("Me", { X = 500, Y = 0, Z = 0 }, W.client and 2 or 3)
 local Other = Scenario ~= "solo" and Pawn("Other", { X = 15000, Y = 0, Z = 0 }, W.client and 1 or 3) or nil
 W.other = Other
 
-local Camera = Obj("PlayerCameraManager", nil, {
-    StartCameraFade = function(_, From, To, Duration) W.fades[#W.fades + 1] = { From, To, Duration } end,
+-- The camera's fade amount, as the engine keeps it: the tether's blackout sets it to 1 here, a fade or
+-- StopCameraFade takes it where they go.
+local Camera = Obj("PlayerCameraManager", { FadeAmount = 0 }, {
+    StartCameraFade = function(Self, From, To, Duration)
+        W.fades[#W.fades + 1] = { From, To, Duration }
+        Self.FadeAmount = To
+    end,
+    StopCameraFade = function(Self) Self.FadeAmount = 0 end,
 })
 local Tether = Obj("PlayerTetheringComponent", nil, {
     GetCurrentTetheringState = function() return W.tether end,
@@ -239,8 +245,15 @@ rawget(PC, "__methods").GetServerRelay = function() if W.relayDown then return n
 Obj("TouristHUD", nil, {
     HUDShowOverlayNotification = function(_, _, Text) W.notices[#W.notices + 1] = Text:ToString() end,
 }, "/Script/Returnal.Default__TouristHUD")
-local Asset = Obj("PlayerTetheringSettings", { DefaultSettings = { TriggerDistanceHorizontal = 13000,
-    TriggerDistanceVertical = 10000, WarningDistanceHorizontal = 10000, WarningDistanceVertical = 7500 } }, nil,
+-- The four distances are float32 fields in the game: a value is kept as float32 rounds it (0.6.4).
+local Distances = { TriggerDistanceHorizontal = 13000, TriggerDistanceVertical = 10000, WarningDistanceHorizontal = 10000,
+    WarningDistanceVertical = 7500 }
+local DefaultSettings = setmetatable({}, {
+    __index = Distances,
+    __newindex = function(_, K, V) Distances[K] = string.unpack("f", string.pack("f", V)) end,
+    __pairs = function() return next, Distances, nil end,
+})
+local Asset = Obj("PlayerTetheringSettings", { DefaultSettings = DefaultSettings }, nil,
     "/Game/Gameplay/Player/Data/DA_PlayerTetheringSettings.DA_PlayerTetheringSettings")
 local PlayMode = Obj("TimelessTowerPlayMode", nil, {
     GetCurrentScore = function() return W.score end,
@@ -251,9 +264,12 @@ local TowerManager = Obj("TimelessTowerManager", nil, { GetPlayMode = function(S
 W.playModes = {}
 Obj("KismetSystemLibrary", nil, {
     CollectGarbage = function()
-        for _, M in ipairs(W.playModes) do
-            if rawget(TowerManager, "PlayMode") ~= M then rawset(M, "__alive", false) end
-        end
+        -- Only asked for: the engine collects at its next world tick (0.6.4).
+        ExecuteWithDelay(50, function()
+            for _, M in ipairs(W.playModes) do
+                if rawget(TowerManager, "PlayMode") ~= M then rawset(M, "__alive", false) end
+            end
+        end)
     end,
 }, "/Script/Engine.Default__KismetSystemLibrary")
 -- A climb's begin and end, as the game runs them: the hooks' callbacks around the native bodies.
@@ -333,6 +349,9 @@ local function Elevator(Room, At, Mode)
     return E
 end
 local Engine = Fake.paths["/Script/Engine.Default__GameplayStatics"]
+-- The game's state (EGameState, RE-P054): Game 2, GameOver 3, Restarting 4.
+local GameState = Obj("BP_GameState_C", { CurrentGameState = 2 })
+rawget(Engine, "__methods").GetGameState = function() return GameState end
 rawget(Engine, "__methods").BeginDeferredActorSpawnFromClass = function(_, _, Class, Transform)
     local A = Class.Make(nil)
     A.__at, A.__rot = Transform.Translation, Transform.Rotation
@@ -341,8 +360,10 @@ rawget(Engine, "__methods").BeginDeferredActorSpawnFromClass = function(_, _, Cl
 end
 rawget(Engine, "__methods").FinishSpawningActor = function(_, A) A.__deferred = false end
 -- A trigger of a Tower map, as its level loading makes it.
-local function MakeTrigger(Class, Id, Config, At, Extent, Yaw)
+local function MakeTrigger(Class, Id, Config, At, Extent, Yaw, Address, Name)
     local T = Class.Make(nil)
+    if Address then rawset(T, "__address", Address) end
+    if Name then rawset(T, "__name", Name) end
     T.TransitionId, T.CanBeTriggeredByClient = FName(Id), false
     T.NextBiomeConfig = Fake.Class("BiomeConfig", nil, {}).Make(nil, Config)
     T.__box = BoxClass.Make(T)
@@ -363,8 +384,6 @@ local function MakeDoor()
 end
 
 -- The Chronosis and the social manager (RE-P051).
-rawset(Key, "HOME", "HOME")
-rawset(Key, "END", "END")
 local Devices = {}
 -- OnInteract puts the Chronosis in use (Interacting, 3), unless the game is offline: then it only starts
 -- connecting (RE-P053).
@@ -434,6 +453,16 @@ end
 
 -- The mod ---------------------------------------------------------------------------------------------
 
+-- A hook the game refuses while W.refuse[path] is set (0.6.4); in the gates scenario the gate-wait hook,
+-- at first.
+W.refuse = {}
+local ENTER_HOOK = GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C:FinalizeBiomeTransition_Internal"
+local FakeRegisterHook = RegisterHook
+rawset(_G, "RegisterHook", function(Path, ...)
+    if W.refuse[Path] then error("UFunction::Func: 0x0, the class is still loading", 0) end
+    return FakeRegisterHook(Path, ...)
+end)
+if Scenario == "gates" then W.refuse[ENTER_HOOK] = true end
 local Chunk, Err = loadfile(Root .. "/Scripts/main.lua")
 Check("main.lua loads", Chunk ~= nil, Err)
 local Ok, RunErr = pcall(Chunk)
@@ -445,8 +474,8 @@ local function KeyOf(Name)
     return nil
 end
 Check("the go key", KeyOf("F3") ~= nil and Logged("go key F3: true") ~= nil)
-Check("the co-op key", KeyOf("HOME") ~= nil and Logged("co-op key HOME: true") ~= nil)
-Check("the mark key", KeyOf("END") ~= nil and Logged("mark key END: true") ~= nil)
+Check("the co-op key", KeyOf("F7") ~= nil and Logged("co-op key F7: true") ~= nil)
+Check("the mark key", KeyOf("F8") ~= nil and Logged("mark key F8: true") ~= nil)
 Check("its own log file, in logs/", #LogFiles() == 1 and FileText(LogFiles()[1]):find("TowerCoop " .. Version .. " log, ", 1, true) ~= nil,
     #LogFiles())
 Check("ClientMessage hooked at load", Fake.hooks["/Script/Engine.PlayerController:ClientMessage"] ~= nil)
@@ -519,21 +548,21 @@ if Scenario == "guest" then
         W.notices[#W.notices])
 
     -- The black screen: TeleportTriggered, then Disabled.
-    W.tether = 3
+    W.tether, Camera.FadeAmount = 3, 1 -- the game fades to black
     Fake.Run(1)
     W.tether = 5
     Fake.Run(0.5)
     Check("faded back in after TeleportTriggered then Disabled", #W.fades == 1 and W.fades[1][1] == 1 and W.fades[1][2] == 0,
         #W.fades)
-    W.tether = 3
+    W.tether, Camera.FadeAmount = 3, 1 -- the game fades to black
     Fake.Run(1)
-    W.tether = 4
+    W.tether, Camera.FadeAmount = 4, 0 -- the game fades back in itself
     Fake.Run(1)
     W.tether = 0
     Fake.Run(0.5)
     Check("an arrival is left to the game", #W.fades == 1)
     -- During a section load the fade waits for Running.
-    W.tether = 3
+    W.tether, Camera.FadeAmount = 3, 1 -- the game fades to black
     Fake.Run(1)
     W.tether, W.state = 5, 1
     Fake.Run(2)
@@ -599,12 +628,17 @@ if Scenario == "guest" then
     Check("a notice after the last", W.notices[#W.notices]:find("did not hold", 1, true) ~= nil, W.notices[#W.notices])
     W.snapBack = false
 
-    -- The go key, and the game's tether as the method.
-    Me.__pos = { X = 500, Y = 0, Z = 0 }
+    -- The go key, on a black screen the mod missed.
+    Me.__pos, Camera.FadeAmount = { X = 500, Y = 0, Z = 0 }, 1
     KeyOf("F3").handler()
     Fake.Run(0.5)
     Check("the go key moves at once", Distance(Me.__pos, Other.__pos) < 200)
-    Check("the go key also clears a black screen", #W.fades == 3)
+    Check("the go key also clears a black screen", #W.fades == 3 and W.fades[3][1] == 1)
+    -- On a clear screen a go-key move fades nothing: a fade from black would flash it (0.6.4).
+    Me.__pos = { X = 500, Y = 0, Z = 0 }
+    KeyOf("F3").handler()
+    Fake.Run(0.5)
+    Check("a go-key move on a clear screen fades nothing", Distance(Me.__pos, Other.__pos) < 200 and #W.fades == 3, #W.fades)
 
     -- Riding together (0.5.0): the host's ride starts in the guest's room, so the guest's PC rides its copy.
     W.loaded[2], W.loaded[3], W.loaded[5], W.loaded[7] = true, true, true, true
@@ -672,6 +706,24 @@ if Scenario == "guest" then
     Check("a downed host is not riding", E5.__rodeBy == nil and Logged("is not an elevator ride (the host is down)") ~= nil)
     Other.DownedState, Other.CharacterMovement.MovementMode = 0, 1
     Fake.Run(1)
+    -- A ride with movement off (none), as the ride's mist effect sets it, goes after one poll (0.6.4).
+    Other.CharacterMovement.MovementMode = 0
+    Fake.Run(0.6)
+    Check("a ride with movement off goes after one poll", E5.__rodeBy == Me)
+    Other.CharacterMovement.MovementMode, Me.CharacterMovement.MovementMode = 1, 1
+    Fake.Run(1)
+    -- Downed while the copy waits: not carried off after all (0.6.4).
+    local E6 = Elevator(6, { X = 65500, Y = 0, Z = 0 })
+    Other.__pos, Me.__pos = { X = 65000, Y = 0, Z = 0 }, { X = 65300, Y = 0, Z = 0 }
+    Fake.Run(2)
+    Other.CharacterMovement.MovementMode = 5
+    Fake.Run(0.5)
+    Me.DownedState = 5
+    Fake.Run(1.5)
+    Check("a guest downed before the copy goes is not carried off", E6.__rodeBy == nil
+        and Logged("not along after all: you are down") ~= nil)
+    Me.DownedState, Other.CharacterMovement.MovementMode = 0, 1
+    Fake.Run(1)
 
     -- One-sided testing (0.6.0). The guest's lines go to the host's log with the relay; the host has shown
     -- no TowerCoop in 20 s, then its lines come with ClientMessage.
@@ -703,7 +755,7 @@ if Scenario == "guest" then
     for _, N in ipairs(W.notices) do if N:find("your partner set MARK 1", 1, true) then MarkNote = true end end
     Check("the host's mark, logged and shown", Logged("partner mark 21:00:05: MARK 1: the boss") ~= nil and MarkNote)
     -- The mark key, then a mark with a note.
-    KeyOf("END").handler()
+    KeyOf("F8").handler()
     Fake.Run(0.6)
     Fake.Command("towercoop mark the guest fell through the floor")
     Fake.Run(1)
@@ -716,6 +768,13 @@ if Scenario == "guest" then
     local File = FileText(LogFiles()[1])
     Check("the log file has the run: the hello, the partner's lines, the marks", File:find("partner hello 21:00:01", 1, true) ~= nil
         and File:find("MARK 2: the guest fell through the floor", 1, true) ~= nil and File:find("seen: the partner", 1, true) ~= nil)
+
+    -- The guest's own play mode, from the start elevator's ride, goes at once even with coop_scoring
+    -- "display" (set above): without the mod the guest has none (0.6.4).
+    BeginClimb()
+    Check("the guest's own play mode goes at once, display or not", rawget(TowerManager, "PlayMode") == nil)
+    Fake.Run(2.5)
+    Check("and the log says so", Logged("the guest's own play mode (the start elevator's ride): no score on the guest's PC") ~= nil)
 
     -- The tether by hand, then back to auto.
     local Lines = table.concat(Fake.Command("towercoop tether game") or {}, "\n")
@@ -752,7 +811,7 @@ elseif Scenario == "host" then
     -- No score at all in co-op (the default): a climb with a partner loses its play mode, sends no line.
     TowerManager.PlayMode, W.score, W.mult = PlayMode, 4200, 2
     W.playModes[#W.playModes + 1] = PlayMode
-    Fake.Run(2)
+    Fake.Run(2.5)
     Check("no score: a climb a partner is in loses its play mode", rawget(TowerManager, "PlayMode") == nil
         and Logged("a partner in this climb: no score from here") ~= nil)
     Check("no score: no numbers to the guest", #OtherLines(W.messages) == 0, #OtherLines(W.messages))
@@ -790,7 +849,7 @@ elseif Scenario == "host" then
     Fake.Run(2)
     Check("once", #W.notices == Notices)
     -- The co-op key while in co-op: the game keeps every Chronosis off then.
-    KeyOf("HOME").handler()
+    KeyOf("F7").handler()
     Fake.Run(1.5)
     Check("the co-op key in co-op only says so", #Devices == 0 and W.notices[#W.notices]:find("in co-op already", 1, true) ~= nil,
         W.notices[#W.notices])
@@ -862,6 +921,7 @@ elseif Scenario == "host" then
     -- After a garbage collection the engine may put the new ones at the old addresses (0.6.2).
     rawset(Back, "__address", Again:GetAddress())
     rawset(Back.Controller, "__address", GuestPC:GetAddress())
+    rawset(Back.Controller, "__name", "BP_TouristPlayerController_C_1")
     W.multi, W.other = true, Back
     -- The guest's TowerCoop sees a new host too, and says hello again; its numbers go on.
     FromGuest(3, "hello", CoreSim.HelloText("0.5.9", "guest", "follow=on"))
@@ -890,7 +950,8 @@ elseif Scenario == "host" then
     Check("the leaderboard stop's hooks are in", Logged("hook /Script/Returnal.TimelessTowerManager:EndTimelessTower: true") ~= nil)
     local Mode = BeginClimb()
     Check("a climb begun in co-op has its play mode emptied", rawget(TowerManager, "PlayMode") == nil)
-    Fake.Run(1)
+    Check("a climb's begin starts the kills again", Logged("a new climb: the kills start again from 0") ~= nil)
+    Fake.Run(2.5)
     Check("and collected, so its handlers are gone", rawget(Mode, "__alive") == false and Logged("the play mode is gone") ~= nil)
     Fake.Run(2)
     local Panel3 = Panel()
@@ -966,6 +1027,18 @@ elseif Scenario == "host" then
     W.biome = 13
     Me.CharacterMovement.MovementMode = 1
     Fake.Run(1)
+    -- Sections 2 and 3 are both biome 14: the biome leaving Running is the new section too, and the holds go
+    -- without a call (0.6.4).
+    Me.CharacterMovement.MovementMode = 5
+    Fake.Run(1.5)
+    local HeldNow2 = #W.holds
+    W.state = 1
+    Fake.Run(0.5)
+    W.state = 2
+    Me.CharacterMovement.MovementMode = 1
+    Fake.Run(31)
+    Check("a section change within biome 14 drops the holds without letting go", HeldNow2 >= 2 and #W.holds == HeldNow2
+        and Logged("the held rooms went with the section") ~= nil, #W.holds - HeldNow2)
     -- Holding stops while rooms are held (hold_rooms off here; the guest leaving the session does the same):
     -- they are let go at once (0.6.2).
     Me.CharacterMovement.MovementMode = 5
@@ -1005,6 +1078,27 @@ elseif Scenario == "host" then
     local OnePoll = Count("partner event 21:00:09: flood ")
     Fake.Run(5)
     Check("a flood of partner lines: at most 10 written a poll", OnePoll >= 1 and OnePoll <= 10, OnePoll)
+    -- This PC without a character for a moment (a respawn or a load): the partner and the lines for them stay (0.6.4).
+    local Gone0 = Count("seen: the partner is gone")
+    PC.Pawn = nil
+    Fake.Command("towercoop mark while respawning")
+    Fake.Run(0.6)
+    PC.Pawn = Me
+    Fake.Run(0.6)
+    Check("without a character for a moment, the lines still go to the partner",
+        AnyLine(LogLines(W.messages), "mark", "while respawning") ~= nil and Count("seen: the partner is gone") == Gone0)
+    -- A game over and the restart: a new cycle starts the kills again, on the guest's PC too (0.6.4).
+    Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(Adrenaline))
+    Fake.Run(0.5)
+    GameState.CurrentGameState = 3
+    Fake.Run(0.5)
+    GameState.CurrentGameState = 4
+    Fake.Run(0.5)
+    GameState.CurrentGameState = 2
+    Fake.Run(0.5)
+    local Kills = table.concat(Fake.Command("towercoop") or {}, "\n")
+    Check("a new cycle after a game over starts the kills again", Kills:find("kills: you 0, partner 0", 1, true) ~= nil
+        and Logged("a new cycle after the game over: the kills start again from 0") ~= nil, Kills:match("kills: [^;]*"))
     Check("at most 100 kept, the rest counted as dropped", Count("partner event 21:00:09: flood ") == 100
         and Logged("50 partner lines dropped: more than 100 were waiting at once") ~= nil, Count("partner event 21:00:09: flood "))
 elseif Scenario == "gates" then
@@ -1016,6 +1110,29 @@ elseif Scenario == "gates" then
     Me.__pos = { X = 75000, Y = 0, Z = 0 }
     Fake.Run(2.5)
     Check("the section ride's end is known", Logged("the section ride ends at (80000, 0, 5000)") ~= nil)
+    -- The gate-wait hook refused (0.6.4): a busy tether alone never lets its gate go, which would start the
+    -- section at once; you standing in the gate while it is busy is taken as the wait.
+    Check("the gate-wait hook refused at first", Logged(":FinalizeBiomeTransition_Internal: false (") ~= nil)
+    local Gate0 = MakeTrigger(EnterClass, "TT3", "BC_TimelessTower_p3", { X = 60000, Y = 0, Z = 5200 }, { X = 500, Y = 2000, Z = 2000 }, 0,
+        nil, "BP_BiomeEnterTrigger_C_3")
+    Fake.Run(2.5)
+    local T0 = Gate0.BiomeTransitionTetherTrigger
+    Check("a tether trigger at the gate", T0 ~= nil)
+    T0.IsTetheringPlayer = true
+    Fake.Run(20)
+    Check("busy, you outside the gate: never let go", (Gate0.__released or 0) == 0)
+    local Before0 = Me.__pos
+    Me.__pos = { X = 60000, Y = 0, Z = 5200 }
+    Fake.Run(2.5)
+    Check("you in the gate while it is busy: taken as the wait", Logged("taken as the gate waiting (its hook is not in)") ~= nil)
+    Fake.Run(16)
+    Check("then let go after gate_wait_s", Gate0.__released == 1, Gate0.__released)
+    T0.IsTetheringPlayer, Me.__pos = false, Before0
+    rawset(Gate0, "__alive", false)
+    -- Tried again every 10 s, the hook is in once the class can be hooked.
+    W.refuse[ENTER_HOOK] = nil
+    Fake.Run(12)
+    Check("the gate-wait hook, tried again, is in", Logged(":FinalizeBiomeTransition_Internal: true") ~= nil)
     -- The next section's boot layer loads: its enter trigger appears, and gets a tether trigger.
     local Gate2 = MakeTrigger(EnterClass, "TT2", "BC_TimelessTower_p2", { X = 80000, Y = 0, Z = 5200 }, { X = 500, Y = 2000, Z = 2000 }, 90)
     Fake.Run(2.5)
@@ -1039,6 +1156,8 @@ elseif Scenario == "gates" then
     Check("the gate's wait is seen", Logged("gate TT2: the gate fired and waits for its tether trigger") ~= nil)
     Fake.Run(10)
     Check("a waiting gate is not let go early", (Gate2.__released or 0) == 0)
+    -- The host steps out of the gate and back in: the wait goes on from its start (0.6.4).
+    Fire(GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C" .. ":FinalizeBiomeTransition_Internal", Param(Gate2))
     Fake.Run(8)
     Check("a gate waiting longer than gate_wait_s is let go once", Gate2.__released == 1, Gate2.__released)
     Fake.Run(6)
@@ -1067,10 +1186,19 @@ elseif Scenario == "gates" then
     local Lines = table.concat(Fake.Command("towercoop gates") or {}, "\n")
     Check("towercoop gates lists them", Lines:find("enter trigger TT2 (BC_TimelessTower_p2)", 1, true) ~= nil
         and Lines:find("load trigger TT (BC_TimelessTower_p1)", 1, true) ~= nil and Lines:find("RequiresMultiplayer true", 1, true) ~= nil, Lines)
-    -- Section 2's boot layer unloads: its tether trigger goes with it.
+    -- Section 2's boot layer unloads and loads again between two looks, its new enter trigger at the old
+    -- address (0.6.4): the old record goes with its tether trigger, and the new trigger gets one of its own.
     rawset(Gate2, "__alive", false)
+    local Gate2b = MakeTrigger(EnterClass, "TT2", "BC_TimelessTower_p2", { X = 80000, Y = 0, Z = 5200 }, { X = 500, Y = 2000, Z = 2000 }, 90,
+        Gate2:GetAddress(), "BP_BiomeEnterTrigger_C_7")
     Fake.Run(2.5)
     Check("the tether trigger goes with its gate", T ~= nil and rawget(T, "__alive") == false)
+    local T2b = Gate2b.BiomeTransitionTetherTrigger
+    Check("a gate loaded again at the old address gets a tether trigger of its own", T2b ~= nil and T2b ~= T
+        and rawget(T2b, "__alive") ~= false)
+    rawset(Gate2b, "__alive", false)
+    Fake.Run(2.5)
+    Check("and its tether trigger goes with it", T2b ~= nil and rawget(T2b, "__alive") == false)
     -- Off the leaderboard, coop_scoring "display": the play mode stays through the climb, and goes at its end.
     local Shown = BeginClimb()
     Fake.Run(1)
@@ -1106,7 +1234,7 @@ else -- solo
     W.biome = 1
     Fake.Run(0.6)
     -- The co-op key: a Chronosis 6 m ahead, on the floor, its front (+Y) to the player, used a second later.
-    KeyOf("HOME").handler()
+    KeyOf("F7").handler()
     Fake.Run(0.5)
     local D1 = Devices[1]
     Check("the co-op key puts a Chronosis 6 m ahead at the feet", D1 ~= nil and math.abs(D1.__at.X - 500) < 1e-6
@@ -1121,7 +1249,7 @@ else -- solo
     Fake.Run(2.5)
     Check("and seen in use", Logged("the Chronosis is in use (state 3)") ~= nil)
     -- While a Chronosis is in use, the key does nothing: removing any Chronosis would clear the game's pointer.
-    KeyOf("HOME").handler()
+    KeyOf("F7").handler()
     Fake.Run(1.5)
     Check("nothing while a Chronosis is in use", #Devices == 1 and Logged("a Chronosis is in use (state 3)") ~= nil)
     -- Once none is in use: the previous one goes, a fresh one comes.
@@ -1135,7 +1263,7 @@ else -- solo
     -- Offline: OnInteract only starts connecting, so it is called again until the Chronosis is in use.
     D2.CurrentState = 2
     W.offline = true
-    KeyOf("HOME").handler()
+    KeyOf("F7").handler()
     Fake.Run(5.5)
     local D3 = Devices[3]
     Check("offline it keeps trying", D3 and D3.CurrentState == 2 and (D3.__uses or 0) >= 2, D3 and D3.__uses)
@@ -1145,7 +1273,7 @@ else -- solo
     -- Multiplayer locked: refused before any Chronosis is put (one would destroy itself and clear the pointer).
     D3.CurrentState = 2
     W.unlocked = false
-    KeyOf("HOME").handler()
+    KeyOf("F7").handler()
     Fake.Run(1.5)
     Check("refused when multiplayer is not unlocked", #Devices == 3 and rawget(D3, "__alive") ~= false
         and W.notices[#W.notices]:find("not unlocked", 1, true) ~= nil, W.notices[#W.notices])
@@ -1167,6 +1295,19 @@ else -- solo
     Check("then lines go to UE4SS.log only", Logged("MARK 1: after the file") ~= nil
         and FileText(LogFiles()[1]):find("after the file", 1, true) == nil)
     Check("alone: nobody moved", (Me.__teleports or 0) == 0)
+    -- A tether_distance float32 can't hold (0.6.4): it reads back as 100000000, which counts as taken, and the
+    -- game's own come back outside the Tower.
+    EditSettings("tether_distance = 9999999", "tether_distance = 99999999")
+    Fake.Command("towercoop reload")
+    W.biome = 13
+    Fake.Run(2.5)
+    Check("a distance float32 rounds still takes", AllAt(100000000) and Logged("tether off: all four at 99999999") ~= nil
+        and Logged("tether NOT off") == nil, Asset.DefaultSettings.TriggerDistanceHorizontal)
+    W.biome = 1
+    Fake.Run(2.5)
+    Check("and the game's own come back outside the Tower", Game(), Asset.DefaultSettings.TriggerDistanceHorizontal)
+    EditSettings("tether_distance = 99999999", "tether_distance = 9999999")
+    Fake.Command("towercoop reload")
 end
 
 -- Out of the Tower again.

@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.6.3. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.6.4. **Untested: it has never run in game, and it ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -9,7 +9,7 @@ Version 0.6.3. **Untested: it has never run in game, and it ships switched off.*
 - **(e) a panel on both screens** with both players' kills (and, with `coop_scoring = "display"`, the host's score and multiplier);
 - **the Tower's door opens in a session** (0.2.0), and both players can ride it;
 - **the game's own gates** (0.2.0): a tether trigger at each of the Tower's three gates, as the story's co-op exits have, so the game brings the guest beside the gate before the next section is entered;
-- **the co-op key** (0.3.0): HOME puts a Chronosis in front of you and opens its lobby screen, wherever you are. It is also the way back in for a partner who dropped;
+- **the co-op key** (0.3.0): F7 puts a Chronosis in front of you and opens its lobby screen, wherever you are. It is also the way back in for a partner who dropped;
 - **the partner's loadout kept** (0.3.1): a partner who comes back gets their maximum health, proficiency and modifiers back;
 - **co-op climbs kept off the leaderboard** (0.4.0): a climb with a partner never sends its score;
 - **both ride the elevators** (0.5.0): when the host's ride starts, the guest's PC rides its own copy of that elevator, and the host's PC keeps both rooms loaded until the guest is there;
@@ -33,7 +33,7 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.6.3 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.6.4 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
 
 Then start co-op as usual, walk to the Tower's door together and ride it, and type `towercoop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, the teleport points of [Tower of Sisyphus in Multiplayer](https://www.nexusmods.com/returnal/mods/60) (Nexus 60) still get you in, as the community does now. To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
 
@@ -42,8 +42,8 @@ Then start co-op as usual, walk to the Tower's door together and ride it, and ty
 - **F3** (guest): go to the host now, as soon as the host's room is loaded here. It works outside the Tower too. On the host it only says it is the guest's key. `go_key` and `go_modifier` in `settings.lua` change it.
 - `towercoop` in the console: what TowerCoop sees (host or guest, the biome, the tether, what the follow waits for, the numbers) and its last eight events.
 - `towercoop go`: the same as F3.
-- **HOME** (either PC, alone): the co-op key (below). `towercoop coop` does the same. `coop_key` and `coop_modifier` change it.
-- **END** (either PC): a mark. `MARK 1`, `MARK 2` and so on go into both PCs' logs, each with a snapshot of both players, and the partner gets a notice. `towercoop mark <note>` does the same with a note, such as `towercoop mark guest fell through the floor`. `mark_key` and `mark_modifier` change it.
+- **F7** (either PC, alone): the co-op key (below). `towercoop coop` does the same. `coop_key` and `coop_modifier` change it.
+- **F8** (either PC): a mark. `MARK 1`, `MARK 2` and so on go into both PCs' logs, each with a snapshot of both players, and the partner gets a notice. `towercoop mark <note>` does the same with a note, such as `towercoop mark guest fell through the floor`. `mark_key` and `mark_modifier` change it.
 - `towercoop fadein`: fades the camera back in now, for a black screen the mod missed.
 - `towercoop gates`: what this PC sees of the door and the Tower's biome triggers: each trigger's gate, config, `CanBeTriggeredByClient`, box and tether trigger. The test plan asks for it at each gate.
 - `towercoop tether off`, `towercoop tether game`, `towercoop tether auto`: the tether's distances off, the game's own, or back to the setting (off in the Tower only), for this session.
@@ -51,6 +51,8 @@ Then start co-op as usual, walk to the Tower's door together and ride it, and ty
 - `towercoop reload`: reads `settings.lua` again (a new go key needs a restart).
 
 The output goes to the console, to `UE4SS.log`, prefixed `[TowerCoop]`, and to TowerCoop's own log file.
+
+UE4SS's key binds fire even while the console is open, so keep TowerCoop's keys on keys you don't type with there. Until 0.6.4 the defaults were HOME and END, the console's cursor keys: editing `towercoop mark …` opened a Chronosis or set a mark.
 
 ## Settings
 
@@ -75,7 +77,7 @@ The output goes to the console, to `UE4SS.log`, prefixed `[TowerCoop]`, and to T
 | `gate_tether` | `true` | host | A tether trigger at each of the Tower's three gates (below) |
 | `gate_margin` | `1000` | host | In cm: the tether trigger's boxes are the gate's grown by this on every side |
 | `gate_wait_s` | `15` | host | A gate still waiting for the guest after this long is let go, and the guest is moved after the switch |
-| `coop_key`, `coop_modifier` | `"HOME"`, `"none"` | either | The co-op key; a key equal to the go key leaves it off |
+| `coop_key`, `coop_modifier` | `"F7"`, `"none"` | either | The co-op key; a key equal to the go key leaves it off |
 | `coop_scoring` | `"none"` | both | `"none"` (your choice): a climb with a partner has no score at all from the moment the partner is there, and the panel shows kills only. `"display"`: its score shows and the local best is kept, but nothing is sent. Either way nothing goes to the leaderboard |
 | `ride_along` | `true` | guest | When the host's elevator ride starts from the guest's room, the guest's PC rides its own copy of that elevator |
 | `ride_near` | `1000` | both | In cm: how near its room's elevator the rider stood for a riding movement to count as a ride (below). 100 to 10000 |
@@ -85,7 +87,7 @@ The output goes to the console, to `UE4SS.log`, prefixed `[TowerCoop]`, and to T
 | `share_log` | `true` | both | This PC's events, marks and snapshots go to the partner's log, and the partner's come here |
 | `log_file` | `true` | both | TowerCoop's lines also go to a file of their own, `logs/towercoop-<date>_<time>.log`, one per game session |
 | `snapshot_s` | `15` | both | A snapshot of both players every this many seconds, in co-op or in the Tower; 5 to 300 |
-| `mark_key`, `mark_modifier` | `"END"`, `"none"` | both | The mark key; a key equal to the go or co-op key leaves it off |
+| `mark_key`, `mark_modifier` | `"F8"`, `"none"` | both | The mark key; a key equal to the go or co-op key leaves it off |
 | `client_triggers` | `"door"` | host | Which Tower biome triggers count the guest: `"off"`, `"door"` (the door room's load trigger) or `"all"` (every load trigger, and the sections' enter triggers) |
 
 A value the mod can't use is named in `UE4SS.log`, and its default is used.
@@ -98,9 +100,9 @@ All of this rests on the game's code and files as [returnal-save-editor](https:/
 - **(a) The tether** (RE-242, RE-P046) runs on the host for the guest: past 130 m (100 m upwards) it pulls the guest to the host, with a fade to black. The mod writes the four distances of `DA_PlayerTetheringSettings.DefaultSettings` in memory, reads them back, and puts the game's own back outside the Tower; the asset on disk is never touched. With the distances raised the game also stops pulling the host back to a downed guest (`TooFarDowned`). The lockdown and teleport-pad tethers are not distance tethers and still work.
 - **(b) Going to the host** runs on the guest's PC. Every PC keeps both players' room numbers (`PlayerCharacter:GetCurrentRoomIndex()`), and the host's surroundings load on the guest's PC by themselves, since the host's character is a streaming focus there (RE-P050). A follow starts when the host's room number changes, when the biome is running again after a load (a new section), when the guest's own room is no longer loaded on the guest's PC, after `fall_seconds` of falling, or at F3. It then waits until the host stands on the ground (not riding, not in the air), the guest is not down or riding, the game's tether is not moving the guest, the section runs, and `TouristGameplayStatics:IsRoomLoaded` says the host's room is shown here. Then the guest's PC moves its own character next to the host with `K2_TeleportTo`. That holds because the game takes the client's position by default (`tourist__social__client_authority`, RE-P050). 1.5 s later the mod checks the guest is still there; if not, it tries twice more, then says so. With `method = "tether"` it asks the game's tether instead (`ServerTetherToOtherPlayer`, reason 0, which the raised distances don't cancel), which elevator rides and boss fights block.
 - **Why the guest's room going matters:** each room has its own kill height, and a player below it is put back on its own safe spot, which is in the room that is gone, so the guest falls again and takes the damage again (RE-P047). The mod moves the guest as soon as the room is gone.
-- **(c) The black screen.** The tether's fade is the engine's camera fade, held at black from 0.6 s after `TeleportTriggered`; only `TeleportArrived` fades it back in. When the tether is disabled part-way (a section load does that) the screen stays black (RE-P046). The tether's state reaches the guest's PC (RE-P050), so the mod watches it there: any state after `TeleportTriggered` but the arrival fades the camera back in with `StartCameraFade` from black, once the biome runs (RE-P047). The go key does the same after its move.
+- **(c) The black screen.** The tether's fade is the engine's camera fade, held at black from 0.6 s after `TeleportTriggered`; only `TeleportArrived` fades it back in. When the tether is disabled part-way (a section load does that) the screen stays black (RE-P046). The tether's state reaches the guest's PC (RE-P050), so the mod watches it there: any state after `TeleportTriggered` but the arrival fades the camera back in with `StartCameraFade`, once the biome runs (RE-P047). The go key does the same after its move. Since 0.6.4 the fade starts from the camera's own `FadeAmount`, and a screen that isn't faded is left alone, so a move on a clear screen no longer flashes black. With `method = "tether"`, the go key leaves the fading to the tether.
 - **(d) The boss room.** The boss room's name is `TT_Boss_06` in every section. Algos counts as a fight from the moment its room loads, which blocks the game's tether for the whole visit, but the fight itself starts only at the room's trigger (RE-P047), and nothing in the boss singles out the host (RE-P046). So the host entering `TT_Boss_06` moves the guest in after `boss_delay_ms`, by the mod's own move, which no fight blocks.
-- **(e) The panel.** A kill reaches the killer's character on both PCs, so each PC counts both players' kills from the adrenaline component's kill handler (RE-P050), and with `coop_scoring = "none"` that is all the panel shows. With `"display"`, the score and multiplier are the host's play mode's (`GetCurrentScore()`, `GetCurrentScoreMultiplier()`, read only). The host's PC sends them to the guest's as one line, `TowerCoop1 n=… k=… s=… m=…`, with the engine's `ClientMessage`, a reliable call whose engine body only prints to the console (RE-P050): at most once a second, when they change, and every 5 s, and the guest's console shows those lines. The panel is the game's own heading text widget, as SpeedrunKit's overlay; kills count from the Tower's entry or a new climb.
+- **(e) The panel.** A kill reaches the killer's character on both PCs, so each PC counts both players' kills from the adrenaline component's kill handler (RE-P050), and with `coop_scoring = "none"` that is all the panel shows. With `"display"`, the score and multiplier are the host's play mode's (`GetCurrentScore()`, `GetCurrentScoreMultiplier()`, read only). The host's PC sends them to the guest's as one line, `TowerCoop1 n=… k=… s=… m=…`, with the engine's `ClientMessage`, a reliable call whose engine body only prints to the console (RE-P050): at most once a second, when they change, and every 5 s, and the guest's console shows those lines. The panel is the game's own heading text widget, as SpeedrunKit's overlay. Kills count from the Tower's entry, a climb's begin, or a new cycle after a game over, which the game state shows on both PCs (`CurrentGameState`, 0.6.4).
 - **The downed notice.** On the host, when the guest's `DownedState` leaves 0 (RE-241).
 - **The safe spot.** After each move the guest's safe spot, where a fall puts a player back, is set to where the guest landed (`SafeLocationComponent:SetSafeLocationAndRotationWithoutAuthority`, RE-P047), so a fall does not send the guest back to a room that is gone.
 
@@ -113,7 +115,7 @@ The story's co-op exits have three actors: a load trigger, an enter trigger, and
   - **The order.** The enter trigger reads the link when it fires: if its tether trigger is busy moving a straggler, it waits for it, else it enters at once. So the host has to be in the tether trigger's box first. The section ride comes up from about 102 m below and ends inside the gate's box, 43 cm above its floor. The tether trigger's boxes are the gate's grown by `gate_margin` (10 m), so the ride is in them before it reaches the gate (RE-P052).
   - **The move.** When the first player enters the grown box, the game takes every other player outside it as the straggler, turns off their movement, waits for any cinematic or hookshot to end, and after 0.55 s teleports them to the trigger's landing spot. If the guest is in first, the host is the one moved. A section gate's landing spot is 2 m beside the ride's end, on the landing floor; the door room's is 2 m beside the host's own safe spot, kept up to date until the gate fires (RE-P052).
   - **The safety net.** The wait has no timeout of its own: a straggler held in a cinematic would hold the gate. A gate still waiting after `gate_wait_s` is let go with the enter trigger's own `OnPlayerTethered`, and the follow moves the guest once the section runs. Each tether trigger fires once, and goes with its gate.
-  - **Only a waiting gate is let go** (0.6.2). The mod hooks the enter trigger's `FinalizeBiomeTransition_Internal`, which starts the wait, and `OnPlayerTethered`, which ends it. Letting go a gate that hasn't fired would start its section at once. When a tether trigger has to go while its gate waits, the gate is let go first; otherwise it would wait for ever, for example when the guest leaves the session in the middle. A gate that hasn't fired finds no tether trigger when it does, and goes on at once. If the hooks fail, a tether busy for `gate_wait_s` counts as a wait, as before.
+  - **Only a waiting gate is let go** (0.6.2). The mod hooks the enter trigger's `FinalizeBiomeTransition_Internal`, which starts the wait, and `OnPlayerTethered`, which ends it. Letting go a gate that hasn't fired would start its section at once. When a tether trigger has to go while its gate waits, the gate is let go first; otherwise it would wait for ever, for example when the guest leaves the session in the middle. A gate that hasn't fired finds no tether trigger when it does, and goes on at once. A hook the game refuses is tried again at every spawn and every 10 s (0.6.4); this game has refused a Blueprint hook while its class was still loading. Until it is in, the gate counts as waiting once you stand in it while its tether trigger is busy. A busy tether alone is not a wait, so a gate that hasn't fired is never let go. A re-entry at the door doesn't restart the `gate_wait_s` count (0.6.4).
 - **Client triggers** (`client_triggers`, host). `CanBeTriggeredByClient` lets the guest's pawn count at a trigger (RE-P048). With it, a load trigger counts its occupants: it loads at the first one in and unloads at the last one out, so one player leaving never unloads it under the other, and it never unloads once a transition has begun (RE-P052).
   - **`"door"`** sets it on the door room's load trigger: a guest who rides the door first loads the Tower there.
   - **`"all"`** also sets it on the boss rooms' load triggers and the sections' enter triggers, which start one transition only. A guest who enters a boss room's load trigger after the host then asks for the game's tether (reason 0), which waits through the fight and the ride.
@@ -168,7 +170,7 @@ A Tower elevator's ride runs only on the PC that runs it and moves one pawn. It 
 
 - **The guest rides along:**
   - When the host's pawn starts riding from the room the guest stands in, the guest's PC takes its own copy of that room's elevator, matched by the room index the copy keeps (`ElevatorRoomIndex`).
-  - **A ride, not a grapple** (0.6.1): the game shows a ride on the guest's PC only as the host's movement turning to none, flying or custom, and a grapple, a cinematic, a downing or a death look the same. So the host must have stood within `ride_near` (10 m) of that elevator just before, must not be down, and must still ride a second later; only then does the guest's copy go. Each start turned down is logged with its reason and distance: if real rides are turned down, raise `ride_near`. The host's PC applies the same test before it holds rooms, and lets go at once of rooms held for a "ride" that was over within a second.
+  - **A ride, not a grapple** (0.6.1): the game shows a ride on the guest's PC only as the host's movement turning to none, flying or custom, and a grapple, a cinematic, a downing or a death look the same. So the host must have stood within `ride_near` (10 m) of that elevator just before, must not be down, and must still ride a moment later; only then does the guest's copy go. The moment is one poll when the host's movement is none, which is what the ride's mist effect sets at its first frame, and a second for flying or custom, which a grapple may use (0.6.4). The copy has to start before the host leaves the room, because any player's room change clears its destination (RE-P046). Right before the copy goes, the guest is checked again: a guest who went down, started a grapple or left the room in the meantime is not carried off (0.6.4). Each start turned down is logged with its reason and distance: if real rides are turned down, raise `ride_near`. The host's PC applies the same test before it holds rooms, and lets go at once of rooms held for a "ride" that was over within a second.
   - It waits up to 3 s more for that copy's destination to load, then rides it with `ExecuteRoute(GuestController, GuestPawn)`. That moves the guest's own pawn, as the game takes the client's position (RE-P050).
   - Where a room has two elevators (only `TT_Reward_10` does), it takes the one nearer the host.
 - **What the ride does on the guest's PC** (RE-P055):
@@ -179,11 +181,11 @@ A Tower elevator's ride runs only on the PC that runs it and moves one pawn. It 
   - A ride's mist effect holds its rider: movement and interact off, and cinematic mode, which makes the character invulnerable. It does that on the host or alone, but on a co-op client only when the game-instance flag `MEFClientPlrManipOn` is set, and nothing in the game sets it (RE-P055).
   - Without it, a guest riding their own copy would keep movement input while the ride moved them every frame, and could be hurt. So on the guest's PC, in the Tower, the mod sets that flag with the game's own `SetGameInstanceFlag`, and clears it outside.
   - The flag lives in the game instance's memory, not in the save. Whether the host's PC honours the invulnerability the guest's PC asks for was not read.
-- **The start elevator** makes the guest's PC begin a Tower of its own, with its own score, written to the guest's profile and submitted from the guest's account (RE-P055). The leaderboard guard runs on both PCs and empties it at once (below).
+- **The start elevator** makes the guest's PC begin a Tower of its own, with its own score, written to the guest's profile and submitted from the guest's account (RE-P055). The leaderboard guard runs on both PCs and empties it at once (below), whatever `coop_scoring` says: `"display"` applies to the host's play mode only, and without the mod the guest has none (0.6.4).
 - **The host holds both rooms:**
   - The guest's PC can only load a room the host's has loaded (RE-095), and the host's elevator lets go of both ends five frames after its own ride.
   - So when the host's ride starts with the guest there, the host's PC holds the room it left and the ride's destination with `TouristGameplayStatics:ModifyRoomActiveCountAtLocation`.
-  - It lets them go once the guest stands in the room the host arrived in, or after 30 s. At a section change the holds go with the old section's rooms. When holding stops (the guest leaves the session, or `hold_rooms` is turned off), everything held is let go at once (0.6.2).
+  - It lets them go once the guest stands in the room the host arrived in, or after 30 s. At a section change the holds go with the old section's rooms, without a call that would lower the new section's. Since 0.6.4 a section change is either a new biome number or the biome leaving Running, because sections 2 and 3 are both biome 14. When holding stops (the guest leaves the session, or `hold_rooms` is turned off), everything held is let go at once (0.6.2).
 - **The fallback:** if the guest isn't in the host's room, is down, or the destination doesn't load in 3 s, the follow moves the guest to the host at the arrival, as before. The follow also covers a copy that chooses another destination.
 - **Not read yet,** so for the first test: whether the host's PC honours a riding guest's invulnerability; whether the reward is shared; whether both PCs' copies always choose the same destination; what the start elevator's `ResetStats()` does on the guest's PC.
 
@@ -193,12 +195,13 @@ Nothing in the game tests a climb for co-op: a scored climb's play mode, made by
 
 - **At the end:** the mod's callback runs just before the native `EndTimelessTower`. For a climb that had a partner at any point, it empties `PlayMode` there. The manager then skips the play mode's end: no final score, no submission, nothing half-sent, no record in the profile (RE-P054). A solo climb is the game's own, untouched.
 - **With `coop_scoring = "none"` (the default):** a climb that begins in co-op has its `PlayMode` emptied right after `BeginTimelessTower`, and a climb a partner joins halfway loses it the moment the partner is there. From then on it never ticks: no score, multiplier or phase and room counters on the HUD, no local best, none of the tick's flags (`RapidAscent`, `HighScore`). What a half-joined climb wrote while it was solo stays. The climb itself goes on as usual: its sections, elevators and difficulty don't belong to the play mode.
-- **With `coop_scoring = "display"`:** the score shows as usual, and the local best and the Tower's activity flags are written as in a solo climb, but nothing is sent at the end.
+- **With `coop_scoring = "display"`:** the host's score shows as usual, and the host's local best and the Tower's activity flags are written as in a solo climb, but nothing is sent at the end. The guest's PC keeps no play mode either way (0.6.4).
 - **The handlers:** an emptied play mode stays bound to its kill, room and item handlers until the garbage collector frees it. Until then its room-clear handler could still set the Tower's flags `CleanRoom`, `CleanRoomMelee`, `QuickKill` and `BossSurviver` (RE-P054). So the mod asks for a garbage collection at once, a short hitch, and the log says whether the play mode is gone.
 - **Both PCs** (RE-P054): each PC ends its own climb through `EndTimelessTower`, so the guard runs on both.
   - A co-op death while the partner lives ends nothing, and the partner can revive.
   - When the last living player dies, that player's PC ends the climb at once, and calls the end a second time later, which finds nothing left. The downed partner's PC ends it when the game over arrives from the host, a round trip later.
-  - A guest's PC gets a play mode of its own from the start elevator's ride (0.5.0), which the guard empties at once.
+  - A guest's PC gets a play mode of its own from the start elevator's ride (0.5.0), which the guard empties at once, with `"display"` too (0.6.4).
+  - **The collection.** After a play mode is emptied, the mod asks for a garbage collection. The engine runs it at its next world tick, so since 0.6.4 the log looks 1.5 s later for whether the play mode is gone. Before, it looked at once and always said it was still there.
   - Each PC logs its end once, and the partner's log gets it as a partner line (0.6.3). With the default `coop_scoring = "none"` the line is `leaderboard: a co-op climb ended, with no play mode left: nothing to send`.
 - **Not covered:** closing the game in the middle of a climb was not read.
 
@@ -221,7 +224,7 @@ Whoever tests reads their own log, and the partner's may never come back. So eac
   - `partner mark`: one of their marks.
   
   Their time is their clock. Set against this PC's time at the start of the line, it shows how far apart the two clocks are, give or take the network.
-- **`MARK n`:** the mark key (END) or `towercoop mark <note>`. Write your notes against the numbers ("MARK 3: the guest fell through the floor after the ride"). The partner's log gets the same mark as `partner mark`.
+- **`MARK n`:** the mark key (F8) or `towercoop mark <note>`. Write your notes against the numbers ("MARK 3: the guest fell through the floor after the ride"). The partner's log gets the same mark as `partner mark`.
 - **`partner lines 12 to 14 did not arrive`:** the partner numbers its lines, so lost ones show.
 - **`the partner shows no TowerCoop`:** nothing came from the partner's TowerCoop in 20 s. They don't run it, run a version before 0.6.0, or have `share_log` off. Only the `seen:` lines cover their side then. On a guest's PC it also warns that a host without TowerCoop sends their climb's score: **with a partner whose setup you don't know, be the host.**
 - **The partner's lines** are sent three per poll at most, since the engine drops a connection whose reliable calls pile up. A burst arrives a second or two late but in order. Lines coming in are written at most 10 a poll, with at most 100 waiting; more is a fault or a flood, and is counted as `N partner lines dropped` (0.6.2).
@@ -229,9 +232,9 @@ Whoever tests reads their own log, and the partner's may never come back. So eac
 
 ## Testing with two players
 
-Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press END at each moment worth a note, and keep notes against the mark numbers.
+Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session, and a way past the Tower's door. Each step says what to look for; `towercoop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press F8 at each moment worth a note, and keep notes against the mark numbers.
 
-1. **Start.** Both logs: `[TowerCoop] 0.6.3 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.6.3 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
+1. **Start.** Both logs: `[TowerCoop] 0.6.4 loaded` and `started`. `towercoop` says `host` on one PC and `guest` on the other. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.6.4 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `towercoop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -247,15 +250,15 @@ Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op s
     - The host's log has `gate TT2 (section 2): a tether trigger linked` when the boss room's exit loads the next section. If a gate waits, the log shows `waited … s for the guest, let go`.
     - Also type `towercoop gates` on the host in the door room and in each boot layer, and send the output: it shows each gate's box as the game has it.
 
-12. **The co-op key (0.3.0):** alone, press HOME. A Chronosis appears in front of you and its lobby screen opens. Host from there, and let the partner join with HOME on their PC (join, or accept the invite). Note where the partner appears. Then let the partner quit, press HOME on both PCs again, and check that they can rejoin. Also try once inside the Tower.
+12. **The co-op key (0.3.0):** alone, press F7. A Chronosis appears in front of you and its lobby screen opens. Host from there, and let the partner join with F7 on their PC (join, or accept the invite). Note where the partner appears. Then let the partner quit, press F7 on both PCs again, and check that they can rejoin. Also try once inside the Tower.
 
-13. **The partner's loadout (0.3.1):** let the partner collect a few artifacts and level their proficiency, quit, and rejoin with HOME. The host's log has `loadout: Partner back: … modifiers, maximum health …, proficiency …`, and the partner should have them again.
+13. **The partner's loadout (0.3.1):** let the partner collect a few artifacts and level their proficiency, quit, and rejoin with F7. The host's log has `loadout: Partner back: … modifiers, maximum health …, proficiency …`, and the partner should have them again.
 
 14. **Off the leaderboard (0.4.0):** test this with a short climb first, dying early, so that if the stop fails only a low score goes out. In co-op, start a climb at the bottom room's elevator. Both logs should say `leaderboard: a climb begun in co-op: no score at all; the play mode is gone`, and the HUD should show no score. Die or quit: each log says once that the co-op climb ended with nothing to send, the downed partner's a moment after the dying player's, and it also shows the partner's as a `partner event`. The Tower's leaderboard should show no new entry. A solo climb afterwards should score and post as usual.
 
 15. **Riding together (0.5.0):** stand together in a room, and let the host take the elevator. The guest should ride along on their own and arrive with the host. The guest's log says `ride: riding along with the host from room …`, and the host's says `ride: holding room … for the guest`, then `let go of the held rooms (the guest is there)`. Try the start elevator and a section elevator too: the guest's HUD phase should match the host's after a section change, and the guest should not drop. Note whether the guest takes damage during a ride.
 
-16. **The logs (0.6.0):** press END once on each PC. Both logs have both marks, the PC's own as `MARK 1` and the partner's as `partner mark`, each with a snapshot. `towercoop` shows `lines to the partner … sent … got (0 missing)`.
+16. **The logs (0.6.0):** press F8 once on each PC. Both logs have both marks, the PC's own as `MARK 1` and the partner's as `partner mark`, each with a snapshot. `towercoop` shows `lines to the partner … sent … got (0 missing)`.
 
 What to send back: the newest file in `TowerCoop/logs/` from your PC, `towercoop` at the end, a screenshot of the panel (to see whether it sits well in the HUD), and your notes against the mark numbers. The partner's file adds detail if they can send it, but the partner lines in yours already carry their events and snapshots.
 
@@ -275,6 +278,19 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.6.4** (25 Dec 2026): fixes from a max code review. Untested.
+  - Gates: without the gate-wait hook, a busy tether alone never lets a gate go, which would start its section at once; you standing in the gate while it is busy counts as the wait. The hooks are tried again every 10 s. A re-entry at the door no longer restarts the wait count.
+  - Riding along: the guest is checked again right before the copy goes. A ride with movement none counts after one poll, not a second, so the copy starts before the host's room change clears its destination.
+  - Holds: a section change within biome 14 (sections 2 and 3) drops them as well.
+  - The guest's own play mode (the start elevator's ride) is emptied with `coop_scoring = "display"` too.
+  - The kills start again at each climb's begin and after a game over.
+  - The tether: a `tether_distance` float32 can't hold exactly now counts as taken, and a tether found off already (a reload of the mods) is put back outside the Tower.
+  - The garbage collection is looked at 1.5 s after it is asked for, so "the play mode is gone" can show.
+  - A fractional `follow_timeout_s` no longer stops the poll.
+  - The fade-in starts from the camera's own fade and leaves a clear screen alone: no black flash after a go-key move.
+  - New default keys F7 (co-op) and F8 (mark): HOME and END are the console's cursor keys.
+  - What is kept across a load (the Chronosis, the gates' tether triggers, the panel, the partner's objects) is checked by name too, since an address comes back after a garbage collection.
+  - The partner's lines are no longer lost when this PC has no character for a moment.
 - **0.6.3** (25 Dec 2026): each PC logs a co-op climb's end once, and sends it to the partner's log, so a one-sided log shows the guard reached on both PCs. RE-P054 now has how both PCs reach the end, which the README's leaderboard notes follow. Untested.
 - **0.6.2** (25 Dec 2026): fixes from a second code review. Untested.
   - The gates: a gate waiting on its tether trigger is let go before that trigger goes, so a guest leaving the session in the middle no longer strands the host at the gate. Only a gate seen to wait is let go, which the hooks on `FinalizeBiomeTransition_Internal` and `OnPlayerTethered` tell.
@@ -292,7 +308,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
   - Each PC sends its events, marks and snapshots to the partner's log: the host's with `ClientMessage`, the guest's with the relay's `ServerSendGenericSignalFromClient` (RE-P047, RE-P050).
   - Each PC says hello with its version and settings, and warns when the partner shows no TowerCoop.
   - It logs what it sees of the partner itself, and a snapshot of both players every 15 s.
-  - New: the mark key (END) and `towercoop mark <note>`, TowerCoop's own log file per session, and the settings `share_log`, `log_file`, `snapshot_s`, `mark_key` and `mark_modifier`.
+  - New: the mark key (then END, F8 since 0.6.4) and `towercoop mark <note>`, TowerCoop's own log file per session, and the settings `share_log`, `log_file`, `snapshot_s`, `mark_key` and `mark_modifier`.
   - Untested.
 - **0.5.1** (25 Dec 2026): in the Tower the guest's PC turns on the game's own hold on a client rider (`MEFClientPlrManipOn`, `ride_held`), so the guest is held still and invulnerable during their own rides as the host is (RE-P055, second pass). Untested.
 - **0.5.0** (25 Dec 2026): step 3, riding together. The guest's PC rides its own copy of the host's elevator (`ride_along`), with `MarkPhaseAsComplete` for a section elevator. The host's PC holds the ride's two rooms until the guest is there (`hold_rooms`). The follow stays the fallback. Untested.
@@ -307,7 +323,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
   Untested.
 - **0.3.1** (25 Dec 2026): the co-op key keeps one Chronosis per world and reuses it (its `ReuseGracePeriod` raised), never destroying one (RE-P053), and does nothing while the lobby screen is open. The partner's loadout is kept: maximum health, proficiency and modifiers come back at a rejoin, steering around two trophies. Untested.
-- **0.3.0** (25 Dec 2026): the co-op key (HOME, `towercoop coop`): a spawned Chronosis, used at once, so co-op opens anywhere and a dropped partner can rejoin. Untested.
+- **0.3.0** (25 Dec 2026): the co-op key (then HOME, now F7; `towercoop coop`): a spawned Chronosis, used at once, so co-op opens anywhere and a dropped partner can rejoin. Untested.
 - **0.2.1** (25 Dec 2026): step 2 settled by RE-P052. Gate tethers are on, with RE's landing spots and a watchdog (`gate_wait_s`). `client_triggers` is `"door"` (the door room's load trigger), and `"all"` never includes the door room's enter trigger. Untested.
 - **0.2.0** (25 Dec 2026): step 2, the Tower's own gates: the door opens in a session; gate tethers and client triggers, both off by default; `towercoop gates`; the guest's safe spot follows each move; the boss room's name compared without case. Untested.
 - **0.1.0** (25 Dec 2026): first version. Untested, ships switched off.

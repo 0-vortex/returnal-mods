@@ -1,4 +1,4 @@
--- TowerCoop 0.6.3 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.6.4 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -138,6 +138,19 @@ local function Same(A, B)
     if not (Valid(A) and Valid(B)) then return false end
     local AA, BA = Attempt(function() return A:GetAddress() end), Attempt(function() return B:GetAddress() end)
     return AA ~= nil and AA == BA
+end
+
+-- An object's full name. An object's address comes back after a garbage collection, and UE4SS then takes
+-- an old wrapper for valid again once anything at that address is wrapped, so what the mod keeps across a
+-- load is checked by its name as well (0.6.4).
+local function NameOf(Object)
+    if not Valid(Object) then return nil end
+    return Attempt(function() return Object:GetFullName() end)
+end
+
+-- Object is still the one whose name was kept.
+local function StillIs(Object, Name)
+    return Name ~= nil and NameOf(Object) == Name
 end
 
 -- A text value from the game (FString, FText, FName or a hook parameter) as a Lua string, or nil.
@@ -354,9 +367,14 @@ local function ReadDistances(A)
     return Values
 end
 
+-- The distances are float32: a value reads back as float32 rounds it (99999999 as 100000000).
+local function Near(A, B)
+    return math.abs(A - B) <= math.max(0.5, math.abs(B) * 1e-6)
+end
+
 local function AllAre(Values, Number)
     for _, Field in ipairs(Core.TETHER_FIELDS) do
-        if math.abs((Values[Field] or -1) - Number) > 0.5 then return false end
+        if not Near(Values[Field] or -1, Number) then return false end
     end
     return true
 end
@@ -371,7 +389,7 @@ local function WriteDistances(A, Values)
     local Back = ReadDistances(A)
     if not Back then return false, "they could not be read back" end
     for _, Field in ipairs(Core.TETHER_FIELDS) do
-        if math.abs(Back[Field] - Values[Field]) > 0.5 then
+        if not Near(Back[Field], Values[Field]) then
             return false, Field .. " reads " .. tostring(Back[Field])
         end
     end
@@ -402,7 +420,16 @@ local function TetherTick(Now, Force)
         return
     end
     if Want == "off" then
-        if AllAre(Values, Set.tether_distance) then return end
+        if AllAre(Values, Set.tether_distance) then
+            if not Tether.ours then
+                -- Found off already, as after a reload of the mods in the Tower: still ours to put back, with
+                -- the shipped values, since the game's own could not be read.
+                Tether.ours = true
+                Tether.last = "off: found at " .. Set.tether_distance .. " already (the shipped values go back outside the Tower)"
+                Event("tether " .. Tether.last)
+            end
+            return
+        end
         if Tether.assetAddress ~= Address or not Tether.game then Tether.game, Tether.assetAddress = Values, Address end
         local Off = {}
         for _, Field in ipairs(Core.TETHER_FIELDS) do Off[Field] = Set.tether_distance end
@@ -499,7 +526,10 @@ local function FollowTick(Now, PC, Pawn, Other, TetherState)
         if Action.reason ~= "room" then
             Notify(PC, Ok and ("moved you to the host (" .. Why .. ")") or ("could not move you to the host: " .. tostring(How)))
         end
-        if Ok and Set.fade_fix and Action.reason == "key" and S.tether ~= "TryingToTeleport" and S.tether ~= "TeleportTriggered" then
+        -- A key move clears a black screen the mod missed; the tether's request is no move yet, and the
+        -- tether fades itself.
+        local Tethered = Set.method == "tether" and Action.reason ~= "boss"
+        if Ok and Set.fade_fix and Action.reason == "key" and not Tethered then
             Fade.pending = Fade.pending or { since = Now, seen = "the go key" }
         end
     elseif Action.kind == "held" then
@@ -513,7 +543,7 @@ local function FollowTick(Now, PC, Pawn, Other, TetherState)
     elseif Action.kind == "near" then
         Follow.last = string.format("%s: already near the host (%.0f m)", Why, (Action.distance or 0) / 100)
     elseif Action.kind == "give_up" then
-        Follow.last = string.format("%s: given up after %d s: %s", Why, Set.follow_timeout_s, tostring(Action.why))
+        Follow.last = string.format("%s: given up after %g s: %s", Why, Set.follow_timeout_s, tostring(Action.why))
         Event("go to host " .. Follow.last)
         Notify(PC, "could not move you to the host (" .. tostring(Action.why) .. "); " .. Set.go_key .. " tries again")
     end
@@ -521,14 +551,20 @@ end
 
 -- (c) The black screen ------------------------------------------------------------------------------------
 
--- The tether's fade is the engine's camera fade, held when finished; StartCameraFade from 1 to 0 with no
--- hold, or StopCameraFade, lifts it (RE-P047).
+-- The tether's fade is the engine's camera fade, held when finished; a fade from where it stands to 0, or
+-- StopCameraFade, lifts it (RE-P047). A screen that is not faded is left alone: a fade that starts at 1
+-- would flash it black (0.6.4).
 local function FadeIn(PC)
     local Manager = Attempt(function() return PC.PlayerCameraManager end)
     if not Valid(Manager) then return false, "no camera manager" end
-    local Ok, Err = pcall(function() Manager:StartCameraFade(1.0, 0.0, 0.3, { R = 0, G = 0, B = 0, A = 1 }, false, false) end)
-    if Ok then return true, "StartCameraFade from black" end
-    local Stopped = pcall(function() Manager:StopCameraFade() end)
+    local Amount = Attempt(function() return tonumber(Manager.FadeAmount) end)
+    if Amount ~= nil and Amount <= 0.01 then return true, "the screen was not faded" end
+    if Amount ~= nil then
+        if pcall(function() Manager:StartCameraFade(Amount, 0.0, 0.3, { R = 0, G = 0, B = 0, A = 1 }, false, false) end) then
+            return true, string.format("StartCameraFade from %.2f", Amount)
+        end
+    end
+    local Stopped, Err = pcall(function() Manager:StopCameraFade() end)
     return Stopped, Stopped and "StopCameraFade" or tostring(Err)
 end
 
@@ -609,15 +645,15 @@ local function StatsTick(Now, PC, Other)
 end
 
 local function RemovePanel()
-    if Valid(Panel.widget) then pcall(function() Panel.widget:RemoveFromParent() end) end
-    Panel.widget, Panel.text = nil, nil
+    if StillIs(Panel.widget, Panel.name) then pcall(function() Panel.widget:RemoveFromParent() end) end
+    Panel.widget, Panel.text, Panel.name = nil, nil, nil
 end
 
 -- The panel: the game's heading text widget on the viewport, as SpeedrunKit's overlay (RE-101), made again
 -- when a load took it off. nil when the class or the player is not there.
 local function EnsurePanel(PC)
     local W = Panel.widget
-    if Valid(W) and Attempt(function() return W:IsInViewport() end) == true then return W end
+    if StillIs(W, Panel.name) and Attempt(function() return W:IsInViewport() end) == true then return W end
     RemovePanel()
     local Class, Lib = Cdo(PATH.widget), Cdo(PATH.widgetLib)
     if not (Class and Lib) then return nil end
@@ -645,7 +681,7 @@ local function EnsurePanel(PC)
     pcall(function() W:SetShadowOffset({ X = 2, Y = 2 }) end)
     pcall(function() W:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 }) end)
     if Valid(Text) then pcall(function() Text:SetJustification(0) end) end
-    Panel.widget, Panel.text = W, nil
+    Panel.widget, Panel.text, Panel.name = W, nil, NameOf(W)
     return W
 end
 
@@ -763,6 +799,7 @@ end
 
 local function WatchAll()
     for _, Kind in ipairs({ "condition", "door", "enter", "load" }) do Watch(Kind) end
+    if Gates.watched.enter and HookGateWaits then HookGateWaits() end -- a hook that failed is tried again
 end
 
 -- Sets Object's Field to Value, keeping the original the first time, and says once whether it took.
@@ -902,7 +939,7 @@ end
 
 local function EnsureGateTether(PC, Enter, Gate, Address)
     local Have = Gates.tethers[Address]
-    if Have and Valid(Have.actor) then return end
+    if Have and StillIs(Have.actor, Have.actorName) and StillIs(Enter, Have.enterName) then return end
     if Valid(Attempt(function() return Enter.BiomeTransitionTetherTrigger end)) then return end -- one of its own
     if Gate ~= "TT" and not Gates.landing then -- wait a little for the section ride's end to be known
         Gates.waiting[Address] = Gates.waiting[Address] or os.clock()
@@ -920,7 +957,8 @@ local function EnsureGateTether(PC, Enter, Gate, Address)
         Once("gate-link:" .. Gate, "gate " .. Gate .. ": the tether trigger could not be linked, so it was removed")
         return
     end
-    Gates.tethers[Address] = { actor = Actor, gate = Gate, at = os.clock(), box = BoxOf(Enter), busySince = nil, released = false }
+    Gates.tethers[Address] = { actor = Actor, actorName = NameOf(Actor), gate = Gate, enterName = NameOf(Enter), at = os.clock(),
+        box = BoxOf(Enter), busySince = nil, released = false }
     Event("gate " .. Gate .. " (" .. Core.GATE_IDS[Gate] .. "): a tether trigger linked, " .. tostring(Detail))
 end
 
@@ -935,34 +973,45 @@ end
 -- at that moment; OnPlayerTethered then carries on into the next section. Both are Blueprint functions,
 -- whose hooks run after them: the first marks the gate as waiting, the second as done. Only a gate seen to
 -- wait is let go: OnPlayerTethered on one that has not fired would start its section at once.
-local GateHooks = { finalize = false, tethered = false }
+-- A hook that fails, as this game does while a Blueprint's class is still loading (SpeedrunKit R55), is tried
+-- again at every spawn and every 10 s.
+local GateHooks = { finalize = false, tethered = false, tried = -1e9 }
 HookGateWaits = function()
+    GateHooks.tried = os.clock()
     local Base = ClassPath(CLASS.enter)
     local function TetherOf(Context)
         local Enter = Attempt(function() return Context:get() end)
-        return Gates.tethers[Attempt(function() return Enter:GetAddress() end) or ""]
+        local T = Gates.tethers[Attempt(function() return Enter:GetAddress() end) or ""]
+        if T and StillIs(Enter, T.enterName) then return T end
+        return nil
     end
-    if not GateHooks.finalize then
-        GateHooks.finalize = pcall(RegisterHook, Base .. ":FinalizeBiomeTransition_Internal", function(Context)
-            pcall(function()
-                local T = TetherOf(Context)
-                if T and not T.released and Valid(T.actor) and Busy(T.actor) then
-                    T.waiting, T.waitingSince = true, os.clock()
-                    Event("gate " .. T.gate .. ": the gate fired and waits for its tether trigger to bring the guest")
-                end
-            end)
+    local function Try(Field, Name, Handler)
+        if GateHooks[Field] then return end
+        local Ok, Err = pcall(RegisterHook, Base .. ":" .. Name, Handler)
+        GateHooks[Field] = Ok
+        if Ok then
+            Out(nil, "hook " .. Base .. ":" .. Name .. ": true")
+        else
+            Once("gate-hook:" .. Name .. ":" .. tostring(Err), "hook " .. Base .. ":" .. Name .. ": false (" .. tostring(Err)
+                .. "); tried again every 10 s")
+        end
+    end
+    Try("finalize", "FinalizeBiomeTransition_Internal", function(Context)
+        pcall(function()
+            local T = TetherOf(Context)
+            -- The first call of a wait only: at the door every entry runs it again (RE-P052).
+            if T and not T.released and not T.waiting and Valid(T.actor) and Busy(T.actor) then
+                T.waiting, T.waitingSince = true, os.clock()
+                Event("gate " .. T.gate .. ": the gate fired and waits for its tether trigger to bring the guest")
+            end
         end)
-        Out(nil, "hook " .. Base .. ":FinalizeBiomeTransition_Internal: " .. tostring(GateHooks.finalize))
-    end
-    if not GateHooks.tethered then
-        GateHooks.tethered = pcall(RegisterHook, Base .. ":OnPlayerTethered", function(Context)
-            pcall(function()
-                local T = TetherOf(Context)
-                if T then T.waiting = false end
-            end)
+    end)
+    Try("tethered", "OnPlayerTethered", function(Context)
+        pcall(function()
+            local T = TetherOf(Context)
+            if T then T.waiting = false end
         end)
-        Out(nil, "hook " .. Base .. ":OnPlayerTethered: " .. tostring(GateHooks.tethered))
-    end
+    end)
 end
 
 local function ReleaseGate(T, Enter, Why)
@@ -974,18 +1023,28 @@ end
 -- Each linked gate, on any PC that has one: the door room's landing follows the host's safe spot until the
 -- gate fires; a gate that has waited gate_wait_s for its straggler (a cinematic or the hookshot holds the
 -- wait, and it has no timeout, RE-P052) is let go with the enter trigger's own OnPlayerTethered, and the
--- follow moves the guest. Without the hook that sees the wait, a tether busy that long counts.
+-- follow moves the guest. Only a gate seen to wait is let go: one that has not fired would start its
+-- section at once.
 local function TendGates(Now, PC, Host)
     for Address, T in pairs(Gates.tethers) do
         local Enter = Gates.seen.enter[Address]
+        local Ours = StillIs(Enter, T.enterName)
         local IsBusy = Busy(T.actor)
         if IsBusy then T.busySince = T.busySince or Now else T.busySince = nil end
         -- Done: the tether's broadcast carried the gate on (seen by OnPlayerTethered's hook, or else assumed
         -- once the tether is no longer busy).
         if T.waiting and not IsBusy and not GateHooks.tethered then T.waiting = false end
-        local Since = (T.waiting and T.waitingSince) or ((not GateHooks.finalize) and T.busySince) or nil
-        if Since and not T.released and Valid(Enter) and Now - Since >= Set.gate_wait_s then
-            ReleaseGate(T, Enter, string.format("waited %.0f s for the guest", Now - Since))
+        -- Without the hook that sees the wait (0.6.4): the gate counts as waiting once this PC's player, whose
+        -- entry fires it, stands in its box while its tether trigger is busy. A busy tether alone is no wait.
+        if not GateHooks.finalize and IsBusy and not T.waiting and not T.released and T.box then
+            local Mine = Location(Attempt(function() return PC.Pawn end))
+            if Mine and Core.InBox(T.box.center, T.box.extent, T.box.yaw, Mine) then
+                T.waiting, T.waitingSince = true, Now
+                Event("gate " .. T.gate .. ": you are in the gate while its tether trigger is busy, taken as the gate waiting (its hook is not in)")
+            end
+        end
+        if T.waiting and T.waitingSince and not T.released and Ours and Now - T.waitingSince >= Set.gate_wait_s then
+            ReleaseGate(T, Enter, string.format("waited %.0f s for the guest", Now - T.waitingSince))
         end
         if Host and not IsBusy then
             if T.gate == "TT" and T.box then
@@ -1001,6 +1060,7 @@ end
 local function GatesTick(Now, PC)
     if Now - Gates.checked < 2 then return end
     Gates.checked = Now
+    if Gates.watched.enter and not (GateHooks.finalize and GateHooks.tethered) and Now - GateHooks.tried >= 10 then HookGateWaits() end
     local InSession = G.role == "host" or G.role == "guest"
     for _, List in pairs(Gates.seen) do Prune(List) end
     local Door = Set.door and InSession
@@ -1016,21 +1076,20 @@ local function GatesTick(Now, PC)
     end)
     for Address, T in pairs(Gates.tethers) do -- gone with its gate, or no longer wanted
         local Enter = Gates.seen.enter[Address]
-        if not Valid(T.actor) or not Valid(Enter) or not (Host and Set.gate_tether) then
+        local Ours = StillIs(Enter, T.enterName) -- not another trigger at a reused address
+        local Mine = StillIs(T.actor, T.actorName)
+        if not Mine or not Ours or not (Host and Set.gate_tether) then
             -- A gate waiting on this tether is bound to its broadcast and has no timeout: it is let go first,
-            -- or it would wait for ever. One that has not fired finds no tether when it does, and goes at
-            -- once. Without the hook that sees the wait, a busy tether stays until TendGates lets its gate go.
-            if T.waiting and not T.released and Valid(Enter) then
+            -- or it would wait for ever. One that has not fired finds no tether when it does, and goes on at
+            -- once.
+            if T.waiting and not T.released and Ours then
                 ReleaseGate(T, Enter, "its tether trigger goes while the gate waits")
             end
-            local Unsure = not GateHooks.finalize and not T.released and Valid(Enter) and Busy(T.actor)
-            if not Unsure then
-                if Valid(Enter) and Same(Attempt(function() return Enter.BiomeTransitionTetherTrigger end), T.actor) then
-                    pcall(function() Enter.BiomeTransitionTetherTrigger = nil end)
-                end
-                if Valid(T.actor) then pcall(function() T.actor:K2_DestroyActor() end) end
-                Gates.tethers[Address] = nil
+            if Ours and Same(Attempt(function() return Enter.BiomeTransitionTetherTrigger end), T.actor) then
+                pcall(function() Enter.BiomeTransitionTetherTrigger = nil end)
             end
+            if Mine then pcall(function() T.actor:K2_DestroyActor() end) end
+            Gates.tethers[Address] = nil
         end
     end
     TendGates(Now, PC, Host) -- any role: a host who is one no more may have a gate waiting
@@ -1128,7 +1187,7 @@ end
 
 -- OnInteract, again every 2 s until the Chronosis is in use, for up to 20 s.
 local function UseChronosis(PC, Device, Try, Tries)
-    if Coop.try ~= Try or not Valid(Device) then return end
+    if Coop.try ~= Try or not StillIs(Device, Coop.deviceName) then return end
     local State = DeviceState(Device)
     if State and State >= IN_USE then
         Coop.last = "the Chronosis is in use (state " .. State .. "): host, join or invite from its lobby screen"
@@ -1182,8 +1241,8 @@ local function OpenCoop(Ar)
         return
     end
     -- No Chronosis is in use, so the mod's previous one can go without breaking a join (RE-P053).
-    if Valid(Coop.device) then pcall(function() Coop.device:K2_DestroyActor() end) end
-    Coop.device = nil
+    if StillIs(Coop.device, Coop.deviceName) then pcall(function() Coop.device:K2_DestroyActor() end) end
+    Coop.device, Coop.deviceName = nil, nil
     local Rot = Attempt(function() return Pawn:K2_GetActorRotation() end)
     local Yaw = Rot and tonumber(Attempt(function() return Rot.Yaw end)) or 0
     local Feet = Attempt(function() return tonumber(Pawn.CapsuleComponent:GetScaledCapsuleHalfHeight()) end) or 90
@@ -1202,7 +1261,7 @@ local function OpenCoop(Ar)
         Out(Ar, "coop: the Chronosis did not stay (" .. tostring(Err or "it removed itself") .. ")")
         return
     end
-    Coop.device = Device
+    Coop.device, Coop.deviceName = Device, NameOf(Device)
     Coop.try = Coop.try + 1
     Coop.last = "a Chronosis put at " .. Fmt(Spot)
     Event("coop: " .. Coop.last .. ", used in a second")
@@ -1246,7 +1305,7 @@ local function NoteModifier(Context, NameParam, Delta)
     if not (Set.keep_loadout and G.role == "host" and Keep.current) then return end
     -- Only the character the snapshot follows: a new character is counted once KeepTick has taken it in.
     local S = Keep.snaps[Keep.current]
-    if not (S and Valid(S.pawnObj)) then return end
+    if not (S and StillIs(S.pawnObj, S.pawnName)) then return end
     local Owner = Attempt(function() return Context:get():GetOwner() end)
     if not Same(Owner, S.pawnObj) then return end
     local Name = TextOf(NameParam)
@@ -1304,6 +1363,7 @@ end
 local function Rebase(S, Other, ControllerObj, Pawn)
     S.pawnObj, S.controllerObj, S.hostObj = Other, ControllerObj, Pawn
     S.pawn, S.controller, S.host = AddressOf(Other), AddressOf(ControllerObj), AddressOf(Pawn)
+    S.pawnName, S.controllerName, S.hostName = NameOf(Other), NameOf(ControllerObj), NameOf(Pawn)
     S.left, S.changed, S.newWorld, S.arrivedAt = false, false, false, nil
 end
 
@@ -1323,12 +1383,12 @@ local function KeepTick(Now, Pawn, Other)
     if Now - (Keep.checked or -1e9) < 2 then return end
     Keep.checked = Now
     for Name, S in pairs(Keep.snaps) do
-        if not S.left and S.controllerObj ~= nil and not Valid(S.controllerObj) then
+        if not S.left and S.controllerObj ~= nil and not StillIs(S.controllerObj, S.controllerName) then
             S.left = true
             Out(nil, "loadout: " .. Name .. " left the session; their next character gets the kept loadout back")
         end
-        if not S.changed and S.pawnObj ~= nil and not Valid(S.pawnObj) then S.changed = true end
-        if not S.newWorld and S.hostObj ~= nil and not Valid(S.hostObj) then S.newWorld = true end
+        if not S.changed and S.pawnObj ~= nil and not StillIs(S.pawnObj, S.pawnName) then S.changed = true end
+        if not S.newWorld and S.hostObj ~= nil and not StillIs(S.hostObj, S.hostName) then S.newWorld = true end
     end
     if not Present then return end
     local Name = PlayerNameOf(Other)
@@ -1337,9 +1397,9 @@ local function KeepTick(Now, Pawn, Other)
     if not (Name and Address and Controller and Mine) then return end
     local S = Keep.snaps[Name]
     if S then
-        S.left = S.left or Controller ~= S.controller
-        S.newWorld = S.newWorld or Mine ~= S.host
-        S.changed = S.changed or S.left or Address ~= S.pawn
+        S.left = S.left or Controller ~= S.controller or NameOf(ControllerObj) ~= S.controllerName
+        S.newWorld = S.newWorld or Mine ~= S.host or NameOf(Pawn) ~= S.hostName
+        S.changed = S.changed or S.left or Address ~= S.pawn or NameOf(Other) ~= S.pawnName
     end
     if S and S.changed then
         if S.left and not S.newWorld then
@@ -1394,12 +1454,16 @@ local Ride = { hostRiding = false, hostFrom = nil, hostFromPos = nil, pending = 
     heldTried = nil, myRiding = false, myRideSince = nil, myFrom = nil, myFromPos = nil, holds = {}, holdBiome = nil,
     last = "nothing yet" }
 
+
 local function ModeOf(Pawn)
     return Attempt(function() return tonumber(Pawn.CharacterMovement.MovementMode) end)
 end
 
 local function RoomOf(Pawn)
     return Attempt(function() return tonumber(Pawn:GetCurrentRoomIndex()) end)
+end
+local function GuestNow(Pawn)
+    return { room = RoomOf(Pawn), mode = ModeOf(Pawn), downed = Attempt(function() return tonumber(Pawn.DownedState) end) }
 end
 
 -- This PC's copies of a room's elevators, nearest to Pos first. A search of the game's objects, made once
@@ -1429,8 +1493,7 @@ local function RideTick(Now, PC, Pawn, Other)
     local HostMode = ModeOf(Other)
     if Core.RideStarted(Ride.hostRiding, HostMode) then
         Ride.hostRiding = true
-        local Me = { room = RoomOf(Pawn), mode = ModeOf(Pawn), downed = Attempt(function() return tonumber(Pawn.DownedState) end) }
-        local Go, WhyNot = Core.RideAlong(Ride.hostFrom, Me)
+        local Go, WhyNot = Core.RideAlong(Ride.hostFrom, GuestNow(Pawn))
         if not Go then
             RideNote("the host may be riding from room " .. tostring(Ride.hostFrom) .. "; not along: " .. WhyNot .. " (the follow brings you)")
         else
@@ -1443,9 +1506,10 @@ local function RideTick(Now, PC, Pawn, Other)
             elseif not IsRide then
                 RideNote("the host's movement in room " .. tostring(Ride.hostFrom) .. " is not an elevator ride (" .. NotRide .. "): not along")
             else
-                -- Still riding a second later, or it was not a ride: the copy goes then.
-                Ride.pending = { e = Copy.e, from = Ride.hostFrom, after = Now + Core.RIDE_CONFIRM_SECONDS,
-                    until_ = Now + Core.RIDE_CONFIRM_SECONDS + Core.RIDE_WAIT_SECONDS }
+                -- Still riding a moment later (Core.RideConfirmSeconds), or it was not a ride: the copy goes then.
+                local Confirm = Core.RideConfirmSeconds(HostMode)
+                Ride.pending = { e = Copy.e, from = Ride.hostFrom, confirm = Confirm, after = Now + Confirm,
+                    until_ = Now + Confirm + Core.RIDE_WAIT_SECONDS }
             end
         end
     elseif HostMode ~= nil and not Core.RIDING[HostMode] then
@@ -1459,7 +1523,7 @@ local function RideTick(Now, PC, Pawn, Other)
         if not Ride.hostRiding then
             Ride.pending = nil
             RideNote(string.format("the host's riding movement in room %s ended within %g s: not an elevator ride, not along",
-                tostring(P.from), Core.RIDE_CONFIRM_SECONDS))
+                tostring(P.from), P.confirm))
         end
         return
     end
@@ -1471,6 +1535,13 @@ local function RideTick(Now, PC, Pawn, Other)
     end
     if Attempt(function() return P.e:IsDestinationLoaded() end) ~= true then return end
     Ride.pending = nil
+    -- The guest again, as now: down, riding (a grapple) or gone from the room since the host's ride began.
+    local Still, WhyNow = Core.RideAlong(P.from, GuestNow(Pawn))
+    if not Still then
+        Ride.missed = Ride.missed + 1
+        RideNote("not along after all: " .. WhyNow .. " (the follow brings you)")
+        return
+    end
     local Ok, Result = pcall(function() return P.e:ExecuteRoute(PC, Pawn) end)
     if not Ok or Result == false then
         Ride.missed = Ride.missed + 1
@@ -1530,9 +1601,13 @@ end
 
 -- The host's PC, at each poll in the Tower.
 local function HoldTick(Now, PC, Pawn, Other)
-    -- A new section: its holds went with the old one's rooms. An unreadable biome (nil) is no new section.
-    if G.biome ~= nil and G.biome ~= Ride.holdBiome then
-        Ride.holds, Ride.holdBiome = {}, G.biome
+    -- A new section: its holds went with the old one's rooms, and lowering them now would lower the new
+    -- section's. That is a new biome number, or the biome leaving Running, since sections 2 and 3 are both
+    -- biome 14; an unreadable biome (nil) is neither.
+    if (G.biome ~= nil and G.biome ~= Ride.holdBiome) or (G.biomeState ~= nil and G.biomeState ~= Core.RUNNING) then
+        if #Ride.holds > 0 then Out(nil, "ride: the held rooms went with the section (" .. #Ride.holds .. ")") end
+        Ride.holds = {}
+        if G.biome ~= nil then Ride.holdBiome = G.biome end
     end
     -- No longer holding (this PC is the host no more, as when the guest leaves the session, or hold_rooms is
     -- off): what is held is let go now. A moment without a character changes nothing.
@@ -1606,9 +1681,15 @@ local function CollectNow(Old, Why)
     ExecuteWithDelay(300, function()
         ExecuteInGameThread(function()
             pcall(function() Cdo(PATH.kismet):CollectGarbage() end)
-            local Gone = not Valid(Old)
-            Board.last = Why .. (Gone and "; the play mode is gone" or "; the play mode is still there, and its handlers with it")
-            Event("leaderboard: " .. Board.last)
+            -- The call only asks for a collection, which the engine runs at its next world tick: looked at
+            -- 1.5 s later.
+            ExecuteWithDelay(1500, function()
+                ExecuteInGameThread(function()
+                    local Gone = not Valid(Old)
+                    Board.last = Why .. (Gone and "; the play mode is gone" or "; the play mode is still there, and its handlers with it")
+                    Event("leaderboard: " .. Board.last)
+                end)
+            end)
         end)
     end)
 end
@@ -1636,22 +1717,35 @@ local function InCoopNow()
     return (G.role == "host" or G.role == "guest") and Valid(G.other)
 end
 
+-- Whether a co-op climb on this PC has no play mode at all: always on the guest's PC, whose play mode only
+-- the ride-along's start elevator makes (RE-P050, RE-P055); on the host's with coop_scoring "none".
+local function NoScoreHere()
+    return Set.coop_scoring == "none" or G.role == "guest"
+end
+
+local function NoScoreWhy(Why)
+    if G.role == "guest" then return "the guest's own play mode (the start elevator's ride): no score on the guest's PC" end
+    return Why
+end
+
 local function RegisterBoardHooks()
     local function Mark(Key, Ok) if Ok then Board.hooked[Key] = true end end
     if not Board.hooked.begin then
         local Ok = pcall(RegisterHook, HOOK.towerBegin, function()
             -- Before the begin: a new climb, co-op or not from its first moment.
             Board.coop, Board.ended = InCoopNow(), false
-            if Board.coop and Set.coop_scoring == "none" then
+            Stats.kills, Stats.otherKills, Stats.partner = 0, 0, nil
+            Out(nil, "a new climb: the kills start again from 0")
+            if Board.coop and NoScoreHere() then
                 -- In case UE4SS gives no callback after it: the next game-thread turn, after the begin returns.
                 ExecuteInGameThread(function()
                     local Manager = TowerManager(G.pc)
-                    if Manager then EmptyPlayMode(Manager, "a climb begun in co-op: no score at all") end
+                    if Manager then EmptyPlayMode(Manager, NoScoreWhy("a climb begun in co-op: no score at all")) end
                 end)
             end
         end, function(Context)
-            if Board.coop and Set.coop_scoring == "none" then
-                pcall(EmptyPlayMode, Context:get(), "a climb begun in co-op: no score at all")
+            if Board.coop and NoScoreHere() then
+                pcall(EmptyPlayMode, Context:get(), NoScoreWhy("a climb begun in co-op: no score at all"))
             end
         end)
         Out(nil, "hook " .. HOOK.towerBegin .. ": " .. tostring(Ok))
@@ -1756,6 +1850,7 @@ end
 -- once it went out, so the partner sees no gap that isn't one.
 local function FlushShared(PC, Other)
     if not ((G.role == "host" or G.role == "guest") and Valid(Other)) then
+        Shared.dropped = Shared.dropped + #Shared.out -- nobody to send them to: counted
         Shared.out = {}
         Hello.queued = false -- a hello still to go is queued again when the partner is back
         return
@@ -1827,13 +1922,14 @@ end
 -- player state isn't here yet is waited for.
 local function HelloTick(Now, PC, Other)
     -- The partner's player state gone is a new partner next time, even at the same address.
-    if Hello.psObj ~= nil and not Valid(Hello.psObj) then Hello.key, Hello.psObj = nil, nil end
+    if Hello.psObj ~= nil and not StillIs(Hello.psObj, Hello.psName) then Hello.key, Hello.psObj, Hello.psName = nil, nil, nil end
     if not ((G.role == "host" or G.role == "guest") and Valid(Other)) then return false end
     local PS = Attempt(function() return Other.PlayerState end)
     local Key = PartnerKey(Other)
     if Key == nil then return false end
     if Key ~= Hello.key then
-        Hello.key, Hello.psObj, Hello.since, Hello.got, Hello.heard, Hello.sentAt, Hello.warned = Key, PS, Now, nil, false, nil, false
+        Hello.key, Hello.psObj, Hello.psName, Hello.since, Hello.got, Hello.heard, Hello.sentAt, Hello.warned =
+            Key, PS, NameOf(PS), Now, nil, false, nil, false
         Shared.lastSeq = nil
         if Set.share_log then SendHello(Now, "hello") end
     elseif Set.share_log and Hello.pending and not Hello.queued then
@@ -1860,18 +1956,19 @@ local function SeenTick(Now, Other)
     local Addr = Attempt(function() return Other:GetAddress() end)
     local Room, Mode, Pos = RoomOf(Other), ModeOf(Other), Location(Other)
     local Downed = Attempt(function() return tonumber(Other.DownedState) end) or 0
-    if Addr ~= Seen.addr or not Valid(Seen.obj) then
+    if Addr ~= Seen.addr or not StillIs(Seen.obj, Seen.objName) then
         local Key = PartnerKey(Other)
-        if Key ~= nil and Key == Seen.key then
+        local PSName = NameOf(Attempt(function() return Other.PlayerState end))
+        if Key ~= nil and Key == Seen.key and PSName == Seen.psName then
             Out(nil, "seen: the partner has a new character (a respawn or a level load), room " .. tostring(Room))
         else
             Out(nil, string.format("seen: the partner is here (%s), room %s", tostring(PlayerNameOf(Other) or "no name"), tostring(Room)))
         end
-        Seen.addr, Seen.obj, Seen.key, Seen.room, Seen.mode, Seen.pos, Seen.fallSince, Seen.fallLogged, Seen.downed =
-            Addr, Other, Key, Room, Mode, Pos, nil, false, Downed
+        Seen.addr, Seen.obj, Seen.objName, Seen.key, Seen.psName, Seen.room, Seen.mode, Seen.pos, Seen.fallSince, Seen.fallLogged, Seen.downed =
+            Addr, Other, NameOf(Other), Key, PSName, Room, Mode, Pos, nil, false, Downed
         return
     end
-    if Seen.key == nil then Seen.key = PartnerKey(Other) end
+    if Seen.key == nil then Seen.key, Seen.psName = PartnerKey(Other), NameOf(Attempt(function() return Other.PlayerState end)) end
     local Riding, WasRiding = Mode ~= nil and Core.RIDING[Mode] == true, Seen.mode ~= nil and Core.RIDING[Seen.mode] == true
     if Riding and not WasRiding then Out(nil, "seen: the partner rides from room " .. tostring(Seen.room)) end
     if WasRiding and not Riding then Out(nil, "seen: the partner's ride ends in room " .. tostring(Room)) end
@@ -1989,10 +2086,23 @@ local function Poll()
     elseif WasInTower and not G.inTower then
         Event("out of the Tower (biome " .. tostring(Biome) .. ")")
     end
+    -- A new cycle after a game over starts the kills again, on the guest's PC too, which begins no climb of
+    -- its own; a restart keeps the Tower biome (RE-099).
+    local GameState = PC and Attempt(function() return tonumber(Cdo(PATH.engineStatics):GetGameState(PC).CurrentGameState) end) or nil
+    if GameState == Core.GAME_OVER or GameState == Core.RESTARTING then
+        G.gameOver = true
+    elseif GameState ~= nil and G.gameOver then
+        G.gameOver = false
+        if G.inTower then
+            Stats.kills, Stats.otherKills, Stats.partner = 0, 0, nil
+            Event("a new cycle after the game over: the kills start again from 0")
+        end
+    end
     TetherTick(Now, G.inTower ~= WasInTower)
     local Pawn = PC and Attempt(function() return PC.Pawn end) or nil
     if not Valid(Pawn) then Pawn = nil end
-    local Other = (PC and Pawn) and OtherPlayer(PC, Pawn) or nil
+    -- The partner whether this PC has a character this poll or not (a respawn or a load in between).
+    local Other = PC and OtherPlayer(PC, Pawn) or nil
     local Role = (PC and Pawn) and ReadRole(PC, Pawn, Other) or nil
     if Role ~= nil and Role ~= G.role then
         Event("this PC is " .. Role .. (Role == "guest" and " (the co-op client)" or (Role == "host" and " (hosting co-op)" or "")))
@@ -2012,8 +2122,8 @@ local function Poll()
         if not Board.coop and Valid(PlayMode(PC)) then Event("leaderboard: a partner in this climb: it will send nothing when it ends") end
         Board.coop = true
         -- No score at all in co-op: a climb a partner joins half-way loses its play mode from then on too.
-        if Set.coop_scoring == "none" and Valid(PlayMode(PC)) then
-            EmptyPlayMode(TowerManager(PC), "a partner in this climb: no score from here")
+        if NoScoreHere() and Valid(PlayMode(PC)) then
+            EmptyPlayMode(TowerManager(PC), NoScoreWhy("a partner in this climb: no score from here"))
         end
         if not (Board.hooked["end"]) then Once("board-hooks", "the leaderboard stop is NOT in (its hook failed): this co-op climb may send its score") end
     end
