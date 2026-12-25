@@ -1,4 +1,4 @@
--- TowerCoop 0.6.4 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
+-- TowerCoop 0.7.0 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
 -- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
 -- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
 -- returnal-save-editor; all read in the game's code and files, none tested in co-op).
@@ -10,7 +10,7 @@
 --   (b) go to the host: on the guest's PC, after the host changes rooms, after a new section is running,
 --       when the guest's own room is no longer loaded there, and after a fall, the guest's PC moves the guest
 --       to the host as soon as the host stands in a room it has loaded (TouristGameplayStatics:IsRoomLoaded).
---       The game takes the client's position (RE-P050). By hand: F3 or `towercoop go` (Nexus 60's F5 idea);
+--       The game takes the client's position (RE-P050). By hand: F3 or `redux_coop go` (Nexus 60's F5 idea);
 --   (c) the black screen: when the local player's tether leaves TeleportTriggered without arriving, the
 --       camera fade is lifted (only TeleportArrived does that in the game, RE-P046, RE-P047);
 --   (d) the boss room (TT_Boss_06): the host entering it moves the guest in after 300 ms, before the fight
@@ -42,7 +42,7 @@
 --   coop_scoring "none", the user's choice (no score at all in co-op), a climb has no play mode from the
 --   moment it has a partner, and the panel shows kills only.
 --
--- Console: towercoop [status|go|coop|mark <note>|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
+-- Console: redux_coop [status|go|coop|mark <note>|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no save data; the only files it writes are its own logs, in its logs folder. Every game
 -- call is in pcall.
 
@@ -50,7 +50,7 @@ local UEHelpers = require("UEHelpers")
 local Core = require("tc_core")
 
 local TAG = "[TowerCoop]"
-local COMMAND = "towercoop"
+local COMMAND = "redux_coop"
 local POLL_MS = 250
 
 local PATH = {
@@ -1109,7 +1109,7 @@ local function GatesTick(Now, PC)
     end
 end
 
--- `towercoop gates`: what this PC sees of the door and the Tower's triggers.
+-- `redux_coop gates`: what this PC sees of the door and the Tower's triggers.
 local function GatesStatus(Ar)
     Out(Ar, string.format("door: %s; gate tethers: %s; client triggers: %s; watched: %s", Set.door and "on" or "off",
         Set.gate_tether and "on" or "off", Set.client_triggers,
@@ -1779,7 +1779,7 @@ end
 --   The partner is their player state, which lasts across respawns and level loads; a rejoin makes a new one;
 -- * logs what it sees of the partner itself: rooms, rides, sudden moves, falls, downs, arrivals and leaves;
 -- * logs a snapshot of both players every snapshot_s seconds, in co-op or in the Tower;
--- * at the mark key (or `towercoop mark <note>`) puts "MARK n" and a snapshot in both logs.
+-- * at the mark key (or `redux_coop mark <note>`) puts "MARK n" and a snapshot in both logs.
 -- Lines from the partner are logged as "partner <kind> <their time>: <text>", sightings as "seen: ...".
 
 local Shared = { out = {}, inbox = {}, inboxSince = nil, seq = 0, sent = 0, got = 0, dropped = 0, missing = 0, lastSeq = nil,
@@ -2257,7 +2257,7 @@ end
 local function Status(Ar)
     Out(Ar, string.format("%s, untested. This PC: %s. Biome %s (state %s): %s.", Core.VERSION, tostring(G.role or "not known yet"),
         tostring(G.biome), tostring(G.biomeState), G.inTower and "in the Tower" or "not in the Tower"))
-    Out(Ar, "tether: " .. Tether.last .. (Tether.override and (" (towercoop tether " .. Tether.override .. ")") or "")
+    Out(Ar, "tether: " .. Tether.last .. (Tether.override and (" (redux_coop tether " .. Tether.override .. ")") or "")
         .. "; your tether state: " .. tostring(G.tetherState))
     local Armed = Follow.armed
     Out(Ar, "go to host: " .. (Set.follow and "on" or "off (the key still works)") .. ", method " .. Set.method .. ", key " ..
@@ -2362,14 +2362,14 @@ local function BindKey(What, Name, ModifierName, Action)
         tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
 end
 if Set.coop_key == Set.go_key and Set.coop_modifier == Set.go_modifier then
-    Out(nil, "settings.lua: coop_key is go_key; the co-op key is left off (towercoop coop still works)")
+    Out(nil, "settings.lua: coop_key is go_key; the co-op key is left off (redux_coop coop still works)")
 else
     BindKey("co-op key", Set.coop_key, Set.coop_modifier, OpenCoop)
 end
 BindKey("go key", Set.go_key, Set.go_modifier, GoNow)
 if (Set.mark_key == Set.go_key and Set.mark_modifier == Set.go_modifier)
     or (Set.mark_key == Set.coop_key and Set.mark_modifier == Set.coop_modifier) then
-    Out(nil, "settings.lua: mark_key is the go or co-op key; the mark key is left off (towercoop mark still works)")
+    Out(nil, "settings.lua: mark_key is the go or co-op key; the mark key is left off (redux_coop mark still works)")
 else
     BindKey("mark key", Set.mark_key, Set.mark_modifier, function() MarkNow(nil, nil) end)
 end

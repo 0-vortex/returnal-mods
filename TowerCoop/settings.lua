@@ -1,4 +1,4 @@
--- TowerCoop settings. Change a value, save, then restart the game or type `towercoop reload` in the
+-- TowerCoop settings. Change a value, save, then restart the game or type `redux_coop reload` in the
 -- console (the go key's change needs a restart). Both players use their own copy; each line says whose
 -- PC it matters on. A value the mod can't use is named in UE4SS.log and its default is used instead.
 return {
@@ -95,6 +95,6 @@ return {
     share_log = true,       -- send this PC's events, marks and snapshots to the partner's log, and take theirs
     log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder
     snapshot_s = 15,        -- a snapshot of both players every this many seconds, in co-op or in the Tower
-    mark_key = "F8",        -- press to put "MARK n" in both PCs' logs; `towercoop mark <note>` adds a note
+    mark_key = "F8",        -- press to put "MARK n" in both PCs' logs; `redux_coop mark <note>` adds a note
     mark_modifier = "none", -- "none", "shift", "control" or "alt", held with mark_key
 }

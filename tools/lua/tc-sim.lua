@@ -533,7 +533,7 @@ if Scenario == "guest" then
     local Before = Me.__teleports or 0
     Fake.Run(3)
     Check("no move while the host's room is not loaded here", (Me.__teleports or 0) == Before)
-    local Status = table.concat(Fake.Command("towercoop") or {}, "\n")
+    local Status = table.concat(Fake.Command("redux_coop") or {}, "\n")
     Check("status says what the follow waits for", Status:find("the host's room is not loaded here yet", 1, true) ~= nil, Status)
     W.loaded[2] = true
     Fake.Run(0.5)
@@ -595,7 +595,7 @@ if Scenario == "guest" then
         and Rows[3] and Rows[3]:find("^Host%s+1$") ~= nil, P and P.__text)
     -- With coop_scoring "display": the host's line.
     EditSettings('coop_scoring = "none"', 'coop_scoring = "display"')
-    Fake.Command("towercoop reload")
+    Fake.Command("redux_coop reload")
     Fake.Run(0.6)
     P = Panel()
     Check("display: before the host's line, its kills counted here", P and P.__text and P.__text:find("Host", 1, true)
@@ -757,7 +757,7 @@ if Scenario == "guest" then
     -- The mark key, then a mark with a note.
     KeyOf("F8").handler()
     Fake.Run(0.6)
-    Fake.Command("towercoop mark the guest fell through the floor")
+    Fake.Command("redux_coop mark the guest fell through the floor")
     Fake.Run(1)
     Sent = LogLines(W.signals)
     Check("the mark key: MARK 1 here", Logged("[TowerCoop] MARK 1") ~= nil)
@@ -777,10 +777,10 @@ if Scenario == "guest" then
     Check("and the log says so", Logged("the guest's own play mode (the start elevator's ride): no score on the guest's PC") ~= nil)
 
     -- The tether by hand, then back to auto.
-    local Lines = table.concat(Fake.Command("towercoop tether game") or {}, "\n")
-    Check("towercoop tether game puts the game's values back", Game(), Lines)
-    Fake.Command("towercoop tether auto")
-    Check("towercoop tether auto: off again in the Tower", AllAt(9999999))
+    local Lines = table.concat(Fake.Command("redux_coop tether game") or {}, "\n")
+    Check("redux_coop tether game puts the game's values back", Game(), Lines)
+    Fake.Command("redux_coop tether auto")
+    Check("redux_coop tether auto: off again in the Tower", AllAt(9999999))
 elseif Scenario == "host" then
     Check("the local controller, not the guest's", Logged("this PC is host") ~= nil)
     -- One-sided testing (0.6.0): the guest's lines come with the relay, a different version pointed out.
@@ -819,7 +819,7 @@ elseif Scenario == "host" then
     Check("no score: kills only on the host's panel", P0 and P0.__text:find("^CO%-OP%s+KILLS\nYou%s+1\nGuest%s+3$") ~= nil, P0 and P0.__text)
     -- With coop_scoring "display": the host's numbers go to the guest's controller.
     EditSettings('coop_scoring = "none"', 'coop_scoring = "display"')
-    Fake.Command("towercoop reload")
+    Fake.Command("redux_coop reload")
     rawset(PlayMode, "__alive", true)
     TowerManager.PlayMode = PlayMode
     Fake.Run(2)
@@ -884,7 +884,7 @@ elseif Scenario == "host" then
     Fire("/Script/Returnal.Inventory:HandleMetaModifierRemoved", Param(Other.Inventory), Param(nil), Param(FName("Curse_X")))
     Added(Me, "Artefact_Mine") -- the host's own: not the partner's
     Fake.Run(2.5)
-    local Status = table.concat(Fake.Command("towercoop") or {}, "\n")
+    local Status = table.concat(Fake.Command("redux_coop") or {}, "\n")
     Check("the partner's loadout is kept", Status:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Status)
     -- A respawn or a level load (0.6.1): a new character, the same player and connection; nothing is given.
     local Again = Pawn("OtherRespawned", { X = 2000, Y = 0, Z = 0 }, 3)
@@ -899,7 +899,7 @@ elseif Scenario == "host" then
     Fake.Run(2)
     Added(Again, "Artefact_B")
     Fake.Run(5)
-    local Kept = table.concat(Fake.Command("towercoop") or {}, "\n")
+    local Kept = table.concat(Fake.Command("redux_coop") or {}, "\n")
     Check("the game's own giving to a new character is not counted again", Kept:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Kept)
     Check("a respawn on the same connection gets nothing given back", Again.Inventory.__given == nil
         and Logged("Partner has a new character on the same connection (a respawn or a level load): nothing given back") ~= nil)
@@ -946,7 +946,7 @@ elseif Scenario == "host" then
     Check("a new play mode starts the kills again", Logged("the kills start again from 0") ~= nil)
     -- Off the leaderboard, coop_scoring "none": a climb begun in co-op has no play mode at all.
     EditSettings('coop_scoring = "display"', 'coop_scoring = "none"')
-    Fake.Command("towercoop reload")
+    Fake.Command("redux_coop reload")
     Check("the leaderboard stop's hooks are in", Logged("hook /Script/Returnal.TimelessTowerManager:EndTimelessTower: true") ~= nil)
     local Mode = BeginClimb()
     Check("a climb begun in co-op has its play mode emptied", rawget(TowerManager, "PlayMode") == nil)
@@ -966,7 +966,7 @@ elseif Scenario == "host" then
     Check("a co-op climb's end is logged once", Count("leaderboard: a co-op climb ended, with no play mode left: nothing to send") == 1,
         Count("leaderboard: a co-op climb ended, with no play mode left"))
     Check("and goes to the partner's log", AnyLine(LogLines(W.messages), "event", "a co-op climb ended, with no play mode left") ~= nil)
-    Check("an ended climb gains no partner before the next begins", (table.concat(Fake.Command("towercoop") or {}, "\n")):find("this climb ended", 1, true) ~= nil)
+    Check("an ended climb gains no partner before the next begins", (table.concat(Fake.Command("redux_coop") or {}, "\n")):find("this climb ended", 1, true) ~= nil)
     -- Riding together (0.5.0): the host's PC holds its ride's two rooms until the guest is there.
     local Dest = Obj("BP_TimelessTowerElevatorTarget", { __at = { X = 35000, Y = 0, Z = 0 } }, {
         K2_GetActorLocation = function(Self) return Self.__at end })
@@ -1045,18 +1045,18 @@ elseif Scenario == "host" then
     Fake.Run(1.5)
     local HeldNow = #W.holds
     EditSettings("hold_rooms = true", "hold_rooms = false")
-    Fake.Command("towercoop reload")
+    Fake.Command("redux_coop reload")
     Fake.Run(0.5)
     Check("holding stops: what is held is let go at once", HeldNow >= 2 and #W.holds == HeldNow + 2 and W.holds[#W.holds].on == false
         and Logged("let go of the held rooms (no longer holding: hold_rooms is off)") ~= nil, #W.holds - HeldNow)
     EditSettings("hold_rooms = false", "hold_rooms = true")
-    Fake.Command("towercoop reload")
+    Fake.Command("redux_coop reload")
     Me.CharacterMovement.MovementMode = 1
     Fake.Run(1)
     -- A burst of lines goes out a few at a poll, all of them, in order.
     Fake.Run(0.1)
     local Sent0 = #LogLines(W.messages)
-    for _ = 1, 6 do Fake.Command("towercoop mark") end
+    for _ = 1, 6 do Fake.Command("redux_coop mark") end
     Fake.Run(0.2)
     local Sent1 = #LogLines(W.messages)
     Fake.Run(4)
@@ -1081,7 +1081,7 @@ elseif Scenario == "host" then
     -- This PC without a character for a moment (a respawn or a load): the partner and the lines for them stay (0.6.4).
     local Gone0 = Count("seen: the partner is gone")
     PC.Pawn = nil
-    Fake.Command("towercoop mark while respawning")
+    Fake.Command("redux_coop mark while respawning")
     Fake.Run(0.6)
     PC.Pawn = Me
     Fake.Run(0.6)
@@ -1096,7 +1096,7 @@ elseif Scenario == "host" then
     Fake.Run(0.5)
     GameState.CurrentGameState = 2
     Fake.Run(0.5)
-    local Kills = table.concat(Fake.Command("towercoop") or {}, "\n")
+    local Kills = table.concat(Fake.Command("redux_coop") or {}, "\n")
     Check("a new cycle after a game over starts the kills again", Kills:find("kills: you 0, partner 0", 1, true) ~= nil
         and Logged("a new cycle after the game over: the kills start again from 0") ~= nil, Kills:match("kills: [^;]*"))
     Check("at most 100 kept, the rest counted as dropped", Count("partner event 21:00:09: flood ") == 100
@@ -1183,8 +1183,8 @@ elseif Scenario == "gates" then
     Check("and follows it until the gate fires", Door and math.abs(Door.TetherTeleportLocation.X - 300) < 1e-6
         and math.abs(Door.TetherTeleportLocation.Z + 600) < 1e-6,
         Door and string.format("%g %g %g", Door.TetherTeleportLocation.X, Door.TetherTeleportLocation.Y, Door.TetherTeleportLocation.Z))
-    local Lines = table.concat(Fake.Command("towercoop gates") or {}, "\n")
-    Check("towercoop gates lists them", Lines:find("enter trigger TT2 (BC_TimelessTower_p2)", 1, true) ~= nil
+    local Lines = table.concat(Fake.Command("redux_coop gates") or {}, "\n")
+    Check("redux_coop gates lists them", Lines:find("enter trigger TT2 (BC_TimelessTower_p2)", 1, true) ~= nil
         and Lines:find("load trigger TT (BC_TimelessTower_p1)", 1, true) ~= nil and Lines:find("RequiresMultiplayer true", 1, true) ~= nil, Lines)
     -- Section 2's boot layer unloads and loads again between two looks, its new enter trigger at the old
     -- address (0.6.4): the old record goes with its tether trigger, and the new trigger gets one of its own.
@@ -1255,7 +1255,7 @@ else -- solo
     -- Once none is in use: the previous one goes, a fresh one comes.
     D1.CurrentState = 2
     Me.__pos = { X = 3000, Y = 0, Z = 0 }
-    Fake.Command("towercoop coop")
+    Fake.Command("redux_coop coop")
     Fake.Run(1.5)
     local D2 = Devices[2]
     Check("a fresh Chronosis each press, the previous one removed", #Devices == 2 and rawget(D1, "__alive") == false
@@ -1288,17 +1288,17 @@ else -- solo
     Check("alone: nothing sent", #W.signals == 0 and #W.messages == 0)
     Check("alone: no hello, no warning, no partner seen", Logged("the partner shows no TowerCoop") == nil and Logged("seen: the partner") == nil)
     EditSettings("log_file = true", "log_file = false")
-    Fake.Command("towercoop reload")
+    Fake.Command("redux_coop reload")
     Check("log_file off: the file ends", Logged("log_file is off: this file ends here") ~= nil
         and FileText(LogFiles()[1]):find("log_file is off: this file ends here", 1, true) ~= nil)
-    Fake.Command("towercoop mark after the file")
+    Fake.Command("redux_coop mark after the file")
     Check("then lines go to UE4SS.log only", Logged("MARK 1: after the file") ~= nil
         and FileText(LogFiles()[1]):find("after the file", 1, true) == nil)
     Check("alone: nobody moved", (Me.__teleports or 0) == 0)
     -- A tether_distance float32 can't hold (0.6.4): it reads back as 100000000, which counts as taken, and the
     -- game's own come back outside the Tower.
     EditSettings("tether_distance = 9999999", "tether_distance = 99999999")
-    Fake.Command("towercoop reload")
+    Fake.Command("redux_coop reload")
     W.biome = 13
     Fake.Run(2.5)
     Check("a distance float32 rounds still takes", AllAt(100000000) and Logged("tether off: all four at 99999999") ~= nil
@@ -1307,7 +1307,7 @@ else -- solo
     Fake.Run(2.5)
     Check("and the game's own come back outside the Tower", Game(), Asset.DefaultSettings.TriggerDistanceHorizontal)
     EditSettings("tether_distance = 99999999", "tether_distance = 9999999")
-    Fake.Command("towercoop reload")
+    Fake.Command("redux_coop reload")
 end
 
 -- Out of the Tower again.
@@ -1318,9 +1318,9 @@ if Scenario ~= "guest" then Check("only a guest's PC ever sets it", W.flags.MEFC
 Check("out of the Tower: the game's distances back", Game(), Asset.DefaultSettings.TriggerDistanceHorizontal)
 Check("out of the Tower: the panel goes", Panel() == nil)
 
-local StatusLines = Fake.Command("towercoop") or {}
+local StatusLines = Fake.Command("redux_coop") or {}
 Check("status", #StatusLines >= 5 and StatusLines[1]:find(Version .. ", untested", 1, true) ~= nil, StatusLines[1])
-Check("usage on a wrong word", (Fake.Command("towercoop fly") or {})[1]:find("usage", 1, true) ~= nil)
+Check("usage on a wrong word", (Fake.Command("redux_coop fly") or {})[1]:find("usage", 1, true) ~= nil)
 Check("no task error", Logged("TASK ERROR") == nil, Logged("TASK ERROR"))
 Check("no poll error", Logged("the poll stopped on an error") == nil, Logged("the poll stopped on an error"))
 Check("no hook error", Logged("(logged once)") == nil, Logged("(logged once)"))
