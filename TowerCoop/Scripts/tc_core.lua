@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.5"
+Core.VERSION = "0.9.6"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -344,10 +344,10 @@ end
 
 local function OnOff(B) return B and "on" or "off" end
 
--- The settings that matter for reading a log, on one line.
+-- The settings that matter for reading a log, on one line. held= is the hold as it applies: only with ride_along.
 function Core.SettingsDigest(S)
     return string.format("follow=%s ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
-        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_held), OnOff(S.hold_rooms),
+        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_along and S.ride_held), OnOff(S.hold_rooms),
         OnOff(S.tether_off), OnOff(S.fade_fix), OnOff(S.gate_tether), tostring(S.client_triggers), OnOff(S.door),
         tostring(S.coop_scoring), OnOff(S.keep_loadout), OnOff(S.keep_weapon), tostring(S.method))
 end
@@ -448,8 +448,11 @@ function Core.FollowBlock(S, Reason)
         return "the game's tether is moving you"
     end
     -- A ride, an instant transition or a cinematic on this PC moves the guest itself; a move in the middle of
-    -- one cuts its end, which leaves the screen, the camera or a hold behind (0.9.4, RE-P067, RE-P068).
-    if S.busy then return "the game is moving you (a ride, a transition or a cinematic)" end
+    -- one cuts its end, which leaves the screen, the camera or a hold behind (0.9.4, RE-P067, RE-P068). A
+    -- function is asked only here, when a move is due (0.9.6); main.lua's stops waiting after BUSY_STALE_SECONDS.
+    local Busy = S.busy
+    if type(Busy) == "function" then Busy = Busy() end
+    if Busy then return "the game is moving you (a ride, a transition or a cinematic)" end
     local Room = Host.room
     if Room ~= nil and Room >= 0 then
         local Loaded = S.roomLoaded and S.roomLoaded(Room)
@@ -463,7 +466,7 @@ end
 -- One step, at each poll on the guest's machine. S is what main.lua read this poll:
 --   now (seconds), inTower, client (this machine is a co-op client), biome, biomeState, tether (the state's
 --   name or nil), me and host ({ pos = {X,Y,Z}, room, mode, downed }, or nil), roomLoaded(room) and
---   roomIsBoss(room) (asked only when needed).
+--   roomIsBoss(room) and busy() (asked only when needed).
 -- Returns nil, or an action { kind = ..., reason = ... } and a note on what the follow waits for:
 --   teleport (with target, room, distance, tries), held, not_held (distance, tries), near (the guest is
 --   there already), give_up (why).
@@ -773,42 +776,71 @@ function Core.GunText(G)
 end
 
 -- A Tower elevator of the host's room, each poll (0.9.1, RE-P066). A guest's own press runs the whole ride on
--- the host's PC and leaves the elevator at state 2, LOADING. A ride while the host isn't riding is the guest's;
--- once it is over (RoutePlayer empty) and a moment more, the elevator is restarted. Returns the new record and
--- whether to restart now.
+-- the host's PC and leaves the elevator at state 2, LOADING; once it is over (RoutePlayer empty) and a moment
+-- more, the elevator is restarted. Whose ride (0.9.6): the ride's effect holds the character it carries on the
+-- host's PC (RE-P067). GuestHeld: the guest's was held while the host's was not, at any poll of the ride, which
+-- makes it the guest's whatever else is seen (a grapple of the host's no longer counts). HostHeld: the host's
+-- was held. A ride seen with neither is the guest's too, as it ended with the host still in that room (a room
+-- change clears the records). Returns the new record and whether to restart now.
 Core.LIFT_SETTLE_SECONDS = 1
 
-function Core.LiftStep(W, Riding, HostRiding, Now)
+function Core.LiftStep(W, Riding, GuestHeld, HostHeld, Now)
     if Riding then
-        if not W then return { since = Now, guest = not HostRiding }, false end
-        if HostRiding then W.guest = false end
+        W = W or { since = Now }
+        if GuestHeld then W.guest = true end
+        if HostHeld then W.host = true end
         W.over = nil
         return W, false
     end
     if not W then return nil, false end
     W.over = W.over or Now
     if Now - W.over < Core.LIFT_SETTLE_SECONDS then return W, false end
-    return nil, W.guest == true
+    return nil, W.guest == true or not W.host
 end
 
 -- The screen's own fade (0.9.3, RE-P067): a Pylioid portal's instant transition and a fall black the viewport
--- with FadeOutScreen, and only their own last step fades it in. A black that has lasted SCREEN_STUCK_SECONDS
--- while no ride or transition runs on this PC is one whose end was skipped.
+-- with FadeOutScreen, and only their own last step fades it in. A black (from Since) that has gone on for
+-- SCREEN_STUCK_SECONDS since nothing runs on this PC any more (Quiet, when that was first seen) is one whose end
+-- was skipped: the ride's or transition's own last steps always get that time (0.9.6).
 Core.SCREEN_STUCK_SECONDS = 8
 
-function Core.ScreenStuck(Since, Now, Busy)
-    return Since ~= nil and not Busy and Now - Since >= Core.SCREEN_STUCK_SECONDS
+function Core.ScreenStuck(Since, Quiet, Now)
+    return Since ~= nil and Quiet ~= nil and Now - math.max(Since, Quiet) >= Core.SCREEN_STUCK_SECONDS
 end
 
--- The stacks to give back, in rising pocket order, to a character with Pockets pockets. A kind already
--- given stacks onto its pocket. A new kind needs a pocket of its own, and one that finds none makes the game
--- drop the selected pocket's item as a pickup (RE-P060), so kinds past the pocket count stay out. A stack
--- is { index = pocket, key = the item class's name, count = items, ... }. Returns the plan and the left-out.
-function Core.PocketPlan(Stacks, Pockets)
+-- A ride, a transition or a cinematic that has gone on this long on the guest's PC is taken as a leftover whose
+-- end was skipped (a transition whose destination never shows waits for ever, RE-P067): the follow, the go
+-- key and the fade-in wait for it no more (0.9.6).
+Core.BUSY_STALE_SECONDS = 20
+
+function Core.BusyStale(Since, Now)
+    return Since ~= nil and Now - Since >= Core.BUSY_STALE_SECONDS
+end
+
+-- When the guest's PC opens the boss room's doors after Algos's death (RE-P068), and whether his copy there is
+-- ticked: a DeathTime still at -1 says it is not, and then neither its death animation nor its own fallback
+-- opens them, so they open BOSS_DOORS_SECONDS after the death, about when the host's do. A ticked copy opens
+-- them itself (within 8 s); BOSS_DOORS_TICKED_SECONDS is the mod's last look then (0.9.6).
+Core.BOSS_DOORS_SECONDS = 5
+Core.BOSS_DOORS_TICKED_SECONDS = 9
+
+function Core.DoorWait(DeathTime)
+    local T = tonumber(DeathTime)
+    local Ticked = T ~= nil and T ~= -1
+    return Ticked and Core.BOSS_DOORS_TICKED_SECONDS or Core.BOSS_DOORS_SECONDS, Ticked
+end
+
+-- The stacks to give back, in rising pocket order, to a character with Pockets pockets, of which Held (a
+-- list of item class names, one per pocket in use) are taken already (0.9.6). A kind already there or given
+-- stacks onto its pocket. A new kind needs a pocket of its own, and one that finds none makes the game drop
+-- the selected pocket's item as a pickup (RE-P060), so kinds past the free pockets stay out. A stack is
+-- { index = pocket, key = the item class's name, count = items, ... }. Returns the plan and the left-out.
+function Core.PocketPlan(Stacks, Pockets, Held)
     local Sorted = {}
     for i, St in ipairs(Stacks or {}) do Sorted[i] = St end
     table.sort(Sorted, function(A, B) return A.index < B.index end)
     local Plan, Left, Kinds, Used = {}, {}, {}, 0
+    for _, Key in ipairs(Held or {}) do Kinds[Key], Used = true, Used + 1 end
     for _, St in ipairs(Sorted) do
         if Kinds[St.key] then
             Plan[#Plan + 1] = St

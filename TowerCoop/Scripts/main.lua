@@ -1,7 +1,10 @@
--- TowerCoop 0.9.5 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. UNTESTED: it has
--- never run in game, and it ships switched off (enabled.txt.off). Both players install it. README.md says
--- how to switch it on, what each part does, and which findings each part rests on (RE-P046 and others in
--- returnal-save-editor; all read in the game's code and files, none tested in co-op).
+-- TowerCoop 0.9.6 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. Partly tested: three
+-- two-player runs so far (README.md). It ships switched off (enabled.txt.off). Both players install it.
+-- README.md says how to switch it on, what each part does, and which findings each part rests on (RE-P046
+-- and others in returnal-save-editor, read in the game's code and files).
+--
+-- No search of the game's objects runs on a timer (0.9.6): the actors the mod needs are noted when they
+-- begin play, through hooks on four Blueprint functions (RE-P069; "What the mod finds", below).
 --
 -- Each part is a setting in settings.lua:
 --   (a) the tether off in the Tower: DA_PlayerTetheringSettings' four distances set to 9,999,999 while the
@@ -29,9 +32,11 @@
 --   used at once (RE-P051), so the lobby screen opens anywhere; the partner appears at that Chronosis. A
 --   fresh one each press, the previous one removed only while no Chronosis is in use (RE-P053): also the way
 --   back in after a partner dropped.
--- The partner's loadout kept (0.3.1, host): maximum health, proficiency and modifiers given back at a rejoin.
+-- The partner's loadout kept (0.3.1, host): maximum health, proficiency and modifiers given back at a rejoin;
+--   since 0.8.0 the consumables and obolites, since 0.9.0 the gun with its traits and stat blocks.
 -- Riding together (0.5.0, step 3): the guest's PC rides its own copy of the elevator the host's ride starts
 --   from (ExecuteRoute, RE-P055), and the host's PC holds that ride's two rooms until the guest is there.
+--   The riding along is off by default since 0.9.5 (ride_along); the rooms are still held.
 -- One-sided testing (0.6.0, both PCs): each PC's log tells the whole run, since the partner's may never
 --   come back. Each PC sends its own events, marks and snapshots to the other's log (ClientMessage one way,
 --   the ServerRelay signal the other), says hello with its version and settings (and warns when the partner
@@ -42,7 +47,7 @@
 --   coop_scoring "none", the user's choice (no score at all in co-op), a climb has no play mode from the
 --   moment it has a partner, and the panel shows kills only.
 --
--- Console: redux_coop [status|go|coop|mark <note>|fadein|gates|tether off|tether game|tether auto|panel on|panel off|reload].
+-- Console: redux_coop [status|go|coop|mark <note>|fadein|gates|lift|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no save data; the only files it writes are its own logs, in its logs folder. Every game
 -- call is in pcall.
 
@@ -86,10 +91,14 @@ local G = { started = false, loop = 0, hooks = {}, pc = nil, other = nil, cdos =
 local Tether = { asset = nil, assetAddress = nil, game = nil, ours = false, override = nil, checked = -1e9, last = "not checked yet" }
 local Follow = Core.NewFollow()
 local Fade = Core.NewFade()
+Fade.waits = {} -- who waits on what the game is moving -> { since, stale } (Fade.Busy)
 local Stats = { kills = 0, otherKills = 0, mine = {}, partner = nil, sent = { at = nil, line = nil }, seq = 0, readAt = -1e9,
     modeAddress = nil, sendProblem = nil, received = 0 }
 local Panel = { widget = nil, text = nil, at = -1e9 }
 local Down = { partner = 0 }
+-- The game's actors the mod uses, noted at their begin play: kind -> address -> { obj, name, at } (0.9.6,
+-- "What the mod finds", below). new[kind] is set when one is added.
+local Found = { elevator = {}, door = {}, enter = {}, load = {}, portal = {}, boss = {}, new = {} }
 
 -- Output and small helpers ---------------------------------------------------------------------------
 
@@ -164,13 +173,15 @@ local function TextOf(V)
     return type(Text) == "string" and Text or nil
 end
 
--- A class default object or other fixed object, found once and kept while valid.
+-- A class default object or other fixed object, found once and kept while valid. A Blueprint's (a /Game/
+-- path) can be unloaded, and its address used again, so it is kept with its name too (0.9.6).
 local function Cdo(Path)
-    local O = G.cdos[Path]
-    if Valid(O) then return O end
-    O = Attempt(function() return StaticFindObject(Path) end)
+    local C = G.cdos[Path]
+    if C and ((C.name == nil and Valid(C.obj)) or StillIs(C.obj, C.name)) then return C.obj end
+    G.cdos[Path] = nil
+    local O = Attempt(function() return StaticFindObject(Path) end)
     if Valid(O) then
-        G.cdos[Path] = O
+        G.cdos[Path] = { obj = O, name = Path:find("^/Game/") and NameOf(O) or nil }
         return O
     end
     return nil
@@ -235,25 +246,36 @@ local function IsLocal(PC)
     return L
 end
 
--- This PC's own player controller. A host's game holds the guest's controller too, so the one UEHelpers
--- finds is checked, and the game's own GetLocalPlayerController asked.
+-- This PC's own player controller: the one the game restarted last (kept by ClientRestart's hook, below),
+-- else the first local one of the viewport's world, asked at most once a second. No search of the game's
+-- objects: UEHelpers' GetPlayerController searches them all at every call, and this was asked at every
+-- poll while there was none, as through a load (0.9.6). A host's game holds the guest's controller too, so
+-- each is checked to be local.
 local function LocalController()
     if Valid(G.pc) and IsLocal(G.pc) ~= false then return G.pc end
     G.pc = nil
-    local Any = Attempt(function() return UEHelpers.GetPlayerController() end)
-    if not Valid(Any) then return nil end
+    local Now = os.clock()
+    if Now - (G.pcLooked or -1e9) < 1 then return nil end
+    G.pcLooked = Now
+    -- The engine lasts as long as the game: found once (UEHelpers.GetEngine's own search).
+    if not Valid(G.engine) and Now - (G.engineLooked or -1e9) >= 10 then
+        G.engineLooked = Now
+        G.engine = Attempt(function() return UEHelpers.GetEngine() end)
+    end
+    local World = Valid(G.engine) and Attempt(function() return G.engine.GameViewport.World end) or nil
+    if not Valid(World) then return nil end
     local Statics = Cdo(PATH.statics)
-    local Found = Statics and Attempt(function() return Statics:GetLocalPlayerController(Any, 0) end)
-    if Valid(Found) and IsLocal(Found) ~= false then
-        G.pc = Found
-    elseif IsLocal(Any) ~= false then
-        G.pc = Any
-    else
-        for _, C in ipairs(Attempt(function() return FindAllOf("PlayerController") end) or {}) do
-            if Valid(C) and IsLocal(C) == true then
-                G.pc = C
-                break
-            end
+    local Local = Statics and Attempt(function() return Statics:GetLocalPlayerController(World, 0) end)
+    if Valid(Local) and IsLocal(Local) ~= false then
+        G.pc = Local
+        return G.pc
+    end
+    local Engine = Cdo(PATH.engineStatics)
+    for i = 0, 3 do
+        local C = Engine and Attempt(function() return Engine:GetPlayerController(World, i) end)
+        if Valid(C) and IsLocal(C) == true then
+            G.pc = C
+            break
         end
     end
     return G.pc
@@ -294,7 +316,8 @@ local function ReadBiome(PC)
     local Helpers = Cdo(PATH.helpers)
     if Helpers and PC then Manager = Attempt(function() return Helpers:GetBiomeManager(PC) end) end
     if not Valid(Manager) then
-        if not Valid(G.biomeManager) and os.clock() - (G.biomeManagerLooked or -1e9) > 5 then
+        -- A search, so only with a controller (not on a menu) and at most every 30 s.
+        if PC and not Valid(G.biomeManager) and os.clock() - (G.biomeManagerLooked or -1e9) > 30 then
             G.biomeManagerLooked = os.clock()
             G.biomeManager = Attempt(function() return FindFirstOf("BiomeManager") end)
         end
@@ -462,24 +485,30 @@ local function KeepSafeSpot(Pawn, Spot, Rot)
 end
 
 -- After a move: what the game's own transitions can leave behind, put right (0.9.4, RE-P068): the camera's
--- floor collision, which a ride's or transition's start turns off and only its stop turns on, and a montage
--- left playing (a teleport's or a ride's start). The text says what was found, for the log.
+-- floor collision, which a ride's or transition's start turns off and only its stop turns on, and the
+-- character's teleport departure pose (AM_TeleportStart), which only the teleport's end stops. Any other
+-- montage is the player's own (a swing, a reload) and plays on; its name is logged (0.9.6). The text says
+-- what was found, for the log.
 local function AfterMove(Pawn)
-    local Found = {}
+    local Notes = {}
     local ArmClass = Cdo("/Script/Engine.SpringArmComponent")
     local Arm = ArmClass and Attempt(function() return Pawn:GetComponentByClass(ArmClass) end) or nil
     if Valid(Arm) and Attempt(function() return Arm.bDoCollisionTest end) == false then
         pcall(function() Arm.bDoCollisionTest = true end)
-        Found[#Found + 1] = "camera collision was off"
+        Notes[#Notes + 1] = "camera collision was off"
     end
     local Anim = Attempt(function() return Pawn.Mesh:GetAnimInstance() end)
-    if Valid(Anim) and Attempt(function() return Anim:IsAnyMontagePlaying() end) == true then
-        pcall(function() Anim:Montage_Stop(0.25, nil) end)
-        Found[#Found + 1] = "a montage was playing"
+    local Montage = Valid(Anim) and Attempt(function() return Anim:GetCurrentActiveMontage() end) or nil
+    local MontageName = Valid(Montage) and (TextOf(Attempt(function() return Montage:GetFName() end)) or "?") or nil
+    if MontageName and MontageName:find("TeleportStart", 1, true) then
+        pcall(function() Anim:Montage_Stop(0.25, Montage) end)
+        Notes[#Notes + 1] = MontageName .. " stopped"
+    elseif MontageName then
+        Notes[#Notes + 1] = "montage " .. MontageName .. " left to play"
     end
     local Requests = Attempt(function() return tonumber(Pawn.HealthComponent.InvulnerabilityRequests) end)
-    if Requests and Requests > 0 then Found[#Found + 1] = "invulnerability requests " .. Requests end
-    return #Found > 0 and (" (" .. table.concat(Found, ", ") .. ")") or ""
+    if Requests and Requests > 0 then Notes[#Notes + 1] = "invulnerability requests " .. Requests end
+    return #Notes > 0 and (" (" .. table.concat(Notes, ", ") .. ")") or ""
 end
 
 -- Moves this PC's own character to Target. K2_TeleportTo looks for a free spot itself; a few spots around
@@ -527,7 +556,8 @@ local function FollowTick(Now, PC, Pawn, Other, TetherState)
             return Statics and Attempt(function() return Statics:IsRoomLoaded(PC, Room) end)
         end
         S.roomIsBoss = function(Room) return Core.IsBossRoomName(RoomName(Map, Room)) end
-        S.busy = Fade.Busy() or (Pawn ~= nil and Attempt(function() return Pawn.bCinematicMode end) == true)
+        -- Asked only while a move is due (0.9.6): it reads every noted elevator.
+        S.busy = function() return Fade.Busy(Now, Pawn, "the follow") end
         if S.me then G.myRoom = S.me.room end
     end
     local Action, Waiting = Core.FollowStep(Follow, S, Set)
@@ -577,33 +607,72 @@ end
 -- The tether's fade is the engine's camera fade, held when finished; a fade from where it stands to 0, or
 -- StopCameraFade, lifts it (RE-P047). A screen that is not faded is left alone: a fade that starts at 1
 -- would flash it black (0.6.4).
--- Fades this PC's view back in: the screen's own fade (FadeInScreen, RE-P067) when the mark says it is faded
--- or Force asks, and the camera's.
-local function FadeIn(PC, Force)
-    local Screen = (Force or Fade.screenAt) and Cdo(PATH.screen) or nil
-    local Also = ""
-    if Screen and pcall(function() Screen:FadeInScreen(PC, 0.5, 0, { R = 0, G = 0, B = 0, A = 1 }) end) then
-        Fade.screenAt, Also = nil, ", FadeInScreen"
+-- Fades this PC's view back in: the camera's, and with Screen the screen's own fade too (FadeInScreen,
+-- RE-P067), which has no getter: the mod knows it only from its own mark. Ok only when every part that was
+-- tried worked (0.9.6). One try clears the mark either way, so a failing call is not repeated every 2 s.
+local function FadeIn(PC, Screen)
+    local Also, ScreenOk = "", true
+    if Screen then
+        local Lib = Cdo(PATH.screen)
+        local Err = "HMQScreenBlueprintLibrary not found"
+        if Lib then ScreenOk, Err = pcall(function() Lib:FadeInScreen(PC, 0.5, 0, { R = 0, G = 0, B = 0, A = 1 }) end) else ScreenOk = false end
+        Also = ScreenOk and ", FadeInScreen" or (", FadeInScreen FAILED: " .. tostring(Err))
+        Fade.screenAt, Fade.screenCause = nil, nil
     end
     local Manager = Attempt(function() return PC.PlayerCameraManager end)
-    if not Valid(Manager) then return Also ~= "", "no camera manager" .. Also end
+    if not Valid(Manager) then return Screen and ScreenOk, "no camera manager" .. Also end
     local Amount = Attempt(function() return tonumber(Manager.FadeAmount) end)
-    if Amount ~= nil and Amount <= 0.01 then return true, "the camera was not faded" .. Also end
+    if Amount ~= nil and Amount <= 0.01 then return ScreenOk, "the camera was not faded" .. Also end
     if Amount ~= nil then
         if pcall(function() Manager:StartCameraFade(Amount, 0.0, 0.3, { R = 0, G = 0, B = 0, A = 1 }, false, false) end) then
-            return true, string.format("StartCameraFade from %.2f", Amount) .. Also
+            return ScreenOk, string.format("StartCameraFade from %.2f", Amount) .. Also
         end
     end
     local Stopped, Err = pcall(function() Manager:StopCameraFade() end)
-    return Stopped, (Stopped and "StopCameraFade" or tostring(Err)) .. Also
+    return Stopped and ScreenOk, (Stopped and "StopCameraFade" or tostring(Err)) .. Also
 end
 
--- A ride or an instant transition running on this PC's copy of any Tower elevator (RE-P066, RE-P067).
-function Fade.Busy()
-    for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
-        if Valid(Attempt(function() return E.RoutePlayer end)) or Attempt(function() return E.InstantTransitionActive end) == true then
-            return true
-        end
+-- What the game is moving on this PC: a ride or an instant transition on its copy of any Tower elevator
+-- (RE-P066, RE-P067), or Pawn's cinematic mode. Read from the elevators noted at their begin play, never a
+-- search (0.9.6). Its name, or nil.
+function Fade.Moving(Pawn)
+    local What = Fade.Transition()
+    if What then return What end
+    Found.Each("elevator", function(E)
+        if not What and Valid(Attempt(function() return E.RoutePlayer end)) then What = "an elevator ride" end
+    end)
+    if not What and Pawn and Attempt(function() return Pawn.bCinematicMode end) == true then What = "a cinematic" end
+    return What
+end
+
+-- An instant transition running on any elevator copy here (a Pylioid portal's, RE-P067), or nil.
+function Fade.Transition()
+    local What = nil
+    Found.Each("elevator", function(E)
+        if not What and Attempt(function() return E.InstantTransitionActive end) == true then What = "an instant transition" end
+    end)
+    return What
+end
+
+-- The same as a wait, for Who ("the follow", "the fade-in", "the 8 s lift"): what has gone on for
+-- Core.BUSY_STALE_SECONDS is taken as a leftover whose end was skipped, and waited for no more, so nothing is
+-- held off for ever (0.9.6). Each waiter keeps its own count, as each asks with or without the cinematic, and
+-- a count starts again when what runs changes or the waiter has not asked for a while (a new wait).
+function Fade.Busy(Now, Pawn, Who)
+    local What = Fade.Moving(Pawn)
+    if not What then
+        Fade.waits[Who] = nil
+        return false
+    end
+    local W = Fade.waits[Who]
+    if not W or W.what ~= What or Now - W.at > 3 then W = { since = Now, stale = false, what = What } end
+    W.at = Now
+    Fade.waits[Who] = W
+    if not Core.BusyStale(W.since, Now) then return true end
+    if not W.stale then
+        W.stale = true
+        Event(string.format("%s has run on this PC for %d s: taken as a leftover, %s no longer waits for it", What,
+            Core.BUSY_STALE_SECONDS, tostring(Who)))
     end
     return false
 end
@@ -638,8 +707,11 @@ local function FadeTick(Now, PC, TetherState)
     local P = Fade.pending
     if P and (G.biomeState == Core.RUNNING or Now - P.since > 10) then
         Fade.pending = nil
-        local Ok, How = FadeIn(PC)
-        local Released = (G.role == "guest" and not Fade.Busy()) and Fade.Unhold(PC) or nil
+        local Key = P.seen == "the go key"
+        -- The screen's own fade only at the go key and while its mark is up: on a clear screen it flashes black.
+        local Ok, How = FadeIn(PC, Key and Fade.screenAt ~= nil)
+        -- A hold: at the go key, or when it can be the mod's own (ride_held); a cinematic of the game's is its own.
+        local Released = (G.role == "guest" and (Key or Fade.ourHold) and not Fade.Busy(Now, nil, "the fade-in")) and Fade.Unhold(PC) or nil
         Event("fade in (" .. tostring(P.seen) .. "): " .. (Ok and "done, " or "FAILED, ") .. tostring(How) .. (Released and ("; " .. Released) or ""))
     end
 end
@@ -778,26 +850,119 @@ local function DownTick(PC, Other)
     Down.partner = State or 0
 end
 
+-- What the mod finds of the game's actors (0.9.6) -----------------------------------------------------------
+-- No search of the game's objects runs on a timer: each one goes through every object in memory, and on the
+-- guest's PC several a second made the game lag hard (the third two-player run). The actors are noted when
+-- they begin play, which the game runs on its game thread each time their room is shown (RE-P069), through
+-- hooks on four Blueprint functions:
+-- * BP_MistElevatorNode_C's ReceiveBeginPlay, which both Tower elevator classes and the Tower's door call
+--   first; loaded with the player controller;
+-- * BP_BaseTrigger_C's, which is the biome enter and load triggers' own begin play; loaded the same way;
+-- * the Pylioid portal's and Algos's own, whose classes come only with their rooms: each is looked up by its
+--   path (a lookup by name, not a search) at every poll in the Tower until it is there.
+-- A hook goes in again when its function is a new object (its class was loaded anew), and the objects that
+-- began play before a hook went in are found then, by one search of its base class (the elevators and door,
+-- or the triggers); a boss missed so is looked for once in his room (Lifts.BossTick). The door's condition is read from the
+-- door itself. Noting twice is harmless. The construction watches (NotifyOnNewObject) of 0.2.0 to 0.9.5 are
+-- gone: a streamed room is built on the loading thread, still empty (RE-P069), and they ran Lua there. Each
+-- note keeps the object's full name, and an object is used only while it still has it (0.6.4).
+
+local BEGIN = {
+    node = { path = "/Game/Gameplay/LevelDesign/BP_MistElevatorNode.BP_MistElevatorNode_C:ReceiveBeginPlay", search = "BP_MistElevatorNode_C" },
+    trigger = { path = "/Game/Gameplay/Blueprints/BP_BaseTrigger.BP_BaseTrigger_C:ReceiveBeginPlay", search = "BP_BaseTrigger_C" },
+    portal = { path = "/Game/Gameplay/Enemies/CrystalLizard/BP_TT_CrystalLizardPortal.BP_TT_CrystalLizardPortal_C:ReceiveBeginPlay", tower = true },
+    boss = { path = "/Game/Gameplay/Enemies/DLCBoss/BP_TTBoss.BP_TTBoss_C:ReceiveBeginPlay", tower = true },
+}
+-- The kind of a noted actor, by its class's name; every other class through these hooks is left alone.
+local KIND_OF = { BP_TimelessTowerElevator_C = "elevator", BP_TimelessTowerElevator_NonCombat_C = "elevator",
+    BP_MistElevatorNode_Tower_C = "door", BP_BiomeEnterTrigger_C = "enter", BP_BiomeLoadUnloadTrigger_C = "load",
+    BP_TT_CrystalLizardPortal_C = "portal", BP_TTBoss_C = "boss" }
+
+-- Notes Object under its kind; the kind, or nil. A boss's begin play is a new fight on that PC (his room shown
+-- again hides him again, RE-P068), so his record starts again; any other kind's is kept.
+function Found.Note(Object)
+    local Class = TextOf(Attempt(function() return Object:GetClass():GetFName() end))
+    local Kind = Class and KIND_OF[Class]
+    if not Kind then return nil end
+    local Address = Attempt(function() return Object:GetAddress() end)
+    local Name = NameOf(Object)
+    if not (Address and Name) or Name:find("Default__", 1, true) then return nil end
+    local Had = Found[Kind][Address]
+    if Had and Had.name == Name and Kind ~= "boss" then return Kind end
+    Found[Kind][Address] = { obj = Object, name = Name, at = os.clock() }
+    Found.new[Kind] = true
+    return Kind
+end
+
+-- F(Object, Entry, Address) for each noted Kind that is still the object it was; the others are forgotten.
+function Found.Each(Kind, F)
+    local List = Found[Kind]
+    for Address, E in pairs(List) do
+        if StillIs(E.obj, E.name) then F(E.obj, E, Address) else List[Address] = nil end
+    end
+end
+
+function Found.Count(Kind)
+    local N = 0
+    for _ in pairs(Found[Kind]) do N = N + 1 end
+    return N
+end
+
+-- At each poll: a hook that is not in is tried when its class is in memory (the Tower's two only in the
+-- Tower), and one that is in is looked at again every 2 s. A lookup by path each, no search.
+function Found.HookTick(Now)
+    for Key, B in pairs(BEGIN) do
+        if (B.fn == nil or Now - (B.checked or -1e9) >= 2) and (not B.tower or G.inTower) then
+            B.checked = Now
+            local Fn = Attempt(function() return StaticFindObject(B.path) end)
+            local Address = Valid(Fn) and Attempt(function() return Fn:GetAddress() end) or nil
+            if Address == nil then
+                B.fn = nil -- its class is not in memory (now, or any more)
+            elseif Address ~= B.fn then
+                if B.ids then pcall(UnregisterHook, B.path, B.ids[1], B.ids[2]) end
+                local Ok, Pre, Post = pcall(RegisterHook, B.path, function(Context)
+                    pcall(function() Found.Note(Context:get()) end)
+                end)
+                if Ok then
+                    B.fn, B.ids = Address, { Pre, Post }
+                    local Before = 0
+                    if B.search then
+                        for _, O in ipairs(Attempt(function() return FindAllOf(B.search) end) or {}) do
+                            if Valid(O) and Found.Note(O) then Before = Before + 1 end
+                        end
+                    end
+                    Out(nil, "hook " .. B.path .. ": true" .. (B.search and (", " .. Before .. " already there") or ""))
+                else
+                    Once("begin:" .. Key .. ":" .. tostring(Pre), "hook " .. B.path .. ": false (" .. tostring(Pre) .. "); tried again")
+                end
+            end
+        end
+    end
+end
+
+-- Whether a begin-play hook is in, which says its class is in memory.
+function Found.Hooked(Key) return BEGIN[Key].fn ~= nil end
+
+function Found.HookText()
+    local Parts = {}
+    for _, Key in ipairs({ "node", "trigger", "portal", "boss" }) do
+        Parts[#Parts + 1] = Key .. " " .. (BEGIN[Key].fn and "in" or "not in (its class is not loaded)")
+    end
+    return table.concat(Parts, ", ")
+end
+
 -- Step 2: the door and the gates ----------------------------------------------------------------------
--- The classes are Blueprints, loaded on demand: each is loaded by its object path (as MegaDebug does) and
--- then watched with NotifyOnNewObject, which needs the class in memory; the instances already there are
--- found once. Every value the mod sets is put back when its setting or the session no longer wants it.
+-- Every value the mod sets is put back when its setting or the session no longer wants it.
 
 local CLASS = {
-    condition = "/Game/Gameplay/Components/BPC_InteractConditionMultiplayer",
-    door = "/Game/Gameplay/LevelDesign/BP_MistElevatorNode_Tower",
     enter = "/Game/Gameplay/Blueprints/BP_BiomeEnterTrigger",
-    load = "/Game/Gameplay/Blueprints/BP_BiomeLoadUnloadTrigger",
     tether = "/Game/Gameplay/Blueprints/BP_BiomeTransitionTetherTrigger",
-    portal = "/Game/Gameplay/Enemies/CrystalLizard/BP_TT_CrystalLizardPortal", -- the Pylioid's (0.9.3)
 }
 local BOX_CLASS = "/Script/Engine.BoxComponent"
 local SECTION_RIDE = 2 -- E_TimelessTowerElevatorReturnMode BiomeTransition: a boss room's exit elevator (RE-P044)
 
 local Gates = {
-    seen = { condition = {}, door = {}, enter = {}, load = {}, portal = {} }, -- address -> object, from the watches
-    watched = {},     -- kind -> true once watched
-    changed = {},     -- "address:field" -> { object, field, original, gate } for every value the mod set
+    changed = {},     -- "address:field" -> { object, name, field, original, gate } for every value the mod set
     tethers = {},     -- enter trigger address -> { actor, gate, at }
     waiting = {},     -- enter trigger address -> when its gate was first seen without a known landing
     landing = nil,    -- the section ride's destination, from the boss room's exit elevator
@@ -824,66 +989,21 @@ local function ClassOf(Package)
     return nil, Why
 end
 
-local function Note(Kind, Object)
-    local Address = Attempt(function() return Object:GetAddress() end)
-    if Address and not Attempt(function() return Object:GetFullName():find("Default__", 1, true) end) then
-        Gates.seen[Kind][Address] = Object
-    end
-end
-
 local HookGateWaits -- set below: hooks that see a gate wait on its tether trigger
 
--- Watches one class. Its construction callback only notes the object: it is read later, in the poll.
-local function Watch(Kind)
-    if Gates.watched[Kind] then return true end
-    local Class, Why = ClassOf(CLASS[Kind])
-    if not Class then
-        Once("class:" .. Kind, CLASS[Kind] .. " could not be loaded (" .. tostring(Why) .. "); tried again at the next spawn")
-        return false
-    end
-    local Ok, Err = pcall(NotifyOnNewObject, ClassPath(CLASS[Kind]), function(Made) Note(Kind, Made) end)
-    if not Ok then
-        Once("watch:" .. Kind, "NotifyOnNewObject " .. ClassPath(CLASS[Kind]) .. ": " .. tostring(Err))
-        return false
-    end
-    Gates.watched[Kind] = true
-    if Kind == "enter" and HookGateWaits then HookGateWaits() end
-    for _, O in ipairs(Attempt(function() return FindAllOf(CLASS[Kind]:match("([^/]+)$") .. "_C") end) or {}) do
-        Note(Kind, O)
-    end
-    return true
-end
-
-local function WatchAll()
-    for _, Kind in ipairs({ "condition", "door", "enter", "load", "portal" }) do Watch(Kind) end
-    if Gates.watched.enter and HookGateWaits then HookGateWaits() end -- a hook that failed is tried again
-end
-
--- The watches miss the objects a streamed room brings in on some loads: in the second two-player run the
--- host's PC never saw the Tower's door, which stayed shut for co-op, while the guest's PC did. So in a session
--- one kind is also looked for by name at each gates tick (every 2 s), in turn: the door's two on both PCs,
--- the gates' triggers on the host's (0.9.2).
-function Gates.Rescan()
-    Gates.rescanAt = (Gates.rescanAt or 0) % 4 + 1
-    local Kind = ({ "condition", "door", "enter", "load" })[Gates.rescanAt]
-    if (Kind == "enter" or Kind == "load") and G.role ~= "host" then return end
-    if not Gates.watched[Kind] then
-        Watch(Kind)
-        return
-    end
-    for _, O in ipairs(Attempt(function() return FindAllOf(CLASS[Kind]:match("([^/]+)$") .. "_C") end) or {}) do
-        Note(Kind, O)
-    end
-end
-
--- Sets Object's Field to Value, keeping the original the first time, and says once whether it took.
+-- Sets Object's Field to Value, keeping the original the first time, and says once whether it took. The
+-- original is kept with the object's name, so it goes back only to that object (0.9.6).
 local function SetKept(Object, Field, Value, What, Gate, Kind)
     local Address = Attempt(function() return Object:GetAddress() end)
-    if not Address then return false end
+    local Name = NameOf(Object)
+    if not (Address and Name) then return false end
     local Now = Attempt(function() return Object[Field] end)
     if Now == Value then return true end
     local Key = Address .. ":" .. Field
-    if Gates.changed[Key] == nil then Gates.changed[Key] = { object = Object, field = Field, original = Now, gate = Gate, kind = Kind } end
+    local Had = Gates.changed[Key]
+    if Had == nil or Had.name ~= Name then
+        Gates.changed[Key] = { object = Object, name = Name, field = Field, original = Now, gate = Gate, kind = Kind }
+    end
     pcall(function() Object[Field] = Value end)
     local Back = Attempt(function() return Object[Field] end)
     Event(string.format("%s: %s %s -> %s%s", What, Field, tostring(Now), tostring(Value),
@@ -891,20 +1011,21 @@ local function SetKept(Object, Field, Value, What, Gate, Kind)
     return Back == Value
 end
 
--- Puts back every value the mod set for which Keep says no.
+-- Puts back every value the mod set for which Keep says no, to an object that is still the one it was.
 local function PutBack(Keep)
     for Key, C in pairs(Gates.changed) do
         if not Keep(C) then
-            if Valid(C.object) then pcall(function() C.object[C.field] = C.original end) end
+            if StillIs(C.object, C.name) then pcall(function() C.object[C.field] = C.original end) end
             Gates.changed[Key] = nil
         end
     end
 end
 
-local function Prune(List)
-    for Address, O in pairs(List) do
-        if not Valid(O) then List[Address] = nil end
-    end
+-- A noted enter trigger by its address, while it is still the one it was.
+local function EnterAt(Address)
+    local E = Found.enter[Address]
+    if E and StillIs(E.obj, E.name) then return E.obj end
+    return nil
 end
 
 local function Vector(V)
@@ -936,25 +1057,25 @@ local function BoxOf(Actor)
 end
 
 -- The section ride's end: the boss room's exit elevator keeps its destination focus there once it has
--- selected it (RE-P049). Read on the host while the host is in a boss room: a search of the game's
--- objects, so at most every 10 s, and only until a destination away from the elevator itself is seen.
+-- selected it (RE-P049). Read on the host while the host is in a boss room, from the noted elevators, at
+-- most every 10 s, and only until a destination away from the elevator itself is seen.
 local function NoteLanding(PC, Pawn)
     local Room = Attempt(function() return tonumber(Pawn:GetCurrentRoomIndex()) end)
     if Room == nil or Room < 0 or Room == Gates.landingRoom then return end
     if Gates.landingLooked and os.clock() - Gates.landingLooked < 10 then return end
     if not Core.IsBossRoomName(RoomName(BiomeMap(PC), Room)) then return end
     Gates.landingLooked = os.clock()
-    for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
-        if Valid(E) and tonumber(Attempt(function() return E.TransitionMode end)) == SECTION_RIDE then
+    Found.Each("elevator", function(E)
+        if Gates.landingRoom == Room then return end
+        if tonumber(Attempt(function() return E.TransitionMode end)) == SECTION_RIDE then
             local At = Vector(Attempt(function() return E.LevelGenStreamingFocus:K2_GetComponentLocation() end))
             local Here = Location(E)
             if At and Here and Core.Distance(At, Here) > 5000 then
                 Gates.landing, Gates.landingRoom = At, Room
                 Event("the section ride ends at " .. Fmt(At))
-                return
             end
         end
-    end
+    end)
 end
 
 -- Where a straggler lands at a gate, in the world: two spots 2 m either side of a floor point (RE-P052).
@@ -1101,7 +1222,7 @@ end
 -- section at once.
 local function TendGates(Now, PC, Host)
     for Address, T in pairs(Gates.tethers) do
-        local Enter = Gates.seen.enter[Address]
+        local Enter = EnterAt(Address)
         local Ours = StillIs(Enter, T.enterName)
         local IsBusy = Busy(T.actor)
         if IsBusy then T.busySince = T.busySince or Now else T.busySince = nil end
@@ -1134,14 +1255,17 @@ end
 local function GatesTick(Now, PC)
     if Now - Gates.checked < 2 then return end
     Gates.checked = Now
-    if Gates.watched.enter and not (GateHooks.finalize and GateHooks.tethered) and Now - GateHooks.tried >= 10 then HookGateWaits() end
+    -- The gate-wait hooks need the enter trigger's class, there once one is noted.
+    if next(Found.enter) and not (GateHooks.finalize and GateHooks.tethered) and Now - GateHooks.tried >= 10 then HookGateWaits() end
     local InSession = G.role == "host" or G.role == "guest"
-    for _, List in pairs(Gates.seen) do Prune(List) end
-    if InSession then Gates.Rescan() end
     local Door = Set.door and InSession
     if Door then
-        for _, C in pairs(Gates.seen.condition) do SetKept(C, "RequiresMultiplayer", true, "the Tower's door") end
-        for _, D in pairs(Gates.seen.door) do SetKept(D, "AllowMultiplePlayers", true, "the Tower's door") end
+        Found.Each("door", function(D)
+            -- Its condition is its own component, the only user of that class (RE-P069).
+            local C = Attempt(function() return D.BPC_InteractConditionMultiplayer end)
+            if Valid(C) then SetKept(C, "RequiresMultiplayer", true, "the Tower's door") end
+            SetKept(D, "AllowMultiplePlayers", true, "the Tower's door")
+        end)
     end
     local Host = G.role == "host"
     PutBack(function(C)
@@ -1150,7 +1274,7 @@ local function GatesTick(Now, PC)
         return true
     end)
     for Address, T in pairs(Gates.tethers) do -- gone with its gate, or no longer wanted
-        local Enter = Gates.seen.enter[Address]
+        local Enter = EnterAt(Address)
         local Ours = StillIs(Enter, T.enterName) -- not another trigger at a reused address
         local Mine = StillIs(T.actor, T.actorName)
         if not Mine or not Ours or not (Host and Set.gate_tether) then
@@ -1171,8 +1295,8 @@ local function GatesTick(Now, PC)
     if not Host then return end
     local Pawn = Attempt(function() return PC.Pawn end)
     if Set.gate_tether and Valid(Pawn) and G.inTower then NoteLanding(PC, Pawn) end
-    for Kind, List in pairs({ enter = Gates.seen.enter, load = Gates.seen.load }) do
-        for Address, T in pairs(List) do
+    for _, Kind in ipairs({ "enter", "load" }) do
+        Found.Each(Kind, function(T, _, Address)
             local Gate = GateOf(T)
             if Gate then
                 if Core.ClientTriggerWanted(Set.client_triggers, Gate, Kind) then
@@ -1180,24 +1304,22 @@ local function GatesTick(Now, PC)
                 end
                 if Kind == "enter" and Set.gate_tether then EnsureGateTether(PC, T, Gate, Address) end
             end
-        end
+        end)
     end
 end
 
 -- `redux_coop gates`: what this PC sees of the door and the Tower's triggers.
 local function GatesStatus(Ar)
-    Out(Ar, string.format("door: %s; gate tethers: %s; client triggers: %s; watched: %s", Set.door and "on" or "off",
-        Set.gate_tether and "on" or "off", Set.client_triggers,
-        (function() local W = {} for K in pairs(Gates.watched) do W[#W + 1] = K end table.sort(W) return table.concat(W, ", ") end)()))
-    for _, C in pairs(Gates.seen.condition) do
-        Out(Ar, "  the door's condition: RequiresMultiplayer " .. tostring(Attempt(function() return C.RequiresMultiplayer end)))
-    end
-    for _, D in pairs(Gates.seen.door) do
+    Out(Ar, string.format("door: %s; gate tethers: %s; client triggers: %s; begin-play hooks: %s", Set.door and "on" or "off",
+        Set.gate_tether and "on" or "off", Set.client_triggers, Found.HookText()))
+    Found.Each("door", function(D)
+        local C = Attempt(function() return D.BPC_InteractConditionMultiplayer end)
         Out(Ar, "  the door: AllowMultiplePlayers " .. tostring(Attempt(function() return D.AllowMultiplePlayers end)) ..
+            ", its condition's RequiresMultiplayer " .. tostring(Valid(C) and Attempt(function() return C.RequiresMultiplayer end) or "(no condition)") ..
             " at " .. Fmt(Location(D)))
-    end
-    for Kind, List in pairs({ enter = Gates.seen.enter, load = Gates.seen.load }) do
-        for Address, T in pairs(List) do
+    end)
+    for _, Kind in ipairs({ "enter", "load" }) do
+        Found.Each(Kind, function(T, _, Address)
             local Gate, Id, Config = GateOf(T)
             if Gate or (Id and Id:find("^TT")) then
                 local B = BoxOf(T)
@@ -1207,7 +1329,7 @@ local function GatesStatus(Ar)
                     B and Fmt(B.center) or "?", B and Fmt(B.extent) or "?", B and B.yaw or 0,
                     Linked and ("; tether trigger at " .. Fmt(Location(Linked.actor)) .. (Linked.waiting and ", the gate waits on it" or "")) or ""))
             end
-        end
+        end)
     end
     if Gates.landing then Out(Ar, "  the section ride ends at " .. Fmt(Gates.landing)) end
 end
@@ -1417,6 +1539,23 @@ local function ShortClassName(Class)
     return (Name:gsub("^.*[%./]", ""):gsub("_C$", ""))
 end
 
+-- A class kept across the partner's absence, as it is now (0.9.6): the kept one while it is still that class,
+-- else found again by its path, or loaded; nil when it can't be. A class unloaded in a garbage collection
+-- leaves its address free for another object, which the kept one would then be.
+function Keep.FreshClass(Class, FullName)
+    if StillIs(Class, FullName) then return Class end
+    local Path = type(FullName) == "string" and FullName:match("^%S+ (/.+)$") or nil
+    if not Path then return nil end
+    local Again = Attempt(function() return StaticFindObject(Path) end)
+    -- Loaded by its class's path, or by its Blueprint's (as ClassOf does).
+    for _, Asset in ipairs({ Path, (Path:gsub("_C$", "")) }) do
+        if StillIs(Again, FullName) then break end
+        pcall(LoadAsset, Asset)
+        Again = Attempt(function() return StaticFindObject(Path) end)
+    end
+    return StillIs(Again, FullName) and Again or nil
+end
+
 -- The gun in a character's hand as plain data, { class, className, level, traits = { { type, slot, level,
 -- goal } }, blocks = { levels } }, or nil and why. All reflected fields: no struct passes through UE4SS.
 local function ReadGun(Pawn)
@@ -1471,6 +1610,8 @@ local function GiveGun(Other, Kept)
     if #List == 0 then
         return "NOT given back (only locked traits above level 1, which the spawner's list can't hold)"
     end
+    local Class = Keep.FreshClass(Kept.class, Kept.classPath)
+    if not Class then return "NOT given back (its class " .. tostring(Kept.classPath) .. " is no longer in memory and could not be loaded)" end
     local Spawner, Why = GunSpawner(Other)
     if not Spawner then return "NOT given back (the weapon spawner: " .. Why .. ")" end
     local Tweak, Blocks = Cdo(TWEAK_CDO), Core.BlockValues(Kept.blocks)
@@ -1485,7 +1626,7 @@ local function GiveGun(Other, Kept)
             for i = 1, Core.STAT_BLOCKS do Tweak:SetTweakableValueInt(FName(STAT_VALUE .. i), Blocks[i], {}) end
             Tweak:SetTweakableValueBool(FName(STAT_OVERRIDE), true, {})
         end
-        Other:CollectWeaponClass(Kept.class, true)
+        Other:CollectWeaponClass(Class, true)
     end)
     -- Whatever happened: the list empty and the override as it was, so no other gun takes them.
     pcall(function() Spawner:Clear() end)
@@ -1507,9 +1648,20 @@ local function GiveGun(Other, Kept)
     end
     local Level = Attempt(function() return tonumber(Gun.WeaponProficiencyLevel) end)
     local Count = Attempt(function() return tonumber(Gun.TraitsRuntime:GetArrayNum()) end)
+    -- The stat blocks as the gun has them now, read back (0.9.6), and whether they were asked for at all.
+    local BlockText = ""
+    if Blocks then
+        local Got = {}
+        pcall(function()
+            local A = Gun.ReplicatedStatBlockLevels
+            for i = 1, A:GetArrayNum() do Got[i] = tostring(tonumber(A[i])) end
+        end)
+        local Want, Have = table.concat(Blocks, "/"), table.concat(Got, "/")
+        BlockText = not Tweak and (", stat blocks NOT asked for (the tweakables library was not found; it has " .. (Have ~= "" and Have or "none") .. ")")
+            or (", stat blocks " .. (Have == Want and Have or ((Have ~= "" and Have or "none") .. ", NOT the kept " .. Want)))
+    end
     return string.format("%s, level %s of %d, %s of %d traits%s%s", Kept.className, tostring(Level), Kept.level, tostring(Count),
-        #Kept.traits, Blocks and (", stat blocks " .. table.concat(Blocks, "/")) or "",
-        Failed > 0 and (" (" .. Failed .. " locked traits NOT given)") or "")
+        #Kept.traits, BlockText, Failed > 0 and (" (" .. Failed .. " locked traits NOT given)") or "")
 end
 
 local function PocketsOf(Pawn)
@@ -1545,7 +1697,7 @@ local function ReadPockets(Pawn)
             end
             if Valid(Class) and Valid(Pickup) then
                 Stacks[#Stacks + 1] = { index = i, item = Class, pickup = Pickup, count = Count,
-                    key = NameOf(Class) or ShortClassName(Class), name = ShortClassName(Class) }
+                    key = NameOf(Class) or ShortClassName(Class), pickupKey = NameOf(Pickup), name = ShortClassName(Class) }
             else
                 Unread[#Unread + 1] = (Valid(Class) and ShortClassName(Class) or "an item") .. " in pocket " .. i
             end
@@ -1575,41 +1727,63 @@ local function SaveDataIn(Pawn)
     return N ~= nil and N > 0
 end
 
--- The kept consumables into the partner's pockets, in rising pocket order; the text says how it went.
+-- The kept consumables into the partner's pockets, in rising pocket order; the text says how it went. What
+-- the new character holds already takes its pockets (0.9.6): a kept kind it holds stacks there, and any other
+-- needs a free pocket or stays out, as a kind finding none would drop the selected pocket's item.
 local function GivePockets(Other, Kept)
     local P = PocketsOf(Other)
     local Count = P and Attempt(function() return tonumber(P:GetPocketCount()) end) or nil
     if not Count then return "NOT given back (the new character's pockets can't be read)" end
     local Selected = Attempt(function() return tonumber(P.PocketIndex) end)
-    local Plan, Left = Core.PocketPlan(Kept.stacks, Count)
-    local Given, Failed = 0, nil
+    local Own = ReadPockets(Other)
+    local Held = {}
+    for _, St in ipairs(Own and Own.stacks or {}) do Held[#Held + 1] = St.key end
+    for i in ipairs(Own and Own.unread or {}) do Held[#Held + 1] = "an unread item " .. i end
+    local Plan, Left = Core.PocketPlan(Kept.stacks, Count, Held)
+    local Given, Failed, Gone = 0, nil, {}
     for _, St in ipairs(Plan) do
-        for _ = 1, St.count do
-            local Ok, Err = pcall(function() Other.Inventory:Server_CollectItem(St.pickup, St.item, nil) end)
-            if not Ok then
-                Failed = St.name .. ": " .. tostring(Err)
-                break
+        local Item, Pickup = Keep.FreshClass(St.item, St.key), Keep.FreshClass(St.pickup, St.pickupKey)
+        if not (Item and Pickup) then
+            Gone[#Gone + 1] = St.name
+        else
+            for _ = 1, St.count do
+                local Ok, Err = pcall(function() Other.Inventory:Server_CollectItem(Pickup, Item, nil) end)
+                if not Ok then
+                    Failed = St.name .. ": " .. tostring(Err)
+                    break
+                end
+                Given = Given + 1
             end
-            Given = Given + 1
         end
         if Failed then break end
     end
     local LeftOut = {}
     for _, St in ipairs(Left) do LeftOut[#LeftOut + 1] = St.name .. " x" .. St.count end
-    return string.format("%d of %d items into %d pockets%s%s%s", Given, ItemCount(Kept), Count,
+    return string.format("%d of %d items into %d pockets%s%s%s%s%s", Given, ItemCount(Kept), Count,
+        #Held > 0 and (" (" .. #Held .. " held already)") or (Own and "" or " (what it holds could not be read)"),
         #LeftOut > 0 and (" (no pocket left for: " .. table.concat(LeftOut, ", ") .. ")") or "",
+        #Gone > 0 and (" (their class is gone: " .. table.concat(Gone, ", ") .. ")") or "",
         Failed and (" (stopped at " .. Failed .. ")") or "",
         (Selected ~= nil and Selected ~= 0) and (" (the selected pocket was " .. Selected .. ", not 0: the order may differ)") or "")
 end
 
 -- The kept obolites, once the partner's save data is in (it overwrites the keys when it comes), or after
--- SAVE_DATA_WAIT_SECONDS anyway. Checked every 2 s by KeepTick.
-local function MoneyTick(Now)
+-- SAVE_DATA_WAIT_SECONDS anyway. Checked every 2 s by KeepTick. A character that goes first passes them on
+-- (0.9.6): to the same partner's next character on this connection (a level load), waiting for its save
+-- data again, or back into the snapshot for their next rejoin.
+local function MoneyTick(Now, Other)
     local Due = Keep.money
     if not Due then return end
     if not StillIs(Due.pawnObj, Due.pawnName) then
+        if Valid(Other) and PlayerNameOf(Other) == Due.name then
+            Due.pawnObj, Due.pawnName, Due.since = Other, NameOf(Other), Now
+            Out(nil, "loadout: " .. Due.name .. "'s kept obolites wait for their new character's save data")
+            return
+        end
         Keep.money = nil
-        Event("loadout: " .. Due.name .. "'s obolites NOT given back: their character went first")
+        local S = Keep.snaps[Due.name]
+        if S then S.money = math.max(tonumber(S.money) or 0, Due.amount) end
+        Event("loadout: " .. Due.name .. "'s obolites NOT given back yet: their character went first (" .. Due.amount .. " kept for their next one)")
         return
     end
     local In = SaveDataIn(Due.pawnObj)
@@ -1746,7 +1920,7 @@ local function KeepTick(Now, Pawn, Other)
         if not S.changed and S.pawnObj ~= nil and not StillIs(S.pawnObj, S.pawnName) then S.changed = true end
         if not S.newWorld and S.hostObj ~= nil and not StillIs(S.hostObj, S.hostName) then S.newWorld = true end
     end
-    MoneyTick(Now)
+    MoneyTick(Now, Present and Other or nil)
     if not Present then return end
     local Name = PlayerNameOf(Other)
     local ControllerObj = Attempt(function() return Other.Controller end)
@@ -1806,7 +1980,9 @@ local function KeepTick(Now, Pawn, Other)
     else
         Once("pockets-read:" .. tostring(Why):sub(1, 60), "loadout: the partner's consumables can't be kept: " .. tostring(Why))
     end
-    S.money = MoneyOf(Other) or S.money
+    -- Not while kept obolites wait to be given: the new character's own (0 before its save data) would
+    -- take their place (0.9.6).
+    if not (Keep.money and Keep.money.name == Name) then S.money = MoneyOf(Other) or S.money end
     Keep.current = Name
 end
 
@@ -1842,15 +2018,14 @@ local function GuestNow(Pawn)
     return { room = RoomOf(Pawn), mode = ModeOf(Pawn), downed = Attempt(function() return tonumber(Pawn.DownedState) end) }
 end
 
--- This PC's copies of a room's elevators, nearest to Pos first. A search of the game's objects, made once
--- per ride.
+-- This PC's copies of a room's elevators, nearest to Pos first, from the ones noted at their begin play.
 local function ElevatorsIn(Room, Pos)
     local List = {}
-    for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
-        if Valid(E) and tonumber(Attempt(function() return E.ElevatorRoomIndex end)) == Room then
+    Found.Each("elevator", function(E)
+        if tonumber(Attempt(function() return E.ElevatorRoomIndex end)) == Room then
             List[#List + 1] = { e = E, d = (Pos and Core.Distance(Location(E), Pos)) or 1e12 }
         end
-    end
+    end)
     table.sort(List, function(A, B) return A.d < B.d end)
     return List
 end
@@ -1864,16 +2039,25 @@ end
 -- A guest's press on a Tower elevator runs the whole ride on the host's PC for the guest's pawn, and leaves the
 -- host's copy at state 2, LOADING: the ride takes its destination off the streamer but keeps DestinationSelected,
 -- and only a room change would reset that. So:
--- * the guest's PC switches each Tower elevator copy's prompt off on that PC only, every 2 s in the Tower
---   (Interactable:SetLocalInteractionsEnabled(false); nothing is sent, and the copy still rides along);
--- * the host's PC takes a ride on an elevator of its room while the host isn't riding for the guest's, and once
---   it is over restarts that elevator with its own StartFast(), as a player entering its room does. The host
---   gets a notice. `redux_coop lift` restarts the room's elevators by hand.
-local Lifts = { off = {}, bosses = {}, checked = -1e9, near = {}, nearRoom = nil, nearAt = -1e9, watch = {}, restarted = 0, last = "nothing yet",
-    states = { [0] = "None", [1] = "Combat", [2] = "Loading", [3] = "Loaded", [4] = "NoDestination" } }
+-- * the guest's PC switches each Tower elevator copy's prompt off on that PC only, in the Tower, as each is
+--   noted and every 2 s (Interactable:SetLocalInteractionsEnabled(false); nothing is sent, and the copy still
+--   rides along);
+-- * the host's PC watches the elevators of the host's room. A ride that ends with the host still in that room
+--   was not the host's; one that held the guest's character there (the ride's effect sets ControlFlags 8 and
+--   cinematic mode on the character it carries, RE-P067) while the host's was not held is the guest's, even if
+--   the host grapples meanwhile (0.9.6). Once it is over the host's PC restarts that elevator with its own
+--   StartFast(), as a player entering its room does. The host gets a notice. `redux_coop lift` restarts the
+--   room's elevators by hand.
+local Lifts = { off = {}, checked = -1e9, near = {}, nearRoom = nil, nearAt = -1e9, watch = {}, restarted = 0, last = "nothing yet",
+    bossLooked = nil, states = { [0] = "None", [1] = "Combat", [2] = "Loading", [3] = "Loaded", [4] = "NoDestination" } }
 
 function Lifts.StateOf(E) return Attempt(function() return tonumber(E.State) end) end
 function Lifts.Riding(E) return Valid(Attempt(function() return E.RoutePlayer end)) end
+-- A character held by a ride's effect, or in a cinematic, on this PC.
+function Lifts.Held(P)
+    if not Valid(P) then return false end
+    return Attempt(function() return tonumber(P.ControlFlags) end) == 8 or Attempt(function() return P.bCinematicMode end) == true
+end
 
 function Lifts.Restart(E, Why)
     local Before = Lifts.StateOf(E)
@@ -1885,10 +2069,11 @@ function Lifts.Restart(E, Why)
     return Ok
 end
 
--- The guest's PC: no Tower elevator prompts while a guest in the Tower; given back after.
+-- The guest's PC, at each poll: no Tower elevator prompts while a guest in the Tower, each switched off as soon
+-- as it is noted and again every 2 s; given back after.
 function Lifts.GuestTick(Now)
-    if Now - Lifts.checked < 2 then return end
-    Lifts.checked = Now
+    local Fresh = Found.new.elevator
+    Found.new.elevator = nil
     if not (G.role == "guest" and G.inTower) then
         for Name, E in pairs(Lifts.off) do
             if StillIs(E, Name) then pcall(function() E.Interactable:SetLocalInteractionsEnabled(true) end) end
@@ -1896,95 +2081,175 @@ function Lifts.GuestTick(Now)
         end
         return
     end
-    Lifts.GuestCleanup(Now)
-    Lifts.BossTick(Now)
-    for _, E in ipairs(Attempt(function() return FindAllOf("BP_TimelessTowerElevator_C") end) or {}) do
-        local Name = Valid(E) and NameOf(E) or nil
-        local I = Name and Attempt(function() return E.Interactable end) or nil
+    if Now - Lifts.checked >= 2 then
+        Lifts.checked = Now
+        Fresh = true
+        Lifts.GuestCleanup(Now)
+        Lifts.BossTick(Now)
+    end
+    if not Fresh then return end
+    Found.Each("elevator", function(E, Entry)
+        local I = Attempt(function() return E.Interactable end)
         if Valid(I) and pcall(function() I:SetLocalInteractionsEnabled(false) end) then
-            Lifts.off[Name] = E
-        elseif Name then
+            Lifts.off[Entry.name] = E
+        else
             Once("lift-off", "lift: an elevator's prompt can't be switched off on this PC (no Interactable, or the call failed): the guest can still press it")
         end
-    end
+    end)
 end
 
 -- The Pylioid's portal on the guest's PC (0.9.3, RE-P067): each PC has its own, and the guest's runs an
 -- instant transition for the guest on his PC, which the follow's moves can cut short, leaving his screen black
--- and the ride's hold on him. So the guest's PC removes its own portals as they appear: the host's portal
--- carries the host, and the follow brings the guest, as after any of the host's rides.
+-- and the ride's hold on him. So the guest's PC removes its own portals as they appear (noted at their begin
+-- play, removed at the next poll): the host's portal carries the host, and the follow brings the guest, as
+-- after any of the host's rides. Only an object that is still a portal by its full name is removed, and one
+-- noted on a PC that is no guest in the Tower is forgotten at once. A portal still there after its removal
+-- (the engine refuses quietly, as for a replicated actor on a client) has its collision, which its entry needs,
+-- and its look switched off instead (0.9.6).
 function Lifts.PortalTick()
-    if not (G.role == "guest" and G.inTower) then return end
-    for Address, O in pairs(Gates.seen.portal) do
-        Gates.seen.portal[Address] = nil
-        if Valid(O) and pcall(function() O:K2_DestroyActor() end) then
-            Lifts.portals = (Lifts.portals or 0) + 1
+    if not next(Found.portal) then return end
+    local Guest = G.role == "guest" and G.inTower
+    Found.Each("portal", function(O, Entry, Address)
+        Found.portal[Address] = nil
+        if not (Guest and Entry.name:find("^BP_TT_CrystalLizardPortal_C ")) then return end
+        pcall(function() O:K2_DestroyActor() end)
+        Lifts.portals = (Lifts.portals or 0) + 1
+        if not Valid(O) then
             Event("lift: a Pylioid portal removed on this PC: the host's carries the host, and the follow brings you")
+            return
         end
-    end
+        local Off = pcall(function() O:SetActorEnableCollision(false) end)
+        pcall(function() O:SetActorHiddenInGame(true) end)
+        Event("lift: a Pylioid portal could NOT be removed on this PC; " .. (Off and "its collision and look are off instead"
+            or "its collision could not be switched off either: do not walk into it"))
+    end)
+    for Address in pairs(Found.portal) do Found.portal[Address] = nil end
 end
 
--- The guest's PC, every 2 s in the Tower: portals the watch missed, and a black screen or hold left behind.
+-- The guest's PC, every 2 s in the Tower: a black screen or hold left behind by a transition whose end was
+-- skipped (RE-P067), lifted once Core.SCREEN_STUCK_SECONDS have passed with nothing running any more, so a
+-- ride's or transition's own last steps (its teleport, its fade-in, its hold's end) always get that time (0.9.6):
+-- * only with fade_fix on, in a running section, the guest up, no game over: a load, a death and a down have
+--   blacks and holds of their own;
+-- * the black only when the mark says an instant transition raised it (FadeOutScreen's hook saw one running):
+--   a fall's or a cinematic's is the game's to lift, and on a clear screen FadeInScreen flashes black;
+-- * the hold only when it can be the mod's own (ride_held, with ride_along): without that flag the game holds
+--   the guest only for a cinematic of its own (RE-P067), and not in a boss room, where his intro can play.
+-- One try per mark: FadeIn clears it.
 function Lifts.GuestCleanup(Now)
-    for _, O in ipairs(Attempt(function() return FindAllOf("BP_TT_CrystalLizardPortal_C") end) or {}) do
-        local Address = Attempt(function() return O:GetAddress() end)
-        if Address then Gates.seen.portal[Address] = O end
-    end
-    Lifts.PortalTick()
     local PC = G.pc
-    if not Valid(PC) then return end
-    local Held = Attempt(function() return tonumber(PC.Pawn.ControlFlags) end) == 8 or Attempt(function() return PC.Pawn.bCinematicMode end) == true
+    local Pawn = Valid(PC) and Attempt(function() return PC.Pawn end) or nil
+    local Calm = Set.fade_fix and G.biomeState == Core.RUNNING and not G.gameOver and Valid(Pawn)
+        and (Attempt(function() return tonumber(Pawn.DownedState) end) or 0) == 0
+    if not Calm then
+        Fade.heldAt, Fade.quietSince = nil, nil
+        return
+    end
+    local BossRoom = Core.IsBossRoomName(RoomName(BiomeMap(PC), RoomOf(Pawn)))
+    local Held = Fade.ourHold and not BossRoom and Lifts.Held(Pawn)
     Fade.heldAt = Held and (Fade.heldAt or Now) or nil
-    local Since = Fade.screenAt
+    local ScreenAt = Fade.screenCause and Fade.screenAt or nil
+    local Since = ScreenAt
     if Fade.heldAt and (not Since or Fade.heldAt < Since) then Since = Fade.heldAt end
-    if not Core.ScreenStuck(Since, Now, Fade.Busy()) then return end
-    local Ok, How = FadeIn(PC, Fade.screenAt ~= nil)
-    local Released = Fade.Unhold(PC)
+    if not Since or Fade.Busy(Now, nil, "the 8 s lift") then
+        Fade.quietSince = nil
+        return
+    end
+    Fade.quietSince = Fade.quietSince or Now
+    if not Core.ScreenStuck(Since, Fade.quietSince, Now) then return end
+    Fade.quietSince = nil
+    local Cause = Fade.screenCause
+    local Ok, How = FadeIn(PC, ScreenAt ~= nil)
+    local Released = Fade.heldAt and Fade.Unhold(PC) or nil
     Fade.heldAt = nil
-    Event(string.format("black screen or hold for %d s with no ride or transition running: lifted (%s%s)", math.floor(Now - Since),
+    Event(string.format("%s for %d s, %d s of it with nothing running: lifted (%s%s)",
+        ScreenAt and ("black screen after " .. tostring(Cause)) or "the ride's hold", math.floor(Now - Since), Core.SCREEN_STUCK_SECONDS,
         Ok and tostring(How) or ("fade FAILED: " .. tostring(How)), Released and ("; " .. Released) or ""))
 end
 
 -- Algos on the guest's PC (0.9.4, RE-P068): every PC hides the boss at its begin play, and only its intro, which
 -- plays for whoever walks through the room's trigger, or the host's behaviour tree shows it. The guest, moved in
 -- by the follow, gets neither, so his PC shows its copy once the fight has started on the host (its replicated
--- state changed, or its health dropped). The doors open on each PC from its own copy's death animation, which
--- his never-started copy doesn't play (RE-P068 1b), so 5 s after the death, about when the host's open, his PC
--- opens them with the room's own OpenLevelDoor. Both are local and write nothing.
+-- state changed, or its health dropped). Each begin play is a fresh record, so every fight, a later section's
+-- too, is shown and opened (0.9.6). Its doors: Lifts.Doors. Both are local and write nothing. A boss whose begin
+-- play the hook missed (his room shown within a poll of his class loading) is looked for once in his room.
 function Lifts.BossTick(Now)
-    for _, B in ipairs(Attempt(function() return FindAllOf("BP_TTBoss_C") end) or {}) do
-        local Name = Valid(B) and NameOf(B) or nil
-        if Name then
-            local Rec = Lifts.bosses[Name] or {}
-            Lifts.bosses[Name] = Rec
-            local Alive = Attempt(function() return B.HealthComponent.bIsAlive end)
-            local State = Attempt(function() return tonumber(B.BossState) end)
-            local Health = Attempt(function() return tonumber(B.HealthComponent:GetHealth()) end)
-            local Max = Attempt(function() return tonumber(B.HealthComponent:GetMaxHealth()) end)
-            if Rec.first == nil then Rec.first = State end
-            local Started = (State ~= nil and State ~= Rec.first) or (Health and Max and Health < Max)
-            if Alive ~= false and not Rec.shown and Started then
-                if pcall(function() B:ShowBoss() end) then
-                    Rec.shown = true
-                    Event("boss: Algos shown on this PC (state " .. tostring(State) .. "); his intro shows him only to whoever walks through its trigger")
-                end
-            elseif Alive == false then
-                Rec.deadAt = Rec.deadAt or Now
-                if not Rec.doors and Now - Rec.deadAt >= 5 then
-                    Rec.doors = true
-                    local Opened = 0
-                    for _, L in ipairs(Attempt(function() return FindAllOf("TT_Boss_06_C") end) or {}) do
-                        if pcall(function() L:OpenLevelDoor() end) then Opened = Opened + 1 end
-                    end
-                    Event("boss: the room's doors opened on this PC (" .. Opened .. " room script(s)), 5 s after the death")
-                end
-            end
-        end
+    local PC = G.pc
+    local Pawn = Valid(PC) and Attempt(function() return PC.Pawn end) or nil
+    local Room = Pawn and RoomOf(Pawn) or nil
+    if not (Room ~= nil and Core.IsBossRoomName(RoomName(BiomeMap(PC), Room))) then
+        Lifts.bossLooked = nil
+    elseif not next(Found.boss) and Lifts.bossLooked ~= Room and Found.Hooked("boss") then -- no boss without his class
+        Lifts.bossLooked = Room
+        local B = Attempt(function() return FindFirstOf("BP_TTBoss_C") end)
+        local Kind = Valid(B) and Found.Note(B) or nil
+        Out(nil, "boss: in his room with no begin play of his seen; looked for him once: " .. (Kind and "found" or "not there"))
     end
+    Found.Each("boss", function(B, Rec)
+        local Alive = Attempt(function() return B.HealthComponent.bIsAlive end)
+        local State = Attempt(function() return tonumber(B.BossState) end)
+        local Health = Attempt(function() return tonumber(B.HealthComponent:GetHealth()) end)
+        local Max = Attempt(function() return tonumber(B.HealthComponent:GetMaxHealth()) end)
+        if Rec.first == nil then Rec.first = State end
+        local Hurt = Health ~= nil and Max ~= nil and Health < Max
+        if Hurt and not Rec.hurt then
+            Rec.hurt = true
+            Out(nil, string.format("boss: his health on this PC %.0f of %.0f: the host's fight reaches his copy here", Health, Max))
+        end
+        if Alive ~= false and not Rec.shown and ((State ~= nil and State ~= Rec.first) or Hurt) then
+            if pcall(function() B:ShowBoss() end) then
+                Rec.shown = true
+                Event("boss: Algos shown on this PC (state " .. tostring(State) .. "); his intro shows him only to whoever walks through its trigger")
+            end
+        elseif Alive == false and not Rec.doors then
+            if not Rec.deadAt then
+                Rec.deadAt = Now
+                Event(string.format("boss: Algos is dead on this PC (health %s of %s, WasBossEverFullyAlive %s, DeathTime %s)",
+                    tostring(Health), tostring(Max), tostring(Attempt(function() return B.WasBossEverFullyAlive end)),
+                    tostring(Attempt(function() return tonumber(B.DeathTime) end))))
+            end
+            Lifts.Doors(B, Rec, Now)
+        end
+    end)
 end
 
--- The host's PC: an elevator of the host's room ridden while the host isn't riding is the guest's press.
-function Lifts.HostTick(Now, Pawn)
+-- The room's doors on the guest's PC (RE-P068): each PC's room script opens its own from its boss copy's death
+-- animation, or from that copy's tick 8 s after the death; a DeathTime still at -1 says the copy is not ticked,
+-- and then neither comes. So his PC opens them with the room script's OpenLevelDoor (which only moves them and
+-- switches the script's tick on): Core.DoorWait's 5 s after the death when his copy is not ticked, about when
+-- the host's open; 9 s when it is, and only if the script's tick is still off, so the game's own opening is not
+-- played twice (0.9.6). One call at most per fight.
+function Lifts.Doors(B, Rec, Now)
+    local Wait, Ticked = Core.DoorWait(Attempt(function() return tonumber(B.DeathTime) end))
+    if Now - Rec.deadAt < Wait then return end
+    Rec.doors = true
+    local Script = Lifts.RoomScript(B)
+    if not Script then
+        Event("boss: the room's doors NOT opened on this PC: its room script was not found")
+        return
+    end
+    if Ticked and Attempt(function() return Script:IsActorTickEnabled() end) == true then
+        Event("boss: the room's doors were opened by the game itself on this PC (his copy is ticked)")
+        return
+    end
+    local Ok, Err = pcall(function() Script:OpenLevelDoor() end)
+    Event(string.format("boss: the room's doors %s on this PC, %d s after the death (%s)", Ok and "opened" or ("NOT opened (" .. tostring(Err) .. ")"),
+        Wait, Ticked and "his copy is ticked, but they were still shut" or "his copy is not ticked: DeathTime -1"))
+end
+
+-- The boss room's level script (TT_Boss_06_C): his own level's, read from it; a search only if that fails,
+-- once per fight.
+function Lifts.RoomScript(B)
+    local Level = Attempt(function() return B:GetOuter() end)
+    local Script = Valid(Level) and Attempt(function() return Level.LevelScriptActor end) or nil
+    local Name = NameOf(Script)
+    if Name and Name:find("^TT_Boss_06_C ") then return Script end
+    Script = Attempt(function() return FindFirstOf("TT_Boss_06_C") end)
+    return Valid(Script) and Script or nil
+end
+
+-- The host's PC: an elevator of the host's room ridden for the guest (Lifts' note above).
+function Lifts.HostTick(Now, Pawn, Other)
     if not (G.role == "host" and G.inTower and Valid(Pawn)) then
         Lifts.watch, Lifts.near, Lifts.nearRoom = {}, {}, nil
         return
@@ -1994,12 +2259,13 @@ function Lifts.HostTick(Now, Pawn)
     if Room ~= Lifts.nearRoom or Now - Lifts.nearAt >= 2 then
         Lifts.near, Lifts.nearRoom, Lifts.nearAt = ElevatorsIn(Room, nil), Room, Now
     end
-    local HostRiding = ModeOf(Pawn) == 0 or Ride.myRiding
+    local HostHeld = Lifts.Held(Pawn)
+    local GuestHeld = not HostHeld and Lifts.Held(Other)
     for _, N in ipairs(Lifts.near) do
         local Name = Valid(N.e) and NameOf(N.e) or nil
         if Name then
             local Go
-            Lifts.watch[Name], Go = Core.LiftStep(Lifts.watch[Name], Lifts.Riding(N.e), HostRiding, Now)
+            Lifts.watch[Name], Go = Core.LiftStep(Lifts.watch[Name], Lifts.Riding(N.e), GuestHeld, HostHeld, Now)
             if Go and Lifts.Restart(N.e, "the guest's own ride on it is over") and Valid(G.pc) then
                 Notify(G.pc, "the guest used an elevator: only the host should. It works again.")
             end
@@ -2104,6 +2370,7 @@ local HMQ_LIBRARY = "/Script/HMQGame.Default__HMQGameBlueprintLibrary"
 -- A set that fails, or reads back otherwise, is tried again every 2 s.
 local function HeldTick(Now, PC)
     local Want = Set.ride_along and Set.ride_held and G.role == "guest" and G.inTower
+    Fade.ourHold = Ride.held -- the 8 s lift releases a hold only while the mod's flag is on
     if Want == Ride.held then
         Ride.heldTried = nil
         return
@@ -2119,6 +2386,7 @@ local function HeldTick(Now, PC)
     local Word = Want and "on" or "off"
     if Ok and (Reads == Want or Reads == nil) then
         Ride.held, Ride.heldTried = Want, nil
+        Fade.ourHold = Want
         Event("ride: the game's hold on the guest during rides " .. Word .. (Reads == nil and " (the flag could not be read back)" or ""))
     else
         Ride.heldTried = Now
@@ -2626,11 +2894,20 @@ local function Poll()
     elseif WasInTower and not G.inTower then
         Event("out of the Tower (biome " .. tostring(Biome) .. ")")
     end
+    -- Into or out of the Tower: its bosses, portals and marks were the old climb's (0.9.6).
+    if G.inTower ~= WasInTower then
+        Found.boss, Found.portal, Lifts.bossLooked = {}, {}, nil
+        Fade.screenAt, Fade.screenCause, Fade.heldAt, Fade.quietSince = nil, nil, nil, nil
+    end
+    -- A section loading has blacks of its own: a mark from before it is no one's (0.9.6).
+    if BiomeState ~= nil and BiomeState ~= Core.RUNNING then Fade.screenAt, Fade.screenCause = nil, nil end
+    Found.HookTick(Now)
     -- A new cycle after a game over starts the kills again, on the guest's PC too, which begins no climb of
     -- its own; a restart keeps the Tower biome (RE-099).
     local GameState = PC and Attempt(function() return tonumber(Cdo(PATH.engineStatics):GetGameState(PC).CurrentGameState) end) or nil
     if GameState == Core.GAME_OVER or GameState == Core.RESTARTING then
         G.gameOver = true
+        Fade.screenAt, Fade.screenCause = nil, nil
     elseif GameState ~= nil and G.gameOver then
         G.gameOver = false
         if G.inTower then
@@ -2658,7 +2935,7 @@ local function Poll()
     HoldTick(Now, PC, Pawn, Other)
     Lifts.GuestTick(Now)
     Lifts.PortalTick()
-    Lifts.HostTick(Now, Pawn)
+    Lifts.HostTick(Now, Pawn, Other)
     -- An ended climb has no partner to gain until the next one begins (its play mode, if the begin's hook is not in).
     if Board.ended and Valid(PlayMode(PC)) then Board.ended = false end
     if G.inTower and InCoopNow() and not Board.ended then
@@ -2750,9 +3027,13 @@ local function RegisterGameHooks()
     -- The partner's modifiers, as the inventory's own handlers report them (0.3.1).
     Hook("/Script/Returnal.Inventory:HandleMetaModifierAdded", function(Context, _, Name) NoteModifier(Context, Name, 1) end)
     Hook("/Script/Returnal.Inventory:HandleMetaModifierRemoved", function(Context, _, Name) NoteModifier(Context, Name, -1) end)
-    -- The screen's own fade (0.9.3, RE-P067): the mark tells the fade-in to lift a black the camera's isn't.
-    Hook("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeOutScreen", function() Fade.screenAt = os.clock() end)
-    Hook("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeInScreen", function() Fade.screenAt = nil end)
+    -- The screen's own fade (0.9.3, RE-P067), which has no getter: the mark tells the fade-in to lift a black the
+    -- camera's isn't. Its cause is kept: only an instant transition's black is the mod's to lift (0.9.6).
+    Hook("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeOutScreen", function()
+        Fade.screenAt, Fade.screenCause = os.clock(), Fade.Transition()
+        if G.inTower then Out(nil, "the screen fades out" .. (Fade.screenCause and (" (" .. Fade.screenCause .. ")") or "")) end
+    end)
+    Hook("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeInScreen", function() Fade.screenAt, Fade.screenCause = nil, nil end)
 end
 
 -- The engine's classes are there from the start; ClientMessage carries the host's lines to the guest: the
@@ -2765,19 +3046,20 @@ Hook(HOOK.message, function(Context, S)
 end)
 
 -- The game's classes are not there yet when UE4SS starts the mod, so their hooks and the poll start at the
--- first pawn restart (ClientRestart), once.
-local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, function()
+-- first pawn restart (ClientRestart), once; the begin-play hooks go in at the polls (Found.HookTick).
+-- The controller restarted is this PC's own (a client call runs where its controller is local): kept, so
+-- the poll needs no search for it (0.9.6). A new pawn: a black or hold marked for the old one is no one's.
+local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, function(Context)
+    local Restarted = Attempt(function() return Context:get() end)
+    if Valid(Restarted) and IsLocal(Restarted) ~= false then G.pc = Restarted end
+    Fade.screenAt, Fade.screenCause, Fade.heldAt, Fade.quietSince = nil, nil, nil, nil
     if G.started then
-        ExecuteInGameThread(function() -- one that failed is tried again
-            pcall(RegisterGameHooks)
-            pcall(WatchAll)
-        end)
+        ExecuteInGameThread(function() pcall(RegisterGameHooks) end) -- one that failed is tried again
         return
     end
     G.started = true
     ExecuteInGameThread(function()
         pcall(RegisterGameHooks)
-        pcall(WatchAll)
         G.loop = G.loop + 1
         Loop(G.loop)
         Out(nil, "started: polling every " .. POLL_MS .. " ms")
@@ -2801,8 +3083,10 @@ local function GoNow(Ar)
 end
 
 local function Status(Ar)
-    Out(Ar, string.format("%s, untested. This PC: %s. Biome %s (state %s): %s.", Core.VERSION, tostring(G.role or "not known yet"),
+    Out(Ar, string.format("%s, partly tested. This PC: %s. Biome %s (state %s): %s.", Core.VERSION, tostring(G.role or "not known yet"),
         tostring(G.biome), tostring(G.biomeState), G.inTower and "in the Tower" or "not in the Tower"))
+    Out(Ar, string.format("found at begin play: %d elevators, %d doors, %d enter and %d load triggers, %d bosses; hooks: %s",
+        Found.Count("elevator"), Found.Count("door"), Found.Count("enter"), Found.Count("load"), Found.Count("boss"), Found.HookText()))
     Out(Ar, "tether: " .. Tether.last .. (Tether.override and (" (redux_coop tether " .. Tether.override .. ")") or "")
         .. "; your tether state: " .. tostring(G.tetherState))
     local Armed = Follow.armed
@@ -2872,9 +3156,12 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             local Released = nil
             if Valid(PC) then
                 Done, How = FadeIn(PC, true)
-                if not Fade.Busy() then Released = Fade.Unhold(PC) end
+                -- A hold only on the guest's PC, where the mod's flag can leave one: the host's or a lone player's
+                -- is the game's own (a death, a cinematic), and his character the one that counts (0.9.6).
+                if G.role == "guest" then Released = Fade.Unhold(PC) end
             end
-            Out(Ar, "fade in: " .. (Done and "done, " or "FAILED, ") .. tostring(How) .. (Released and ("; " .. Released) or ""))
+            Out(Ar, "fade in: " .. (Done and "done, " or "FAILED, ") .. tostring(How) .. (Released and ("; " .. Released) or "")
+                .. ((Valid(PC) and G.role ~= "guest") and "; a hold is left to the game on this PC" or ""))
         elseif Word == "tether" and (Arg == "off" or Arg == "game" or Arg == "auto") then
             Tether.override = Arg ~= "auto" and Arg or nil
             TetherTick(os.clock(), true)
@@ -2931,6 +3218,6 @@ if (Set.mark_key == Set.go_key and Set.mark_modifier == Set.go_modifier)
 else
     BindKey("mark key", Set.mark_key, Set.mark_modifier, function() MarkNow(nil, nil) end)
 end
-Out(nil, Core.VERSION .. " loaded, untested: tether " .. (Set.tether_off and "off in the Tower" or "left to the game") ..
+Out(nil, Core.VERSION .. " loaded, partly tested: tether " .. (Set.tether_off and "off in the Tower" or "left to the game") ..
     ", go to host " .. (Set.follow and "on" or "by hand only") .. ", black screen fix " .. (Set.fade_fix and "on" or "off") ..
     ", panel " .. (Set.panel and "on" or "off") .. "; '" .. COMMAND .. "' for the status")

@@ -503,6 +503,14 @@ return function(Core, Print)
         Check("pockets: nothing kept", #Plan == 0 and #Left == 0)
         Plan, Left = Core.PocketPlan({ { index = 0, key = "Resin", count = 1 } }, nil)
         Check("pockets: no pocket count read, nothing given", #Plan == 0 and #Left == 1)
+        -- What the new character holds already takes its pockets (0.9.6).
+        Plan, Left = Core.PocketPlan({ { index = 0, key = "Resin", count = 1 }, { index = 1, key = "Syringe", count = 1 } }, 2, { "Cube" })
+        Check("pockets: one held, one free pocket, one kept kind left out", #Plan == 1 and Plan[1].key == "Resin"
+            and #Left == 1 and Left[1].key == "Syringe")
+        Plan, Left = Core.PocketPlan({ { index = 0, key = "Cube", count = 2 }, { index = 1, key = "Resin", count = 1 } }, 2, { "Cube" })
+        Check("pockets: a kept kind it holds stacks there", #Plan == 2 and #Left == 0)
+        Plan, Left = Core.PocketPlan({ { index = 0, key = "Resin", count = 1 } }, 2, { "Cube", "Cube" })
+        Check("pockets: two pockets of one held kind are two pockets", #Plan == 0 and #Left == 1)
 
         Check("obolites: what is missing", Core.MoneyToGive(350, 0) == 350 and Core.MoneyToGive(350, 100) == 250)
         Check("obolites: never negative", Core.MoneyToGive(100, 350) == 0 and Core.MoneyToGive(nil, 0) == 0
@@ -526,33 +534,49 @@ return function(Core, Print)
             and Core.GunText(nil) == "none kept")
         local S = Core.Settings({ keep_weapon = false })
         Check("settings: keep_weapon", S.keep_weapon == false and Core.Settings(nil).keep_weapon == true)
-        -- A guest's own elevator ride on the host (0.9.1).
-        local Lw, Go = Core.LiftStep(nil, true, false, 10)
-        Check("lift: a ride while the host walks is the guest's", Lw and Lw.guest == true and Go == false)
-        Lw, Go = Core.LiftStep(Lw, false, false, 11)
+        -- A guest's own elevator ride on the host (0.9.1; whose ride by the held characters, 0.9.6).
+        local Lw, Go = Core.LiftStep(nil, true, false, false, 10)
+        Check("lift: a ride seen holding neither character is the guest's", Lw ~= nil and Go == false)
+        Lw, Go = Core.LiftStep(Lw, false, false, false, 11)
         Check("lift: not restarted the moment it is over", Lw ~= nil and Go == false)
-        Lw, Go = Core.LiftStep(Lw, false, false, 12.1)
+        Lw, Go = Core.LiftStep(Lw, false, false, false, 12.1)
         Check("lift: restarted a second after it is over", Lw == nil and Go == true)
-        Lw = Core.LiftStep(nil, true, true, 20)
-        Lw = Core.LiftStep(Lw, false, false, 21)
-        Lw, Go = Core.LiftStep(Lw, false, false, 23)
-        Check("lift: the host's own ride is left alone", Lw == nil and Go == false)
-        Lw = Core.LiftStep(nil, true, false, 30)
-        Lw = Core.LiftStep(Lw, true, true, 30.5)
-        Lw = Core.LiftStep(Lw, false, false, 31)
-        Go = select(2, Core.LiftStep(Lw, false, false, 33))
-        Check("lift: a ride the host joins counts as the host's", Go == false)
-        Check("lift: no ride, nothing to do", select(2, Core.LiftStep(nil, false, false, 40)) == false)
-        -- A screen left black (0.9.3).
-        Check("screen: black 8 s with nothing running is stuck", Core.ScreenStuck(10, 18, false) and not Core.ScreenStuck(10, 17.9, false))
-        Check("screen: not while a ride or transition runs", not Core.ScreenStuck(10, 30, true))
-        Check("screen: not faded, not stuck", not Core.ScreenStuck(nil, 30, false))
-        -- The follow waits for the game's own moves (0.9.4).
-        local Busy = Core.FollowBlock({ biomeState = Core.RUNNING, host = { pos = { X = 0, Y = 0, Z = 0 }, room = -1 },
-            me = { pos = { X = 0, Y = 0, Z = 0 } }, busy = true }, "key")
-        Check("follow: waits while the game moves the guest", Busy == "the game is moving you (a ride, a transition or a cinematic)", Busy)
-        Check("follow: goes once it is over", Core.FollowBlock({ biomeState = Core.RUNNING, host = { pos = { X = 0, Y = 0, Z = 0 }, room = -1 },
-            me = { pos = { X = 0, Y = 0, Z = 0 } }, busy = false }, "key") == nil)
+        Lw = Core.LiftStep(nil, true, false, true, 20)
+        Lw = Core.LiftStep(Lw, false, false, false, 21)
+        Lw, Go = Core.LiftStep(Lw, false, false, false, 23)
+        Check("lift: a ride that held the host is the host's, left alone", Lw == nil and Go == false)
+        Lw = Core.LiftStep(nil, true, true, false, 30)
+        Lw = Core.LiftStep(Lw, true, false, true, 30.5)
+        Lw = Core.LiftStep(Lw, false, false, false, 31)
+        Go = select(2, Core.LiftStep(Lw, false, false, false, 33))
+        Check("lift: a ride that held the guest stays the guest's, the host held later or not (0.9.6)", Go == true)
+        Check("lift: no ride, nothing to do", select(2, Core.LiftStep(nil, false, false, false, 40)) == false)
+        -- A screen left black (0.9.3), counted from when nothing runs any more (0.9.6).
+        Check("screen: 8 s with nothing running is stuck", Core.ScreenStuck(10, 10, 18) and not Core.ScreenStuck(10, 10, 17.9))
+        Check("screen: counted from when the ride ended, not from the black", not Core.ScreenStuck(10, 20, 27) and Core.ScreenStuck(10, 20, 28))
+        Check("screen: never while something still runs", not Core.ScreenStuck(10, nil, 60))
+        Check("screen: not faded, not stuck", not Core.ScreenStuck(nil, 10, 30))
+        Check("busy: a leftover after 20 s", Core.BusyStale(10, 30) and not Core.BusyStale(10, 29.9) and not Core.BusyStale(nil, 99))
+        -- The boss room's doors on the guest's PC (0.9.6).
+        local Wait, Ticked = Core.DoorWait(-1)
+        Check("doors: his copy not ticked (DeathTime -1), 5 s", Wait == 5 and Ticked == false)
+        Wait, Ticked = Core.DoorWait(123.5)
+        Check("doors: his copy ticked, the game's own first, the mod's look at 9 s", Wait == 9 and Ticked == true)
+        Check("doors: DeathTime unreadable counts as not ticked", Core.DoorWait(nil) == 5)
+        -- The follow waits for the game's own moves (0.9.4); a function is asked only when a move is due (0.9.6).
+        local Asked = 0
+        local function Host() return { pos = { X = 0, Y = 0, Z = 0 }, room = -1 } end
+        local Busy = Core.FollowBlock({ biomeState = Core.RUNNING, host = Host(), me = { pos = { X = 0, Y = 0, Z = 0 } },
+            busy = function() Asked = Asked + 1 return true end }, "key")
+        Check("follow: waits while the game moves the guest", Busy == "the game is moving you (a ride, a transition or a cinematic)" and Asked == 1, Busy)
+        Check("follow: goes once it is over", Core.FollowBlock({ biomeState = Core.RUNNING, host = Host(), me = { pos = { X = 0, Y = 0, Z = 0 } },
+            busy = function() return false end }, "key") == nil)
+        Core.FollowBlock({ biomeState = 1, host = Host(), me = { pos = { X = 0, Y = 0, Z = 0 } }, busy = function() Asked = Asked + 1 return true end }, "key")
+        Check("follow: not asked while an earlier reason waits", Asked == 1)
+        -- held= in the digest is the hold as it applies: only with ride_along (0.9.6).
+        Check("digest: held off without the ride-along", Core.SettingsDigest(Core.Settings(nil)):find("ride=off ride_near=%d+ held=off holds=on") ~= nil,
+            Core.SettingsDigest(Core.Settings(nil)))
+        Check("digest: held on with it", Core.SettingsDigest(Core.Settings({ ride_along = true })):find("ride=on ride_near=%d+ held=on") ~= nil)
     end
 
     return Passed, Failed
