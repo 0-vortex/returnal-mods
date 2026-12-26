@@ -7,7 +7,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.0"
+Core.VERSION = "0.10.0"
 
 -- EGunTraitType: the value a trait has in the table and in saves, and its internal name.
 Core.TRAITS = {
