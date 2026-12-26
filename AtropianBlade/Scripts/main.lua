@@ -1,6 +1,6 @@
 -- AtropianBlade: the Infinite Chaos Atropian Blade, a UE4SS Lua mod for Returnal on PC.
 --
--- This is 0.2.1, an experiment: one melee press makes up to three fast slashes (ab_blade.lua), in
+-- This is 0.3.0, an experiment: one melee press makes up to three fast slashes (ab_blade.lua), in
 -- one of three ways to compare in game: fan, hop, circle. Nothing else of the game's melee is changed.
 --
 --   F4               the move on or off (off is the game's own melee)
@@ -9,13 +9,15 @@
 --   blade on|off, blade fan|hop|circle, blade swings <1-3>, blade speed <1-4>, blade angle <0-90>,
 --   blade reach <n>, blade radius <n>, blade gap <frames>, blade camera free|locked, blade iframes on|off
 --   blade test       the self-test of the pure logic (ab_core.lua)
---   blade reload     reads settings.lua again
+--   blade reload     reads settings.lua again, with your Mods/mods-settings.lua over it
 --
 -- With probe = true in settings.lua the test probe of check 1 (ab_probe.lua) is loaded in place of
 -- the move: blade probe ...
 --
 -- Nothing is written or called in the Tower or in a daily challenge, nor for the rest of the game
 -- session once a daily challenge has been started (RE-076). The mod writes no file.
+
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
 
 local UEHelpers = require("UEHelpers")
 
@@ -211,6 +213,18 @@ end
 
 -- The settings ------------------------------------------------------------------------------------
 
+-- Raw, settings.lua's table, with this mod's section of Mods/mods-settings.lua over it.
+local function WithModsSettings(Ar, Raw)
+    local Ok, Switch = pcall(Load, "mods_switch")
+    if not Ok then
+        Out(Ar, "mods-settings.lua could not be read, so it changes nothing: " .. tostring(Switch))
+        return Raw
+    end
+    local Merged, Warnings = Switch.Settings(Raw)
+    for _, Warning in ipairs(Warnings) do Out(Ar, Warning) end
+    return Merged
+end
+
 -- A file that can't be read never switches the move on: at the start the move is off, and a reload
 -- leaves the settings as they were.
 local function ReadSettings(Ar)
@@ -220,6 +234,7 @@ local function ReadSettings(Ar)
         Out(Ar, "settings: " .. Err .. "; the settings stay as they were")
         return
     end
+    Raw = WithModsSettings(Ar, Raw)
     Game.Settings, Game.Warnings = Core.Settings(Raw)
     if Err then
         Game.Settings.enabled = false

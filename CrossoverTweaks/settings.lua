@@ -1,5 +1,6 @@
--- CrossoverTweaks settings: the console variables the mod sets once the game is up, in this order.
--- Change a number, save, then restart the game or type `crossover_tweaks on` in the console.
+-- CrossoverTweaks' shipped settings: the console variables the mod sets once the game is up, in this
+-- order. Yours go in Mods/mods-settings.lua, beside mods.txt, under CrossoverTweaks = { ... }, as a
+-- whole list that replaces this one; then restart the game or type `crossover_tweaks on` in the console.
 -- To leave a variable alone, put -- in front of its line. Every value is a guess until tested (README.md).
 -- Each line: the name and our value, then the UE4 4.25 default, the game's own value, and why ours.
 -- (ms: milliseconds per frame. Low textures: the game's texture quality set to Low.)

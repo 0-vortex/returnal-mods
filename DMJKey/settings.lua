@@ -1,4 +1,5 @@
--- DMJKey settings. Change a value, save, then type `dmj reload` in the console or restart the game.
+-- DMJKey's shipped settings. Yours go in Mods/mods-settings.lua, beside mods.txt, under
+-- DMJKey = { ... }; then type `dmj reload` in the console or restart the game.
 -- A wrong value is replaced by its default, and UE4SS.log says so.
 return {
     -- The key: one of UE4SS's key names (README.md, "Keys"). XBUTTON_ONE is the mouse's back thumb button,

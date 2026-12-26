@@ -3,7 +3,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.1.0"
+Core.VERSION = "0.2.0"
 
 -- The three abilities, by the class of the ability in each spec of the player's ability system (RE-P030).
 Core.ABILITIES = { "dash", "melee", "jump" }

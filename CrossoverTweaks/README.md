@@ -1,6 +1,6 @@
 # CrossoverTweaks
 
-Version 0.1.0. **Untested: it has never run in game, and it ships switched off.** Once the game is up, it sets twelve engine console variables for loading, level streaming, texture streaming and garbage collection, to test later against the hitches Returnal has under CrossOver on a Mac. It logs each variable's value before and after, so a test shows what really changed.
+Version 0.2.0. **Untested: it has never run in game, and it ships switched off.** Once the game is up, it sets twelve engine console variables for loading, level streaming, texture streaming and garbage collection, to test later against the hitches Returnal has under CrossOver on a Mac. It logs each variable's value before and after, so a test shows what really changed.
 
 The list of variables comes from xNestya's Returnal Stuttering Fix; the values are our own guesses (see [Credits](#credits)).
 
@@ -8,10 +8,10 @@ The list of variables comes from xNestya's Returnal Stuttering Fix; the values a
 
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `CrossoverTweaks` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
-3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
+3. Add the line `CrossoverTweaks : 1` to `Mods/mods.txt`; that makes UE4SS start it.
 4. Start the game. The first time a player character spawns (the engine's first pawn restart), `Win64/ue4ss/UE4SS.log` gets one `[CrossoverTweaks]` line per variable: the game's value, ours, the value read back, and whether it took. A variable whose value can't be read is not set, since it could not be put back.
 
-To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder. A value set through the console lasts only until the game is closed, so nothing stays behind.
+To switch it off, change that line to `CrossoverTweaks : 0`. To uninstall, delete the folder. A value set through the console lasts only until the game is closed, so nothing stays behind.
 
 ## Commands
 
@@ -19,13 +19,19 @@ Type these in the UE4SS console. The output goes to the console and to `UE4SS.lo
 
 - `crossover_tweaks`: each variable's game value (read before the mod first set it), ours, and its value now.
 - `crossover_tweaks off`: puts the game's values back for this session. Typed before the first pawn restart, it keeps the mod from setting anything this session.
-- `crossover_tweaks on`: reads `settings.lua` again and sets its values. Together with `off`, a test can compare the same place both ways in one session.
+- `crossover_tweaks on`: reads `settings.lua` and `mods-settings.lua` again and sets the values. Together with `off`, a test can compare the same place both ways in one session.
 
 No keys: the other mods and the stutter fix already use F2 and F4 to F9.
 
 ## The variables
 
-[`settings.lua`](settings.lua) holds them, one line each: the name, our value, and a comment with the UE4 default, the game's own value and why ours. Change a number there, save, then restart the game or type `crossover_tweaks on`. To leave a variable alone, put `--` in front of its line.
+[`settings.lua`](settings.lua) holds the shipped list, one line each: the name, our value, and a comment with the UE4 default, the game's own value and why ours. Your own list goes in `Mods/mods-settings.lua`, beside `mods.txt`. It replaces the shipped list whole, so name every variable you want set, as in this line that sets only one:
+
+```lua
+CrossoverTweaks = { { "s.AsyncLoadingTimeLimit", 3 } }
+```
+
+Then restart the game or type `crossover_tweaks on`.
 
 | Variable | What it does | UE4 4.25 | The game | Ours |
 |---|---|---|---|---|
@@ -73,4 +79,5 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.2.0** (26 Dec 2026): `CrossoverTweaks : 1` in `Mods/mods.txt` switches it on and `0` off, and your own list can go in `Mods/mods-settings.lua`.
 - **0.1.0** (24 Dec 2026): first version. Untested, ships switched off.

@@ -1,10 +1,10 @@
 # DMJKey
 
-Version 0.1.0. **Untested: it has never run in game.** It is in this repo, but not on Nexus.
+Version 0.2.0. **Untested: it has never run in game.** It is in this repo, but not on Nexus.
 
 One key for Returnal's DMJ: dash, melee, jump. The timing is exact, so you don't have to press the three keys in a row yourself. It's for a speedrun category where combat-heavy play meets easy mobility.
 
-The key is **off at every launch**. While it is on, a small tag, `DMJKey 0.1.0`, shows on screen, so a run's video shows that the key is in use. The key presses nothing while the tag isn't on screen.
+The key is **off at every launch**. While it is on, a small tag, `DMJKey 0.2.0`, shows on screen, so a run's video shows that the key is in use. The key presses nothing while the tag isn't on screen.
 
 ## What one press does
 
@@ -26,8 +26,10 @@ Why it works, from the game's code (returnal-save-editor RE-175, RE-176, RE-177 
 1. Set up UE4SS 4.0.0 as in the [repo README](../README.md#set-up-ue4ss-for-returnal).
 2. Back up your save folder ([repo README](../README.md#save-folders)).
 3. Copy the `DMJKey` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, so that `Mods/DMJKey/enabled.txt` and `Mods/DMJKey/Scripts/main.lua` exist. On a Mac with CrossOver that is `~/Library/Application Support/Steam/steamapps/common/Returnal/Returnal/Binaries/Win64/ue4ss/Mods/`.
-4. Put Steam in offline mode, as for all modded play, and start the game. About 2 minutes after start-up, `Win64/ue4ss/UE4SS.log` has the line `[DMJKey] 0.1.0 loaded, untested in game: key XBUTTON_ONE, off until 'dmj on'`.
+4. Put Steam in offline mode, as for all modded play, and start the game. About 2 minutes after start-up, `Win64/ue4ss/UE4SS.log` has the line `[DMJKey] 0.2.0 loaded, untested in game: key XBUTTON_ONE, off until 'dmj on'`.
 5. In a cycle, open the console (the key left of 1, or Insert) and type `dmj on`. The tag shows at the top of the screen, and the mouse's back thumb button now does DMJ.
+
+To switch it off without removing it, add `DMJKey : 0` to `Mods/mods.txt`.
 
 To uninstall, delete the `DMJKey` folder. The mod writes no files, so nothing stays behind.
 
@@ -37,7 +39,7 @@ Type these in the console. Their answers go to the console and to `UE4SS.log`, e
 
 - `dmj`: the status. On or off, the key, the timing, the tag, whether a press would go ahead now and why not, every value the key decides on, and the three abilities' specs.
 - `dmj on` and `dmj off`: the key and its tag on or off, until the game is closed.
-- `dmj reload`: reads `settings.lua` again. A new key works at once; the old one stops counting.
+- `dmj reload`: reads `settings.lua` and `mods-settings.lua` again. A new key works at once; the old one stops counting.
 - `dmj dash [ms]`: one dash press, let go after ms milliseconds (0, the default, lets go in the same tick), then measured. Needs `dmj on`, since it presses like the key.
 - `dmj jump [ms]`: the same for the jump.
 - `dmj measure [ms]`: measures your own movement for ms milliseconds (1,500 by default), so you get the same numbers for the game's own keys.
@@ -46,7 +48,13 @@ A measurement reads like this: `over 2000 u/s for 0.20 s covering 600 u; peak la
 
 ## Settings
 
-[`settings.lua`](settings.lua). Change a value, save, then type `dmj reload` or restart the game. A wrong value falls back to its default, and `UE4SS.log` says so.
+[`settings.lua`](settings.lua) holds the shipped settings. Yours go in `Mods/mods-settings.lua`, beside `mods.txt`, and an update of the mod doesn't touch them. For example:
+
+```lua
+DMJKey = { key = "MIDDLE_MOUSE_BUTTON", tag = "top-left" }
+```
+
+Then type `dmj reload` or restart the game. A wrong value falls back to its default, and `UE4SS.log` says so.
 
 | Setting | Default | What it is |
 |---|---|---|
@@ -55,7 +63,7 @@ A measurement reads like this: `over 2000 u/s for 0.20 s covering 600 u; peak la
 | `timing` | the macro's | The six steps' times, in whole milliseconds after the tick that took your press, 0 to 2,000. A release can't come before its press. Two steps with the same time come in the same tick |
 | `tag` | `"top"` | Where the tag shows: `"top"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"` |
 
-With any timing other than the macro's, the tag reads `DMJKey 0.1.0, custom timing`.
+With any timing other than the macro's, the tag reads `DMJKey 0.2.0, custom timing`.
 
 ### Keys
 
@@ -147,4 +155,5 @@ The idea and the timing come from dilirity's [returnal-dmj](https://github.com/d
 
 ## Changes
 
+- **0.2.0** (26 Dec 2026): a line `DMJKey : 0` in `Mods/mods.txt` now switches it off, and your settings can go in `Mods/mods-settings.lua`.
 - **0.1.0** (25 Dec 2026): first version. Untested, private.

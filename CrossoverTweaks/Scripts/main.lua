@@ -1,7 +1,7 @@
--- CrossoverTweaks 0.1.0 (24 Dec 2026): sets engine console variables for loading, level streaming,
+-- CrossoverTweaks 0.2.0 (26 Dec 2026): sets engine console variables for loading, level streaming,
 -- texture streaming and garbage collection once the game is up, to test later against the hitches the
 -- game has under CrossOver on a Mac. UNTESTED: it has never run in game, and it ships switched off
--- (enabled.txt.off). README.md says how to switch it on.
+-- (enabled.txt.off). `CrossoverTweaks : 1` in Mods/mods.txt switches it on.
 --
 -- The variables and our values are in settings.lua (in the mod folder), one line each with the UE4
 -- default, the game's own value and why ours. Every value is a guess until tested. The list of variables
@@ -21,15 +21,17 @@
 -- Console commands:
 --   crossover_tweaks        status: each variable's game value, ours, and its value now
 --   crossover_tweaks off    puts the game's values back (as read before the mod first set them)
---   crossover_tweaks on     reads settings.lua again and sets its values
+--   crossover_tweaks on     reads settings.lua again (or your list in Mods/mods-settings.lua) and sets the values
 --
 -- No keys: the other mods and the stutter fix use F2 and F4 to F9. No DLL, no pak, no game files; it
 -- writes no files and no save data. A value set through the console lasts until the game is closed.
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+
 local UEHelpers = require("UEHelpers")
 
 local TAG = "[CrossoverTweaks]"
-local VERSION = "0.1.0"
+local VERSION = "0.2.0"
 local COMMAND = "crossover_tweaks"
 local KISMET = "/Script/Engine.Default__KismetSystemLibrary"
 
@@ -112,9 +114,11 @@ local function ModFolder()
     return nil, "/"
 end
 
--- settings.lua's variables in its order, as { name = ..., value = ... }, then the problems with single
--- entries (each one skipped) and the file's path. nil and the reason when the file can't be used at all.
-local function LoadSettings()
+-- The variables in their list's order, as { name = ..., value = ... }, then the problems with single
+-- entries (each one skipped), the path of the file the list is from and that file's name. The list is
+-- settings.lua's, or the CrossoverTweaks one of Mods/mods-settings.lua in its place. nil and the reason
+-- when settings.lua can't be used at all.
+local function LoadSettings(Ar)
     local Folder, Sep = ModFolder()
     if not Folder then return nil, "could not find the CrossoverTweaks folder" end
     local Path = Folder .. Sep .. "settings.lua"
@@ -123,6 +127,19 @@ local function LoadSettings()
     local Ok, Result = pcall(Chunk)
     if not Ok then return nil, "error in " .. Path .. ": " .. tostring(Result) end
     if type(Result) ~= "table" then return nil, Path .. " must return a table" end
+    local From = "settings.lua"
+    local OkSwitch, Switch = pcall(require, "mods_switch")
+    if not OkSwitch then
+        Out(Ar, "mods-settings.lua could not be read, so it changes nothing: " .. tostring(Switch))
+    else
+        local Merged, Warnings, Section = Switch.Settings(Result)
+        for _, Warning in ipairs(Warnings) do Out(Ar, Warning) end
+        Result = Merged
+        if Section and Section[1] ~= nil then
+            From = "mods-settings.lua"
+            Path = Folder:match("^(.*)[/\\]") .. Sep .. From
+        end
+    end
     local List, Problems, Seen = {}, {}, {}
     for Index, Entry in ipairs(Result) do
         local Name, Value = nil, nil
@@ -139,7 +156,7 @@ local function LoadSettings()
             List[#List + 1] = { name = Name, value = Value }
         end
     end
-    return List, nil, Problems, Path
+    return List, nil, Problems, Path, From
 end
 
 local function Kismet()
@@ -196,12 +213,12 @@ end
 -- Reads settings.lua and sets each of its variables: read, set, read back, log. true when it ran; else
 -- false and whether a later try can work (no player controller yet) or not (settings.lua unusable).
 local function Apply(Ar, Why)
-    local List, Err, Problems, Path = LoadSettings()
+    local List, Err, Problems, Path, From = LoadSettings(Ar)
     if not List then
         Out(Ar, tostring(Err) .. "; nothing was set")
         return false, false
     end
-    for _, Problem in ipairs(Problems) do Out(Ar, "settings.lua: " .. Problem .. "; skipped") end
+    for _, Problem in ipairs(Problems) do Out(Ar, From .. ": " .. Problem .. "; skipped") end
     local K, PC = Kismet(), Controller()
     if not K or not PC then
         Out(Ar, "no player controller or KismetSystemLibrary yet; nothing was set")
@@ -292,8 +309,8 @@ local function Status(Ar)
     Out(Ar, VERSION .. ", untested. " .. ModeText())
     local List = State.list
     if #List == 0 then
-        local Listed, Err = LoadSettings()
-        if Listed then List = Listed else Out(Ar, tostring(Err)) end
+        local Fresh, Err = LoadSettings(Ar)
+        if Fresh then List = Fresh else Out(Ar, tostring(Err)) end
     end
     local K = Kismet()
     local Shown = {}
@@ -305,7 +322,7 @@ local function Status(Ar)
     end
     for _, Name in ipairs(State.order) do
         if not Shown[Name] then
-            Out(Ar, string.format("%s: game %s, no longer in settings.lua, now %s", Name, Format(State.game[Name]),
+            Out(Ar, string.format("%s: game %s, no longer listed, now %s", Name, Format(State.game[Name]),
                 Show(K and Read(K, Name) or nil)))
         end
     end
@@ -361,11 +378,11 @@ local OkRestart, ErrRestart = pcall(RegisterHook, "/Script/Engine.PlayerControll
 end)
 if not OkRestart then Out(nil, "hook ClientRestart failed: " .. tostring(ErrRestart)) end
 
-local Listed, ListErr, ListProblems = LoadSettings()
+local Listed, ListErr, ListProblems, _, ListFrom = LoadSettings(nil)
 if Listed then
-    Out(nil, string.format("%s loaded, untested: %d console variables in settings.lua, set at the first pawn restart; '%s' for status, '%s off' puts the game's values back",
-        VERSION, #Listed, COMMAND, COMMAND))
-    for _, Problem in ipairs(ListProblems) do Out(nil, "settings.lua: " .. Problem .. "; skipped") end
+    Out(nil, string.format("%s loaded, untested: %d console variables in %s, set at the first pawn restart; '%s' for status, '%s off' puts the game's values back",
+        VERSION, #Listed, ListFrom, COMMAND, COMMAND))
+    for _, Problem in ipairs(ListProblems) do Out(nil, ListFrom .. ": " .. Problem .. "; skipped") end
 else
     Out(nil, VERSION .. " loaded, untested: " .. tostring(ListErr) .. "; nothing will be set")
 end

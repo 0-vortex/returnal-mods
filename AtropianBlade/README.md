@@ -1,4 +1,4 @@
-# AtropianBlade 0.2.1: the triple slash, three ways
+# AtropianBlade 0.3.0: the triple slash, three ways
 
 An experiment for Returnal on PC (UE4SS 4.0.0). One melee press makes up to three fast slashes. Nothing else of the game's melee is changed: not its cooldown, not its items. In the air the game allows one slash a jump; while a move runs it allows the move's three, and then its own number is back.
 
@@ -38,7 +38,17 @@ Open UE4SS's console and type `blade` for the status. Each of these changes one 
 | `blade camera locked`, `blade camera free` | whether the view turns with each slash. After a fan it comes back; after a hop or a circle it stays on the last enemy |
 | `blade iframes off`, `blade iframes on` | whether you can be hurt during the move |
 
-`settings.lua` holds the values the game starts with. `blade reload` reads it again; `enabled`, `keys` and `probe` count only when the game starts. If the file has a mistake in it, the move starts switched off, and a reload changes nothing.
+`settings.lua` holds the shipped settings. Yours go in `Mods/mods-settings.lua`, beside `mods.txt`, and an update of the mod doesn't touch them. For example:
+
+```lua
+AtropianBlade = { mode = "hop", speed = 3 }
+```
+
+`blade reload` reads both files again; `enabled`, `keys` and `probe` count only when the game starts. If `settings.lua` has a mistake in it, the move starts switched off, and a reload changes nothing. If `mods-settings.lua` has one, the log says so and the shipped settings are used.
+
+## Switch it off
+
+To switch the mod off without removing it, add `AtropianBlade : 0` to `Mods/mods.txt`. It takes effect at the next start of the game.
 
 ## What is known and what is not
 
@@ -59,3 +69,7 @@ After a session, `UE4SS.log` has one line for each move: its mode, how many of i
 - `Scripts/ab_core.lua`: the logic that needs no game, with its checks in `Scripts/ab_tests.lua` (`blade test`).
 - `Scripts/ab_probe.lua`: the test commands of 24 Dec. `probe = true` in `settings.lua` loads them in place of the move.
 - `DESIGN.md`, `PLAN-1.md`: the earlier, larger design and the plan of the probe. Both are superseded by this experiment.
+
+## Changes
+
+- **0.3.0** (26 Dec 2026): a line `AtropianBlade : 0` in `Mods/mods.txt` now switches it off, and your settings can go in `Mods/mods-settings.lua`.

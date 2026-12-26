@@ -3,7 +3,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.2.1"
+Core.VERSION = "0.3.0"
 
 -- The three versions of the move, in the order the mode key steps through them.
 Core.MODES = { "fan", "hop", "circle" }
