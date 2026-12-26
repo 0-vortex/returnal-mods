@@ -16,7 +16,7 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [PlayerAI](PlayerAI/) | Switches the game's own automated player on and off: a developer bot in the player character that walks from room to room, picks things up and fights. It is real play, so the game saves what it does | `playerai [on\|off]` and `playerai_info` in the console |
 | [WalkTo](WalkTo/) | Its first version ran in game once and worked, but her legs didn't match her speed; the current one, not run yet, is there to fix that. Walks Selene to a point you choose, with the tool the game itself uses at the Chronosis, the co-op machine: to a mark you set, or to a position, straight or round what is in the way, at a pace you set. A cheat while it runs (no damage, unseen by enemies), so it refuses the daily challenge, the Tower and co-op | `walkto`, `walkto_mark`, `walkto_back`, `walkto_speed`, `walkto_stop` and `walkto_info` in the console |
 
-[BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
+BiomeSwitchMod, the research build TheiaFight and LayoutCheck grew out of, was retired on 26 Dec 2026, and is in the repository's history before that date.
 
 ## Set up UE4SS for Returnal
 
