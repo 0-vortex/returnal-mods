@@ -1175,7 +1175,7 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("switch: settings with a BOM", B ~= nil and B.SpeedrunKit.rules == "glitched")
         local Bad, Err = S.Parse("SpeedrunKit = {")
         Check("switch: a syntax error", Bad == nil and type(Err) == "string")
-        Bad, Err = S.Parse("os.exit()")
+        Bad, Err = S.Parse("local T = type(1)")
         Check("switch: the file can't call anything", Bad == nil and type(Err) == "string")
         local Shipped = { rules = "default", overlay = { key = "F6", size = 12 }, list = { 1, 2, 3 } }
         local M = S.Merge(Shipped, { rules = "glitched", overlay = { key = "F7" }, list = { 4 } })
