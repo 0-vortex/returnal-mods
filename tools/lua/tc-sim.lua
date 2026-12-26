@@ -575,11 +575,29 @@ Check("nothing polls before the first pawn restart", #Fake.queue == 0)
 -- The door's room is shown before the first pawn restart: its begin play comes before any hook of the mod's.
 local Condition, DoorNode = MakeDoor()
 -- On the host's PC the restart reported can be the guest's controller: not taken (0.9.6), and the poll finds
--- the local one through the viewport's world.
-Fire("/Script/Engine.PlayerController:ClientRestart", Param(Scenario == "host" and GuestPC or PC))
+-- the local one through the viewport's world. Alone, the first restart reported is also one that is not this PC's,
+-- and the viewport's world errs at its first look (the final review's M1): the start goes on all the same.
+local FirstRestart = Scenario == "host" and GuestPC or PC
+if Scenario == "solo" then
+    FirstRestart = Obj("BP_TouristPlayerController_C", nil, { IsLocalController = function() return false end })
+    local Errs = 1
+    rawget(World, "__methods").IsValid = function(Self)
+        if Errs > 0 then
+            Errs = Errs - 1
+            error("the world is not ready")
+        end
+        return rawget(Self, "__alive") ~= false
+    end
+end
+Fire("/Script/Engine.PlayerController:ClientRestart", Param(FirstRestart))
 Fake.Run(0.1)
 Check("started at the first pawn restart, polling on the game thread (0.9.7)",
     Logged("started: polling every 250 ms, on the game thread (ExecuteInGameThreadWithDelay)") ~= nil, Logged("started: polling"))
+if Scenario == "solo" then
+    Check("an error in the start's look for the controller does not stop the poll from starting, and is logged (M1)",
+        Logged("started: polling") ~= nil and Logged("TASK ERROR") == nil
+        and Logged("start: the look for this PC's controller failed (") ~= nil, Logged("TASK ERROR") or Logged("start: "))
+end
 Check("game hooks registered", Fake.hooks["/Script/Returnal.AdrenalineComponent:OnEnemyKilled"] ~= nil)
 Check("no construction watch any more (0.9.6)", next(Fake.notify) == nil)
 Fake.Run(0.3)

@@ -3604,8 +3604,12 @@ local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, Found.Counted(fu
     G.started = true
     ExecuteInGameThread(function()
         pcall(RegisterGameHooks)
-        LocalController() -- on the host's PC this restart can be the guest's controller: the local one is looked up
-        G.ApplySuit()
+        -- Each in pcall, as RegisterGameHooks is: an error in either must not keep the poll from starting (0.10.0).
+        -- On the host's PC this restart can be the guest's controller: the local one is looked up.
+        local Looked, LookErr = pcall(LocalController)
+        if not Looked then Out(nil, "start: the look for this PC's controller failed (" .. tostring(LookErr) .. "); the poll looks again") end
+        local Suited, SuitErr = pcall(G.ApplySuit)
+        if not Suited then Out(nil, "start: the partner's suit could not be set (" .. tostring(SuitErr) .. ")") end
         G.loop = G.loop + 1
         Loop(G.loop)
         Out(nil, "started: polling every " .. POLL_MS .. " ms, " .. (G.lateOk and "on the game thread (ExecuteInGameThreadWithDelay)"
