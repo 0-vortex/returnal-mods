@@ -1,8 +1,8 @@
 -- WalkTo in a simulated game (compose.yaml: docker compose run --rm wt-tests). The real
 -- WalkTo/Scripts/main.lua runs on tools/lua/fake/ue4ss.lua's stand-in for UE4SS, with a player controller,
 -- a player character and the game's cinematic AI controller made here as RE-274 reads them: a move before
--- SetPlayerController crashes the game, outside cinematic mode she gets no speed, and the engine holds the
--- stick by a flag of its own. It checks the calls a walk makes, that every way out of a walk undoes what the
+-- SetPlayerController crashes the game, outside cinematic mode she gets no speed, the engine holds the
+-- stick by a flag of its own, and her legs go by a gait that the game takes from the stick. It checks the calls a walk makes, that every way out of a walk undoes what the
 -- walk changed, that a refused walk changes nothing, that nothing is asked of an object that is gone, and
 -- the commands' words. How the game itself answers the calls is seen only in game. Exits 1 if any check fails.
 
@@ -55,7 +55,7 @@ end
 -- anything else reads freed memory. What the game destroys is not gone at once: until the garbage is collected,
 -- a minute at most, it counts as valid, its properties can be read, and a call on it runs nothing and answers zero
 -- (pendingKill). After foreign is set, another object lives at its address, and only its name and address may be
--- asked. G.stuck: writing this property runs and changes nothing.
+-- asked. G.stuck: writing this property runs and changes nothing. before: what happened to it up to now.
 local Things = 0
 local function Again(Value)
     return type(Value) == "userdata" and Value.state and Value.state.wrap() or Value
@@ -72,6 +72,7 @@ local function Thing(Name, Functions, Properties)
         if Key == "GetFullName" then return function() return State.name end end
         if Key == "GetAddress" then return function() return State.address end end
         if State.foreign then Crash(Key .. " asked of another object, " .. State.name) end
+        if State.before then State.before() end
         if Functions[Key] then
             return function(_, ...)
                 local Takes, Given = debug.getinfo(Functions[Key], "u").nparams, select("#", ...)
@@ -89,6 +90,7 @@ local function Thing(Name, Functions, Properties)
     end
     Meta.__newindex = function(_, Key, Value)
         if not Alive() or State.foreign then Crash(Key .. " written on an object that is gone, " .. State.name) end
+        if State.before then State.before() end
         MayRaise("set " .. Key)
         Record(Key .. " = " .. (type(Value) == "number" and string.format("%g", Value) or tostring(Value)))
         if G.stuck ~= Key then State.fields[Key] = Value end
@@ -122,6 +124,54 @@ local function Advance()
     end
 end
 
+-- Her gait and her legs, one frame after another up to now, as RE-183 and her animation Blueprint have them. How far
+-- the stick is pushed (G.push) is the gait it wishes for. When that wish changes, the gait follows after a delay; when
+-- it doesn't, a gait set from outside is gone in the next frame. Then her animation gets what is left: while the stick
+-- is ignored she may not move, and her legs stop; else a walk begins with walking legs, gait 3 has them run, and
+-- gait 1, not 0, has them walk again. seen: what her legs did in the frames of a walk.
+local function Frames(Pawn)
+    local State, Fields = Pawn.state, Pawn.state.fields
+    while State.frames + G.frame <= Fake.now + 1e-9 do
+        State.frames = State.frames + G.frame
+        local Player = Fields.Controller and Fields.Controller.state
+        local Held = Player ~= nil and Player.holds > 0
+        local Push = Held and 0 or G.push
+        if Player then
+            local Wish = Push >= 0.7 and 3 or Push >= 0.4 and 2 or Push > 0 and 1 or 0
+            if Fields.TargetGroundMovementType ~= Wish then
+                Fields.TargetGroundMovementType, State.timer = Wish, -1
+                State.delay = Wish == 0 and 0.04 or Fields.GroundMovementType > Wish and 0.08 or 0
+            end
+        end
+        if Fields.GroundMovementType ~= Fields.TargetGroundMovementType then
+            State.timer = State.timer < 0 and 0 or State.timer + G.frame
+            if State.timer >= State.delay then Fields.GroundMovementType = Fields.TargetGroundMovementType end
+        end
+        local Gait = Fields.GroundMovementType
+        Fields.MovementInputWorldSpace = { X = 0.6 * Push, Y = -0.8 * Push, Z = 0 }
+        Fields.CurrentPlayerStatus = { bMovementAllowed = not Held, GroundMovementType = Gait, MovementInputAndVelocityDirDiff = 3 }
+        local AI = G.ais[#G.ais]
+        if AI and AI.state.moving and State.cinematic then
+            State.legs = Held and "stopping" or Gait == 3 and "running" or (Gait == 1 or Gait == 2) and "walking"
+                or State.legs ~= "stopping" and State.legs or "walking"
+            State.seen[State.legs] = true
+        else
+            State.legs = nil
+        end
+    end
+end
+
+-- What her legs did, while a walk moved her, since this was last asked.
+local function LegsSeen()
+    local Pawn = Fake.PC.state.fields.Pawn
+    Frames(Pawn)
+    local List = {}
+    for Legs in pairs(Pawn.state.seen) do List[#List + 1] = Legs end
+    Pawn.state.seen = {}
+    table.sort(List)
+    return table.concat(List, " and ")
+end
+
 local function NewPawn()
     local Movement = Thing("TouristCharacterMovementComponent" .. LEVEL .. "Pawn.CharMoveComp", {
         IsMovingOnGround = function() return G.ground end,
@@ -133,8 +183,15 @@ local function NewPawn()
             return { X = G.pos.X, Y = G.pos.Y, Z = G.pos.Z }
         end,
         IsInCinematicMode = function() return Pawn.state.cinematic end,
-    }, { CharacterMovement = Movement })
-    Pawn.state.cinematic = false
+        MulticastSetGroundMovementType = function(Gait)
+            Record("MulticastSetGroundMovementType(" .. Gait .. ")")
+            Pawn.state.fields.GroundMovementType = Gait
+        end,
+    }, { CharacterMovement = Movement, GroundMovementType = 0, TargetGroundMovementType = 0,
+        MovementInputWorldSpace = { X = 0, Y = 0, Z = 0 },
+        CurrentPlayerStatus = { bMovementAllowed = true, GroundMovementType = 0, MovementInputAndVelocityDirDiff = 3 } })
+    Pawn.state.cinematic, Pawn.state.frames, Pawn.state.timer, Pawn.state.delay, Pawn.state.seen = false, Fake.now, 1, 0.04, {}
+    Pawn.state.before = function() Frames(Pawn) end
     G.pawns[#G.pawns + 1] = Pawn
     return Pawn
 end
@@ -201,6 +258,7 @@ local function NewAI()
             Goal.X, Goal.Y, Goal.Z = 0, 0, 0 -- UE4SS may write a reference parameter back into the table it was given
             if G.offMesh then return 0 end
             if Flat(G.pos, State.goal) <= Radius then return 1 end
+            Frames(Fake.PC.state.fields.Pawn)
             G.at, State.moving = Fake.now, true
             return 2
         end,
@@ -265,14 +323,17 @@ function print(...)
 end
 
 -- The game stands still, as when it loads: no time passes in it, and its timers run late.
-local function Stall(Seconds) Fake.now, G.at = Fake.now + Seconds, G.at + Seconds end
+local function Stall(Seconds)
+    Fake.now, G.at = Fake.now + Seconds, G.at + Seconds
+    for _, Pawn in ipairs(G.pawns) do Pawn.state.frames = Pawn.state.frames + Seconds end
+end
 
 -- A new game, 3000 units east of (0, 0, 0) in the first biome, and the mod loaded anew into it.
 local function Fresh()
     Fake.commands, Fake.queue, Fake.log, Fake.live = {}, {}, {}, {}
     G = { pos = { X = 3000, Y = 0, Z = 0 }, at = Fake.now, ground = true, orient = false, biome = 1, challenge = false,
         coop = false, bot = false, scene = false, loadable = true, calls = {}, logged = {}, loads = {}, ais = {}, pawns = {},
-        broken = {} }
+        broken = {}, frame = 1 / 60, push = 0 }
     G.class = Thing("BlueprintGeneratedClass " .. CLASS, {})
     Fake.paths[CLASS] = nil
     Fake.PC = NewPlayer()
@@ -363,6 +424,7 @@ do
     local Ok, Err = Fresh()
     Check("main.lua loads", Ok, Err)
     Check("loading the mod changes nothing in the game", Ok and #G.calls == 0 and #G.loads == 0 and #Fake.queue == 0)
+    Check("the line in the log at loading names the version, which is how the README has you check it", Logged("[WalkTo] 0.1.1 loaded"), Log())
     -- After any other answer than true the game says that it doesn't know the command (LuaMod.cpp 4.0.0).
     for _, Name in ipairs({ "walkto", "walkto_mark", "walkto_back", "walkto_speed", "walkto_stop", "walkto_info" }) do
         Check(Name .. " is a command, and answers true", Fake.commands[Name] and Fake.commands[Name](Name .. " ?", {}) == true)
@@ -371,19 +433,19 @@ do
     local Lines = Fake.Command("walkto 0 0 0") or {}
     local Order = table.concat(G.calls, " > ")
     Check("a walk makes the game's calls, with the game's arguments, in their order", Order
-        == "SetCinematicMode(true, false, false, true, false) > bOrientRotationToMovement = true > "
+        == "SetCinematicMode(true, false, false, false, false) > bOrientRotationToMovement = true > "
         .. "spawn BP_CinematicPlayerAIController_C > FinishSpawningActor > SetPlayerController > "
-        .. "CinematicMoveToLocation((0, 0, 0), 50, true)", Order)
-    Check("she is in cinematic mode and the stick is ignored while she walks",
-        Fake.PC.state.fields.Pawn.state.cinematic and Fake.PC.state.holds == 1)
+        .. "PathMoveInputScale = 0.22 > CinematicMoveToLocation((0, 0, 0), 50, true)", Order)
+    Check("she is in cinematic mode and the stick is left on while she walks",
+        Fake.PC.state.fields.Pawn.state.cinematic and Fake.PC.state.holds == 0)
     local Said = #Lines
     Fake.Run(5)
-    Check("after 5 s at the Blueprint's pace she has covered 1350 of the 3000 units", math.abs(G.pos.X - 1650) < 30, G.pos.X)
-    Fake.Run(10)
+    Check("after 5 s at her own walking pace she has covered 990 of the 3000 units", math.abs(G.pos.X - 2010) < 20, G.pos.X)
+    Fake.Run(11)
     Check("she gets to the goal", Flat(G.pos, { X = 0, Y = 0 }) < 51, G.pos.X)
     Check("the log says she arrived", Logged("arrived"), Log())
     Check("after arriving, nothing is left behind", #G.ais == 1 and LeftBehind() == nil, LeftBehind())
-    Order = table.concat(G.calls, " > ", 7)
+    Order = table.concat(G.calls, " > ", 8)
     Check("its undo comes in this order: cinematic mode, the turning, the walking controller", Has(Order,
         "SetCinematicMode(false, false, false, true, false) > bOrientRotationToMovement = false > SetLifeSpan("), Order)
     Check("the log says that the walking controller is destroyed", Logged("the walking controller: destroyed"), Log())
@@ -410,10 +472,10 @@ do
 end
 
 -- Every way out of a walk undoes what it changed, within half a second of its cause where nothing else is
--- said, and another walk can start.
-for _, Case in ipairs({
+-- said, and another walk can start. So it is with the stick left on, and with it ignored.
+for _, Stick in ipairs({ "", " nostick" }) do for _, Case in ipairs({
     { "walkto_stop", function() Say("walkto_stop") end, "stopped by walkto_stop" },
-    { "a wall that ends the move", function() G.wall = 1500 end, "ended short, 1500 units from the goal", 6 },
+    { "a wall that ends the move", function() G.wall = 1500 end, "ended short, 1500 units from the goal", 8 },
     { "a wall she pushes against for ever", function() G.wall, G.pushes, G.oneFloor, G.pos.Z = 1500, true, true, -700 end,
         "the time limit, 1500 units (and 700 down) from the goal", 60 },
     { "the walking controller gone", function() Gone(G.ais[1]) end, "the walking controller is gone" },
@@ -470,20 +532,21 @@ for _, Case in ipairs({
     { "the timer failing", function() G.broken.ExecuteInGameThreadWithDelay = true end, "ExecuteInGameThreadWithDelay failed" },
 }) do
     Fresh()
-    Say("walkto 0 0 0")
+    Say("walkto 0 0 0" .. Stick)
     Fake.Run(1)
-    local Walking = #Moves() == 1 and G.ais[1].state.moving
+    local Walking = #Moves() == 1 and G.ais[1].state.moving and Fake.PC.state.holds == (Stick == "" and 0 or 1)
     if Walking then Case[2]() end
     Fake.Run(Case[4] or 0.5)
-    Check(Case[1] .. ": nothing is left behind", Walking and LeftBehind() == nil, LeftBehind())
-    Check(Case[1] .. ": the log says how it ended", Logged(Case[3]) and not Logged("arrived"), Log())
-    Check(Case[1] .. ": every undo works, and no timer runs on", Walking and not Logged("NOT UNDONE") and #Fake.queue == 0, Log())
+    local Name = Case[1] .. Stick
+    Check(Name .. ": nothing is left behind", Walking and LeftBehind() == nil, LeftBehind())
+    Check(Name .. ": the log says how it ended", Logged(Case[3]) and not Logged("arrived"), Log())
+    Check(Name .. ": every undo works, and no timer runs on", Walking and not Logged("NOT UNDONE") and #Fake.queue == 0, Log())
     G.broken, G.wall, G.ground, G.pos, Fake.live[2] = {}, nil, true, { X = 3000, Y = 0, Z = 0 }, nil
     Possess(Fake.PC, Fake.PC.state.character or NewPawn())
-    Say("walkto 0 0 0")
+    Say("walkto 0 0 0" .. Stick)
     Fake.Run(20)
-    Check(Case[1] .. ": the next walk arrives", #Moves() == 2 and Logged("arrived") and LeftBehind() == nil, LeftBehind() or Log())
-end
+    Check(Name .. ": the next walk arrives", #Moves() == 2 and Logged("arrived") and LeftBehind() == nil, LeftBehind() or Log())
+end end
 do
     Fresh()
     Say("walkto 0 0 0")
@@ -528,15 +591,19 @@ for _, Case in ipairs({
     Fake.Run(15)
     Check(Case[1] .. ": the log says how far she got", #Moves() == 1 and Logged("] " .. Case[4]), Log())
 end
--- Once the move is over, her stick, if it was left on, takes her further until the next look. Without it, she can
--- only be that far off because something stopped her.
-for _, Case in ipairs({ { "", "ended short, 110 units from the goal" }, { " stick", "arrived, 110 units from the goal" } }) do
+-- Once the move is over, a pushed stick takes her further until the next look. With the stick idle, she can only be
+-- that far off because something stopped her.
+for _, Case in ipairs({ { "idle", 0, "ended short, 110 units from the goal" }, { "pushed", 1, "arrived, 110 units from the goal" },
+    { "not to be read", 0, "ended short, 110 units from the goal" } }) do
     Fresh()
-    Say("walkto 0 0 0" .. Case[1])
-    Fake.Run(9.95)
+    G.broken["get MovementInputWorldSpace"] = Case[1] == "not to be read" or nil
+    Say("walkto 0 0 0")
+    Fake.Run(9.9)
+    G.push = Case[2]
+    Fake.Run(0.1)
     G.ais[1].state.moving, G.pos = false, { X = 110, Y = 0, Z = 0 }
     Fake.Run(0.2)
-    Check("60 units outside the radius after a walk" .. Case[1], #Moves() == 1 and Logged("] " .. Case[2]), Log())
+    Check("60 units outside the radius with the stick " .. Case[1], #Moves() == 1 and Logged("] " .. Case[3]), Log())
 end
 do
     Fresh()
@@ -619,21 +686,25 @@ do
     os.clock = function() return Clock() - 60 end
     Fake.Run(20)
     os.clock = Clock
-    Check("nor does it spoil the times and speeds in the log", Logged("] 5 s: at (16") and Logged("270 units a second on average, 27"), Log())
+    Check("nor does it spoil the times and speeds in the log", Logged("] 5 s: at (19") and Logged("198 units a second on average, 20"), Log())
 end
 
 -- A crash leaves only the log, so between two calls there is always a line: it shows which call was the last.
 do
-    Fresh()
-    Say("walkto_speed 0.9")
-    Say("walkto 0 0 0")
-    Fake.Run(20)
-    local Shared = {}
-    for i = 2, #G.calls do
-        if G.logged[i] == G.logged[i - 1] then Shared[#Shared + 1] = G.calls[i - 1] .. " and " .. G.calls[i] end
+    for _, Case in ipairs({ { "a walk", 0.22, 20, 10 }, { "a run", 0.9, 0, 9 } }) do
+        Fresh()
+        Say("walkto_speed " .. Case[2])
+        Say("walkto 0 0 0")
+        Fake.Run(Case[3])
+        local Shared = {}
+        for i = 2, #G.calls do
+            if G.logged[i] == G.logged[i - 1] and not G.calls[i - 1]:find("^TargetGroundMovementType") then
+                Shared[#Shared + 1] = G.calls[i - 1] .. " and " .. G.calls[i]
+            end
+        end
+        Check("every call of " .. Case[1] .. " has its line in the log before the next call", #G.calls == Case[4] and #Shared == 0,
+            #G.calls .. " calls; no line between " .. table.concat(Shared, ", "))
     end
-    Check("every call of a walk has its line in the log before the next call", #G.calls == 10 and #Shared == 0,
-        #G.calls .. " calls; no line between " .. table.concat(Shared, ", "))
     Check("so has the loading of the class: from where to where", Has(G.beforeLoad, "from (3000, 0, 0) to (0, 0, 0)"), G.beforeLoad)
 end
 
@@ -648,7 +719,7 @@ do
 end
 
 -- A step that fails: the walk stops there, what was changed is undone, and the console names the call.
-for _, Case in ipairs({
+for _, Stick in ipairs({ "", " nostick" }) do for _, Case in ipairs({
     { "SetCinematicMode raising an error", "SetCinematicMode", function() G.broken.SetCinematicMode = 1 end, 0 },
     { "SetCinematicMode never working", "SetCinematicMode", function() G.broken.SetCinematicMode = true end, 0 },
     { "SetCinematicMode reaching no character", "SetCinematicMode ran", function() G.deaf = true end, 0 },
@@ -662,18 +733,19 @@ for _, Case in ipairs({
     { "a goal off the navigation mesh", "CinematicMoveToLocation: 0, failed: the goal, or with pathfinding Selene herself, is off the navigation mesh", function() G.offMesh = true end, 1 },
     { "the first timer failing", "ExecuteInGameThreadWithDelay", function() G.broken.ExecuteInGameThreadWithDelay = true end, 1 },
 }) do
+    local Name = Case[1] .. Stick
     Fresh()
     Case[3]()
-    local Text = Say("walkto 0 0 0")
-    Check(Case[1] .. ": the console names the call", Has(Text, Case[2]), Text)
-    Check(Case[1] .. ": the walk goes no further", #G.loads > 0 and #Moves() == Case[4], table.concat(G.calls, " > "))
-    Check(Case[1] .. ": nothing is left behind", #G.loads > 0 and LeftBehind() == nil, LeftBehind())
-    Check(Case[1] .. ": no timer runs", #G.loads > 0 and #Fake.queue == 0)
+    local Text = Say("walkto 0 0 0" .. Stick)
+    Check(Name .. ": the console names the call", Has(Text, Case[2]), Text)
+    Check(Name .. ": the walk goes no further", #G.loads > 0 and #Moves() == Case[4], table.concat(G.calls, " > "))
+    Check(Name .. ": nothing is left behind", #G.loads > 0 and LeftBehind() == nil, LeftBehind())
+    Check(Name .. ": no timer runs", #G.loads > 0 and #Fake.queue == 0)
     G.broken, G.deaf, G.barren, G.forgetful, G.offMesh = {}, nil, nil, nil, nil
     Say("walkto 0 0 0")
-    Fake.Run(15)
-    Check(Case[1] .. ": the next walk is not in its way", Logged("arrived") and LeftBehind() == nil, LeftBehind() or Log())
-end
+    Fake.Run(20)
+    Check(Name .. ": the next walk is not in its way", Logged("arrived") and LeftBehind() == nil, LeftBehind() or Log())
+end end
 do
     Fresh()
     G.pos = { X = 30, Y = 0, Z = 90 }
@@ -683,7 +755,7 @@ do
     Fresh()
     G.broken["get bOrientRotationToMovement"] = true
     Say("walkto 0 0 0")
-    Fake.Run(15)
+    Fake.Run(20)
     G.broken = {}
     Check("without bOrientRotationToMovement she still walks, and it is left alone",
         Logged("arrived") and LeftBehind() == nil and not Has(table.concat(G.calls), "bOrient"), Log())
@@ -734,7 +806,7 @@ do
     Check("and it is called again", #Moves() == 1 and LeftBehind() == nil, LeftBehind())
 
     Fresh()
-    Say("walkto 0 0 0")
+    Say("walkto 0 0 0 nostick")
     Fake.Run(1)
     Replace(NewPawn())
     G.broken.SetCinematicMode = 1
@@ -879,13 +951,14 @@ end
 -- The commands' words ---------------------------------------------------------------------------------
 
 for _, Case in ipairs({
-    { "walkto 100 -200 300.5", "CinematicMoveToLocation((100, -200, 300.5), 50, true)", true },
-    { "walkto 100 -200 300.5 20", "CinematicMoveToLocation((100, -200, 300.5), 20, true)", true },
-    { "walkto 100 -200 300.5 direct", "CinematicMoveToLocation((100, -200, 300.5), 50, false)", true },
-    { "walkto 100 -200 300.5 20 PATH", "CinematicMoveToLocation((100, -200, 300.5), 20, true)", true },
-    { "walkto 100 -200 300.5 20 direct stick", "CinematicMoveToLocation((100, -200, 300.5), 20, false)", false },
-    { "walkto (100, -200, 300)", "CinematicMoveToLocation((100, -200, 300), 50, true)", true },
-    { "walkto 100, -200, 300 20", "CinematicMoveToLocation((100, -200, 300), 20, true)", true },
+    { "walkto 100 -200 300.5", "CinematicMoveToLocation((100, -200, 300.5), 50, true)", false },
+    { "walkto 100 -200 300.5 20", "CinematicMoveToLocation((100, -200, 300.5), 20, true)", false },
+    { "walkto 100 -200 300.5 direct", "CinematicMoveToLocation((100, -200, 300.5), 50, false)", false },
+    { "walkto 100 -200 300.5 20 PATH", "CinematicMoveToLocation((100, -200, 300.5), 20, true)", false },
+    { "walkto 100 -200 300.5 20 direct NoStick", "CinematicMoveToLocation((100, -200, 300.5), 20, false)", true },
+    { "walkto 100 -200 300.5 nostick stick", "CinematicMoveToLocation((100, -200, 300.5), 50, true)", false },
+    { "walkto (100, -200, 300)", "CinematicMoveToLocation((100, -200, 300), 50, true)", false },
+    { "walkto 100, -200, 300 20", "CinematicMoveToLocation((100, -200, 300), 20, true)", false },
 }) do
     Fresh()
     local Text, Path = Say(Case[1]), Case[2]:find("true)", 1, true)
@@ -912,7 +985,7 @@ do
     G.pos = { X = 120.25, Y = -40.5, Z = 90 }
     Say("walkto_mark")
     Check("walkto_mark changes nothing in the game", Fake.commands.walkto_mark ~= nil and #G.calls == 0 and #Fake.queue == 0)
-    for i, Extra in ipairs({ "", " direct", " 20 stick" }) do
+    for i, Extra in ipairs({ "", " direct", " 20 nostick" }) do
         G.pos = { X = 3000, Y = 0, Z = 0 }
         Say("walkto_back" .. Extra)
         Fake.Run(20)
@@ -940,8 +1013,8 @@ do
         Check("walkto_stop with spaces after it stops the walk too: " .. Spaces, #Moves() == 1 and Logged("stopped by walkto_stop")
             and LeftBehind() == nil, Text)
     end
-    Check("walkto_stop says how far she was from the goal, and where", Logged("stopped by walkto_stop, 27")
-        and Logged(" units from the goal; she was at (27"), Log())
+    Check("walkto_stop says how far she was from the goal, and where", Logged("stopped by walkto_stop, 28")
+        and Logged(" units from the goal; she was at (28"), Log())
     G.pos.Z = 700
     Say("walkto 0 0 0")
     Text = Say("walkto_stop")
@@ -963,7 +1036,7 @@ do
     Check("walkto_speed 1 shows the pace it set", Has(Text, "1.00"), Text)
     Text = Say("walkto_back direct")
     Check("the start shows how far it is, and what the game answered", Has(Text, "2500 units") and Has(Text, "false -> true")
-        and Has(Text, "1.00 (from walkto_speed)") and Has(Text, "2, under way"), Text)
+        and Has(Text, "PathMoveInputScale 1.00") and Has(Text, "2, under way"), Text)
     Fake.Run(5)
     Text = Say("walkto_info")
     Check("the end shows how far she went, and how fast: 900 units a second, and less on average, as she stopped before the last look",
@@ -976,17 +1049,19 @@ do
     local Text
     Fresh()
     Say("walkto 0 0 0")
-    Check("without walkto_speed the Blueprint's own pace is not written", #Moves() == 1
-        and not Has(table.concat(G.calls), "PathMoveInputScale"), table.concat(G.calls, " > "))
+    Check("without walkto_speed she walks at her own walking pace, not at the Blueprint's 0.3", #Moves() == 1 and PaceNow() == 0.22, PaceNow())
+    Check("walkto_speed alone shows it, and what it is in units a second", Has(Say("walkto_speed"), "0.22 of her run, 198 units a second"),
+        Say("walkto_speed"))
     Fake.Run(1)
-    Say("walkto_speed 1")
-    Check("walkto_speed during a walk works at once", PaceNow() == 1, PaceNow())
+    Text = Say("walkto_speed 1")
+    Check("walkto_speed during a walk works at once, and says so", PaceNow() == 1 and Has(Text, "the walk under way: PathMoveInputScale 1.00"), Text)
     Fake.Run(4)
     Check("at pace 1 she covers the rest in under 4 s", Logged("arrived"), G.pos.X)
     G.pos = { X = 3000, Y = 0, Z = 0 }
     Say("walkto 0 0 0")
-    Check("walkto_speed lasts for the next walk, set before the move", PaceNow() == 1
-        and Has(table.concat(G.calls, " > "), "PathMoveInputScale = 1 > CinematicMoveToLocation"), table.concat(G.calls, " > "))
+    Check("walkto_speed lasts for the next walk, and comes before the move, as a run's gait does, the wish for it first", PaceNow() == 1
+        and Has(table.concat(G.calls, " > "), "PathMoveInputScale = 1 > TargetGroundMovementType = 3 > MulticastSetGroundMovementType(3) > "
+        .. "CinematicMoveToLocation"), table.concat(G.calls, " > "))
     Say("walkto_stop")
     Say("walkto_speed 0.65")
     Check("walkto_speed alone shows the pace", Has(Say("walkto_speed"), "0.65"))
@@ -1012,17 +1087,142 @@ do
     Fresh()
     G.wall, G.pushes = 60, true
     Text = Say("walkto 2900 0 2000")
-    Check("a goal far above counts with its height for the time limit", Has(Text, "walking, 32 s at most"), Text)
+    Check("a goal far above counts with its height for the time limit", Has(Text, "walking, 40 s at most"), Text)
     Say("walkto_speed 0.15")
     Fake.Run(50)
     Check("and so it does when the pace changes on the way", #Moves() == 1 and G.ais[1].state.moving and #Fake.queue == 1, Log())
+    Fresh()
+    G.broken["set PathMoveInputScale"] = true
+    Say("walkto_speed 1")
+    Text = Say("walkto 0 0 0")
+    Fake.Run(12)
+    Check("a pace that can't be set is said to, and she walks at the Blueprint's", Has(Text, "the pace could not be set: ") and Logged("arrived"), Log())
+    Check("and with walking legs then, whatever was asked for", LegsSeen() == "walking" and not Has(table.concat(G.calls), "GroundMovementType"),
+        table.concat(G.calls, " > "))
+end
+
+-- Her legs. The stand-in takes her gait frame by frame, as the game does (Frames), so this looks at what her legs do
+-- in every frame of a walk, not at the calls that bring it about.
+local function Gaits()
+    local Count = 0
+    for _, Call in ipairs(G.calls) do
+        if Call:find("^MulticastSetGroundMovementType") then Count = Count + 1 end
+    end
+    return Count
+end
+-- The stick is pushed this far from now on.
+local function PushTo(Far)
+    Frames(Fake.PC.state.fields.Pawn)
+    G.push = Far
+end
+do
+    Fresh()
+    local Start = Say("walkto 0 0 0")
+    Fake.Run(20)
+    local Legs = LegsSeen()
+    Check("a walk has walking legs in every frame", Logged("arrived") and Legs == "walking", Legs)
+    Check("its start shows her gait, which is idle", Has(Start, "\n[WalkTo] GroundMovementType 0\n"), Start)
+    Check("the log shows each second what her animation went by", Logged("198 units a second; stick 0.00, bMovementAllowed true, "
+        .. "GroundMovementType 0, MovementInputAndVelocityDirDiff 3"), Log())
+    Fresh()
+    Say("walkto 0 0 0 nostick")
+    Fake.Run(20)
+    Check("with the stick ignored she counts as not allowed to move, and the log shows it", Logged("arrived") and LegsSeen() == "stopping"
+        and Logged("bMovementAllowed false"), Log())
+
+    for _, PerSecond in ipairs({ 15, 20, 30, 60, 144 }) do
+        Fresh()
+        G.frame = 1 / PerSecond
+        Say("walkto_speed 1")
+        local Text = Say("walkto 0 0 0")
+        Fake.Run(5)
+        Legs = LegsSeen()
+        local At = " at " .. PerSecond .. " frames a second"
+        Check("the start of a run shows that its gait took," .. At, Has(Text, "\n[WalkTo] GroundMovementType 3\n"), Text)
+        Check("a run has running legs in every frame," .. At, Logged("arrived") and Legs == "running", Legs)
+        Check("after it her gait is idle again," .. At, Fake.PC.state.fields.Pawn.state.fields.GroundMovementType == 0 and LeftBehind() == nil,
+            LeftBehind())
+    end
+    Check("the log shows that a run's gait reached her animation", Logged("GroundMovementType 3, "), Log())
+    local Before = Gaits()
+    Fake.Run(2)
+    Check("nothing sets her gait once the walk has ended", Before > 0 and Gaits() == Before)
+
+    -- Her animation takes her for running from 375 units a second up: 0.42 of her run is 378, 0.41 is 369.
+    for _, Case in ipairs({ { "0.41", "walking" }, { "0.42", "running" } }) do
+        Fresh()
+        Say("walkto_speed " .. Case[1])
+        Say("walkto 0 0 0")
+        Fake.Run(10)
+        Legs = LegsSeen()
+        Check("at a pace of " .. Case[1] .. " she has " .. Case[2] .. " legs", Logged("arrived") and Legs == Case[2], Legs)
+    end
+
+    Fresh()
+    Say("walkto 0 0 0")
+    Fake.Run(1)
+    Say("walkto_speed 1")
+    Fake.Run(0.1)
+    LegsSeen()
+    Fake.Run(1)
+    Legs = LegsSeen()
+    Check("told to run on the way, she has running legs within 0.1 s", Legs == "running", Legs)
+    Say("walkto_speed 0.22")
+    Fake.Run(0.15)
+    LegsSeen()
+    Before = Gaits()
+    Fake.Run(1)
+    Legs = LegsSeen()
+    Check("told to walk again, she has walking legs within 0.15 s, and her gait is let be", Legs == "walking" and Gaits() == Before, Legs)
+
+    -- The player's own stick, during a walk: its gait is theirs, and leaves running legs behind.
+    Fresh()
+    Say("walkto 0 0 0")
+    Fake.Run(1)
+    PushTo(1)
+    Fake.Run(1.2)
+    Check("while the player pushes the stick, her gait is the stick's", LegsSeen() == "running and walking" and Gaits() == 0, Gaits())
+    Check("and the log shows that it is pushed", Logged("stick 1.00, bMovementAllowed true, GroundMovementType 3, "), Log())
+    PushTo(0)
+    Fake.Run(0.2)
+    LegsSeen()
+    Fake.Run(1)
+    Legs = LegsSeen()
+    Check("once it is let go she has walking legs again", Legs == "walking" and Gaits() == 1, Legs)
+
+    -- With any gait but idle the game has her do 200 units a second at least.
+    Fresh()
+    Say("walkto_speed 0.05")
+    Say("walkto 0 0 0")
+    Fake.Run(5)
+    Check("the gait of a slow walk is left alone", G.ais[1].state.moving and LegsSeen() == "walking" and Gaits() == 0, Gaits())
+
+    -- A gait that can't be set: she walks on without it, and it isn't tried twenty times a second.
+    for _, What in ipairs({ "MulticastSetGroundMovementType", "set TargetGroundMovementType", "get CurrentPlayerStatus" }) do
+        Fresh()
+        G.broken[What] = true
+        Say("walkto_speed 1")
+        local Text = Say("walkto 0 0 0")
+        Fake.Run(5)
+        local _, Times = Log():gsub("her gait could not be set", "")
+        Check(What .. " failing: she still gets there", Logged("arrived") and LeftBehind() == nil, LeftBehind() or Log())
+        Check(What .. " failing: it is said once, on the console too", Times == 1 and Has(Text, "her gait could not be set: "), Log())
+    end
+
+    -- A stick that can't be read is not one at rest.
+    Fresh()
+    G.broken["get MovementInputWorldSpace"] = true
+    Say("walkto 0 0 0")
+    Fake.Run(20)
+    Check("without MovementInputWorldSpace she still gets there, and the log says that the stick could not be read", Logged("arrived")
+        and Logged("; stick ?, bMovementAllowed true"), Log())
 end
 
 -- A scene of the game's that starts on the way: WalkTo only shows it.
 do
     Fresh()
     local Text = Say("walkto 0 0 0")
-    Check("the start shows that no scene of the game's runs", Has(Text, "IsInCinematicMode true, IsMoveInputIgnored true, IsCinematicRunning false"), Text)
+    Check("the start shows that no scene of the game's runs", Has(Text, "IsInCinematicMode true, IsMoveInputIgnored false, IsCinematicRunning false"), Text)
     Fake.Run(1)
     G.scene, G.ais[1].state.moving = true, false
     Fake.Run(0.5)
@@ -1069,7 +1269,7 @@ do
     Fresh()
     Fake.PC = nil
     Text = Say("walkto_info")
-    Check("walkto_info answers without a player, as in the main menu", Has(Text, "0.1.0") and Has(Text, "character"), Text)
+    Check("walkto_info answers without a player, as in the main menu", Has(Text, "0.1.1") and Has(Text, "character"), Text)
     Text = Say("walkto_mark")
     Check("walkto_mark without a player says so", Has(Text, "position"), Text)
     Text = Say("walkto 0 0 0")

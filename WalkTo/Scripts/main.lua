@@ -1,33 +1,39 @@
--- WalkTo 0.1.0 (26 Dec 2026): walks Selene to a chosen point with the game's own functions.
---   0.1.0: walkto, walkto_mark, walkto_back, walkto_speed, walkto_stop, walkto_info. Not run in game yet:
---          docker compose run --rm wt-tests runs it on a stand-in for UE4SS.
+-- WalkTo 0.1.1 (26 Dec 2026): walks Selene to a chosen point with the game's own functions.
+--   0.1.1: her legs match her speed: the stick stays on unless nostick is given, the pace is that of her own walk,
+--          and a fast walk has the gait of a run. Not run in game yet: docker compose run --rm wt-tests runs it on
+--          a stand-in for UE4SS.
+--   0.1.0: walkto, walkto_mark, walkto_back, walkto_speed, walkto_stop, walkto_info. Run in game once.
 --
 -- The game has a tool for this: a cinematic AI controller that moves her without taking her from the player
 -- controller (returnal-save-editor, research/reverse-engineering/README.md, RE-274). The game itself only
 -- uses it at the co-op lobby device. It works in cinematic mode alone: outside it her speed limit is 0 while
 -- the stick is idle. A walk makes these calls, prints what each one gave, and undoes them however it ends:
---   PlayerController:SetCinematicMode(true, false, false, true, false)   cinematic mode on, the stick ignored
+--   PlayerController:SetCinematicMode(true, false, false, false, false)  cinematic mode on, the stick left on
 --   CharacterMovement.bOrientRotationToMovement = true                   she faces where she goes
 --   a BP_CinematicPlayerAIController spawned, and SetPlayerController    a move without it crashes the game
+--   its PathFollowingComponent.PathMoveInputScale = the pace             a share of her run
 --   Controller:CinematicMoveToLocation(goal, radius, pathfinding), then IsCinematicMoving some 20 times a second
 --   SetCinematicMode(false, false, false, true, false), bOrientRotationToMovement as it was, SetLifeSpan(0.01)
 -- In cinematic mode the game does not catch a fall, so a walk ends once she has been off the ground for a second,
 -- in two biomes for a quarter of one.
+-- Her legs go by the stick too. While it is ignored she counts as not allowed to move, so her legs stop and start all
+-- the way: that is what nostick does. And it is idle while a walk moves her, so a run has its gait set, at its start
+-- and at every look: TargetGroundMovementType = 3, MulticastSetGroundMovementType(3). The game takes that back itself.
 --
 -- A walk is a cheat: in cinematic mode she takes no damage and enemies don't see her. All she can do then is
 -- walk and look, and no menu opens; the console does. Refused in the daily challenge, in the Tower and in
 -- co-op. Keep Steam offline and use a separate save folder (-saveddirsuffix=<name>). No hooks, no keys, and
 -- no file, save or flag writes.
 --
---   walkto X Y Z [RADIUS] [path|direct] [stick]   walk to a position
---   walkto_mark                                   keep where you stand as the mark
---   walkto_back [RADIUS] [path|direct] [stick]    walk to the mark
---   walkto_speed [PACE]                           the pace, a share of her run above 0 and up to 1; alone it shows it
---   walkto_stop                                   end the walk, and undo what a walk left behind
---   walkto_info                                   position, mark, state and the last result; changes nothing
+--   walkto X Y Z [RADIUS] [path|direct] [stick|nostick]   walk to a position
+--   walkto_mark                                           keep where you stand as the mark
+--   walkto_back [RADIUS] [path|direct] [stick|nostick]    walk to the mark
+--   walkto_speed [PACE]   the pace, a share of her run above 0 and up to 1; alone it shows it
+--   walkto_stop           end the walk, and undo what a walk left behind
+--   walkto_info           position, mark, state and the last result; changes nothing
 
 local TAG = "[WalkTo]"
-local VERSION = "0.1.0"
+local VERSION = "0.1.1"
 -- The Blueprint class. The native one, /Script/Returnal.CinematicPlayerAIController, has a pace of 0.
 local AI_ASSET = "/Game/Cinematics/BP_CinematicPlayerAIController.BP_CinematicPlayerAIController"
 local AI_CLASS = AI_ASSET .. "_C"
@@ -40,8 +46,11 @@ local BOT = "tourist__player__ai__enabled" -- the switch of the game's own bot, 
 local TOWER_BIOMES = { [13] = true, [14] = true } -- TimelessTower and TimelessTower_Open (RE-076)
 
 local RADIUS = 50       -- how near the path's end counts as there, in units; the game's own walk uses 20
-local OWN_PACE = 0.3    -- the Blueprint's PathMoveInputScale
+local OWN_PACE = 0.3    -- the Blueprint's PathMoveInputScale, which a walk keeps where its own can't be set
 local RUN_SPEED = 900   -- her speed limit in cinematic mode, units a second
+local WALK_PACE = 0.22  -- her own walk is 200 units a second, and her walking legs fit 160 to 220
+local RUN_FROM = 375    -- units a second from which her animation takes her for running (its AnimWalkSpeed)
+local WALKING, RUNNING = 1, 3 -- EGroundMovementType, her gait; 0 is idle
 local FARTHEST = 1000000 -- the engine's world ends a little past this
 local HALF_HEIGHT = 100 -- a position is the middle of her body, this far above the floor (RE-182)
 local FALL_S = 1        -- off the ground this long ends a walk: 16 m down, by the player's gravity (RE-179)
@@ -53,7 +62,7 @@ local MOST_S = 0.2      -- the most that passes for the walk between two looks, 
 local RETRY_MS, RETRIES = 1000, 5
 
 local Mark = nil -- where walkto_mark was typed
-local Pace = nil -- what walkto_speed set; nil leaves the Blueprint's own
+local Pace = WALK_PACE -- what walkto_speed set
 local Walk = nil -- the walk under way
 local Last = nil -- how the last walk ended
 -- What a walk has changed and not undone yet, in the order it is undone: { what =, undo = }. undo returns
@@ -162,6 +171,9 @@ local function Num(Value) return type(Value) == "number" and string.format("%.2f
 local function Flat(A, B) return math.sqrt((A.X - B.X) ^ 2 + (A.Y - B.Y) ^ 2) end
 local function Far(A, B) return math.sqrt(Flat(A, B) ^ 2 + (A.Z - B.Z) ^ 2) end
 
+-- How far the player pushes the stick, 0 to 1, as the game had it in the last frame; nil when it can't be read.
+local function Push(Pawn) return Attempt(function() return Flat(Pawn.MovementInputWorldSpace, { X = 0, Y = 0 }) end) end
+
 -- How far B is from A: over the ground, and in height where that matters.
 local function Gap(A, B)
     local Up = B.Z - A.Z
@@ -215,8 +227,8 @@ local function Refusal(Ar, Player, Pawn)
     if Biome == 0 then return "there is no biome yet: start a cycle first" end
     if TOWER_BIOMES[Biome] then return "this is the Tower of Sisyphus" end
     if Coop ~= false then return Coop and "this is co-op" or "could not read whether this is co-op" end
-    -- With the bot on, the game hands the path to the bot's input, which it drops while the stick is ignored: she
-    -- would stand still.
+    -- With the bot on, the game hands the path to the bot's input instead, and drops that while the stick is ignored:
+    -- with nostick she would stand still. With the stick on nobody has tried it, so it is refused too.
     if Bot then return "the game's own bot is on: " .. BOT .. " (with the mod PlayerAI, playerai off turns it off)" end
     if Cinematic ~= false then
         return Cinematic and "the game already has Selene in cinematic mode"
@@ -312,11 +324,48 @@ end
 -- The most time a walk may take: three times a straight walk at this pace, and 10 s.
 local function TimeFor(Units, Share) return 10 + 3 * Units / (RUN_SPEED * math.max(Share, 0.01)) end
 
--- The walking controller's pace, set first when Value is given, and the seconds it takes to ease into it.
-local function PaceOf(AI, Value)
-    local Follower = AI.PathFollowingComponent
-    if Value then Follower.PathMoveInputScale = Value end
-    return Follower.PathMoveInputScale, Follower.PathMoveInputScaleTransitionDuration
+-- Gives the walking controller the pace, and says what it has then. W.pace is the one she walks at.
+local function SetPace(W, AI)
+    local Ok, Share, Ease = pcall(function()
+        local Follower = AI.PathFollowingComponent
+        Follower.PathMoveInputScale = Pace
+        return Follower.PathMoveInputScale, Follower.PathMoveInputScaleTransitionDuration
+    end)
+    if not (Ok and type(Share) == "number") then return "the pace could not be set: " .. tostring(Share) end
+    W.pace = Share
+    return string.format("PathMoveInputScale %s, eased into over %s s", Num(Share), Num(Ease))
+end
+
+-- Her animation picks her legs by her gait, which the game takes from the stick: idle, while a walk moves her. So a run
+-- has its gait set here, before it starts and at every look. The gait the stick asks for (TargetGroundMovementType) is
+-- set first: as the game finds that one changed back to idle, it keeps the gait 0.04 s longer, and else it drops the
+-- gait before her animation reads it. It always ends by itself, so there is nothing to undo.
+-- Running legs, those of the player's own stick too, go on until gait 1: that is set once, when a walk is to have walking
+-- ones. Not at every look, as with any gait but idle she does 200 units a second at least.
+local function Legs(Ar, W, Pawn)
+    if W.lame then return end
+    local Ok, Err = pcall(function()
+        local Gait, Run = Pawn.CurrentPlayerStatus.GroundMovementType, W.pace * RUN_SPEED >= RUN_FROM
+        W.ran = W.ran or Gait == RUNNING
+        if not Run and (not W.ran or Gait == RUNNING) then return end
+        Gait = Run and RUNNING or WALKING
+        Pawn.TargetGroundMovementType = Gait
+        Pawn:MulticastSetGroundMovementType(Gait)
+        W.ran = Run
+    end)
+    if Ok then return end
+    W.lame = true
+    Out(Ar, "her gait could not be set: " .. tostring(Err))
+end
+
+-- What her animation went by in the last frame. Where she may not move her legs stop, and gait 3 has them run. The
+-- angle is the one between her way and the stick when it was last pushed: from 85 up it can have a run play turns.
+local function Animated(Pawn)
+    return Attempt(function()
+        local Status = Pawn.CurrentPlayerStatus
+        return string.format("stick %s, bMovementAllowed %s, GroundMovementType %s, MovementInputAndVelocityDirDiff %.0f",
+            Num(Push(Pawn)), tostring(Status.bMovementAllowed), tostring(Status.GroundMovementType), Status.MovementInputAndVelocityDirDiff)
+    end) or "CurrentPlayerStatus could not be read"
 end
 
 -- What the game says of the path, its kind and where it ends, kept in W for the walk's end: that is where she
@@ -360,9 +409,9 @@ local function Look(W)
     end
     if not Call("IsCinematicMoving", function() return AI:IsCinematicMoving() end) then
         -- It says the same whether she got there or was blocked, so the distance to the path's end decides, which
-        -- can lie beside the goal. Until the next look she slides on: a little while she brakes, further with her stick
-        -- left on.
-        local To, Slack = W.to or W.goal, W.to and not W.stick and 25 or 100
+        -- can lie beside the goal. Until the next look she slides on: a little while she brakes, further with the stick
+        -- pushed.
+        local To, Slack = W.to or W.goal, W.to and (Push(Pawn) or 0) == 0 and 25 or 100
         local There = Flat(Here, To) <= W.radius + Slack and math.abs(Here.Z - To.Z) <= HALF_HEIGHT + Slack
         return (not There and "ended short, " or W.kind == 3 and "ended short where the path ends, " or "arrived, ")
             .. Gap(W.goal, Here) .. " from the goal"
@@ -373,8 +422,10 @@ local function Look(W)
     if Seconds >= 1 then
         local Speed = (W.covered - W.toldCovered) / Seconds
         W.told, W.toldCovered, W.top = W.time, W.covered, math.max(W.top, Speed)
-        Out(nil, string.format("%.0f s: at %s, %s to go, %.0f units a second", W.time, Fmt(Here), Gap(Here, W.goal), Speed))
+        Out(nil, string.format("%.0f s: at %s, %s to go, %.0f units a second; %s", W.time, Fmt(Here), Gap(Here, W.goal), Speed,
+            Animated(Pawn)))
     end
+    Legs(nil, W, Pawn)
     return nil
 end
 
@@ -402,7 +453,7 @@ local function Begin(Ar, W, Class)
 
     Undo[#Undo + 1] = { what = "cinematic mode", undo = function() return LeaveCinematicMode(W) end }
     Out(Ar, "before: " .. Holds(Player, Pawn))
-    Call("SetCinematicMode", function() Player:SetCinematicMode(true, false, false, not W.stick, false) end)
+    Call("SetCinematicMode", function() Player:SetCinematicMode(true, false, false, W.nostick, false) end)
     Out(Ar, "SetCinematicMode(true): " .. Holds(Player, Pawn))
     if not InCinematicMode(Pawn) then error("SetCinematicMode ran, but Selene is not in cinematic mode", 0) end
 
@@ -438,13 +489,9 @@ local function Begin(Ar, W, Class)
     end
     Out(Ar, "SetPlayerController: GetPlayerController gives ours back")
 
-    local PaceOk, Share, Ease = pcall(PaceOf, AI, Pace)
-    if PaceOk then
-        Out(Ar, string.format("PathMoveInputScale %s (%s), eased into over %s s", Num(Share),
-            Pace and "from walkto_speed" or "the Blueprint's own", Num(Ease)))
-    else
-        Out(Ar, "the pace could not be read or set: " .. tostring(Share))
-    end
+    Out(Ar, SetPace(W, AI))
+    Legs(Ar, W, Pawn)
+    Out(Ar, "GroundMovementType " .. tostring(Attempt(function() return Pawn.GroundMovementType end)))
 
     -- The goal goes as a table made for this call: UE4SS may write a reference parameter back into it.
     local Result = tonumber(Call("CinematicMoveToLocation", function()
@@ -457,14 +504,14 @@ local function Begin(Ar, W, Class)
     Out(Ar, string.format("GetPathActionType: %s, %s; it ends %s", tostring(Kind), PATHS[Kind] or "not known",
         W.to and ("at " .. Fmt(W.to) .. ", " .. Gap(W.goal, W.to) .. " from the goal") or "at a place that could not be read"))
 
-    W.limit = TimeFor(Far(W.at, W.goal), type(Share) == "number" and Share or Pace or OWN_PACE)
+    W.limit = TimeFor(Far(W.at, W.goal), W.pace)
     W.looked, W.time, W.told, W.grounded = os.clock(), 0, 0, 0
     Call("ExecuteInGameThreadWithDelay", function() Later(POLL_MS, function() Tick(W) end) end)
     Out(Ar, string.format("walking, %.0f s at most; the rest is in UE4SS.log, and walkto_info shows how it ended", W.limit))
     return nil
 end
 
-local function Start(Ar, Goal, Radius, Direct, Stick)
+local function Start(Ar, Goal, Radius, Direct, NoStick)
     local Player = Controller()
     local Pawn = PawnOf(Player)
     local Why, Biome = Refusal(Ar, Player, Pawn)
@@ -475,15 +522,15 @@ local function Start(Ar, Goal, Radius, Direct, Stick)
     end
     local Here = Location(Pawn)
     Out(Ar, string.format("from %s to %s, %s; radius %s, %s, the stick %s", Fmt(Here), Fmt(Goal), Gap(Here, Goal), tostring(Radius),
-        Direct and "straight" or "with pathfinding", Stick and "left on" or "ignored"))
+        Direct and "straight" or "with pathfinding", NoStick and "ignored" or "left on"))
     local Class, How = WalkingClass()
     Out(Ar, How)
     if not Class then
         Last = "not started: " .. How
         return
     end
-    Walk = { player = Keep(Player), pawn = Keep(Pawn), goal = Goal, radius = Radius, direct = Direct, stick = Stick, at = Here,
-        fall = PIT_FALL_S[Biome] or FALL_S, covered = 0, toldCovered = 0, top = 0 }
+    Walk = { player = Keep(Player), pawn = Keep(Pawn), goal = Goal, radius = Radius, direct = Direct, nostick = NoStick, at = Here,
+        pace = OWN_PACE, fall = PIT_FALL_S[Biome] or FALL_S, covered = 0, toldCovered = 0, top = 0 }
     local Ok, Ended = pcall(Begin, Ar, Walk, Class)
     if not Ok then Ended = "not started: " .. tostring(Ended) end
     if Ended then End(Ar, Ended) end
@@ -491,22 +538,22 @@ end
 
 -- Commands -----------------------------------------------------------------------------------
 
-local OPTIONS = "[RADIUS] [path|direct] [stick]"
+local OPTIONS = "[RADIUS] [path|direct] [stick|nostick]"
 local OPTIONS_HELP = string.format("RADIUS: 1 to 1000 units, %d if left out; path: round what is in the way (the default); direct: "
-    .. "straight at the goal; stick: your stick stays on", RADIUS)
+    .. "straight at the goal; stick: yours stays on (the default); nostick: it is ignored, and her legs stop and start", RADIUS)
 
 -- What follows walkto (Count 3: a position first) or walkto_back (Count 0): the position's numbers, the
--- radius, and whether direct and stick were given. Nil for anything else. Brackets are passed over, and commas
+-- radius, and whether direct and nostick were given. Nil for anything else. Brackets are passed over, and commas
 -- with a space after them, so a position this mod printed can be pasted. "1234,5" is not two numbers.
 local function Parse(Rest, Count)
-    local Numbers, Direct, Stick = {}, false, false
+    local Numbers, Direct, NoStick = {}, false, false
     for Word in Rest:gsub("[()]", " "):gsub(",%s", " "):lower():gmatch("%S+") do
         if tonumber(Word) then
             Numbers[#Numbers + 1] = tonumber(Word)
         elseif Word == "path" or Word == "direct" then
             Direct = Word == "direct"
-        elseif Word == "stick" then
-            Stick = true
+        elseif Word == "stick" or Word == "nostick" then
+            NoStick = Word == "nostick"
         else
             return nil
         end
@@ -516,7 +563,7 @@ local function Parse(Rest, Count)
     for i = 1, Count do
         if math.abs(Numbers[i]) > FARTHEST then return nil end
     end
-    return Numbers, Radius, Direct, Stick
+    return Numbers, Radius, Direct, NoStick
 end
 
 -- UE4SS looks a line of one word up as it was typed: with spaces after it, it is another name.
@@ -529,24 +576,24 @@ local function Command(Name, F)
 end
 
 Command("walkto", function(Ar, Rest)
-    local At, Radius, Direct, Stick = Parse(Rest, 3)
+    local At, Radius, Direct, NoStick = Parse(Rest, 3)
     if not At then
         Out(Ar, "walkto X Y Z " .. OPTIONS)
         Out(Ar, OPTIONS_HELP)
         return
     end
-    Start(Ar, { X = At[1], Y = At[2], Z = At[3] }, Radius, Direct, Stick)
+    Start(Ar, { X = At[1], Y = At[2], Z = At[3] }, Radius, Direct, NoStick)
 end)
 
 Command("walkto_back", function(Ar, Rest)
-    local Numbers, Radius, Direct, Stick = Parse(Rest, 0)
+    local Numbers, Radius, Direct, NoStick = Parse(Rest, 0)
     if not Numbers then
         Out(Ar, "walkto_back " .. OPTIONS)
         Out(Ar, OPTIONS_HELP)
     elseif not Mark then
         Out(Ar, "there is no mark yet: walkto_mark sets one where you stand")
     else
-        Start(Ar, Mark, Radius, Direct, Stick)
+        Start(Ar, Mark, Radius, Direct, NoStick)
     end
 end)
 
@@ -560,9 +607,7 @@ Command("walkto_mark", function(Ar)
     Out(Ar, "mark set at " .. Fmt(Mark))
 end)
 
-local function PaceText()
-    return Pace and string.format("%s of her run", Num(Pace)) or string.format("the Blueprint's own, %s of her run", Num(OWN_PACE))
-end
+local function PaceText() return string.format("%s of her run, %.0f units a second", Num(Pace), Pace * RUN_SPEED) end
 
 Command("walkto_speed", function(Ar, Rest)
     local Value = tonumber(Rest)
@@ -571,16 +616,15 @@ Command("walkto_speed", function(Ar, Rest)
         return
     end
     if not Value or Value <= 0 or Value > 1 then
-        Out(Ar, string.format("walkto_speed [PACE]: a share of her run, above 0 and up to 1 (%d units a second)", RUN_SPEED))
+        Out(Ar, string.format("walkto_speed [PACE]: a share of her run, above 0 and up to 1 (%d units a second); her legs fit from "
+            .. "0.18 to 0.24 and from 0.85 up", RUN_SPEED))
         return
     end
     Pace = Value
     Out(Ar, "pace: " .. PaceText())
     if not Walk then return end
-    local AI = Kept(Walk.ai)
-    local Ok, Share = pcall(PaceOf, AI, Pace)
-    Out(Ar, "the walk under way: " .. (Ok and "PathMoveInputScale " .. Num(Share) or "the pace could not be set: " .. tostring(Share)))
-    Walk.limit = math.max(Walk.limit, Walk.time + TimeFor(Far(Walk.at, Walk.goal), Pace))
+    Out(Ar, "the walk under way: " .. SetPace(Walk, Kept(Walk.ai)))
+    Walk.limit = math.max(Walk.limit, Walk.time + TimeFor(Far(Walk.at, Walk.goal), Walk.pace))
 end)
 
 Command("walkto_stop", function(Ar)
@@ -611,5 +655,4 @@ Command("walkto_info", function(Ar)
     Out(Ar, "last walk: " .. (Last or "none yet"))
 end)
 
-print(TAG .. " " .. VERSION .. " loaded, not run in game yet: walkto X Y Z, walkto_mark, walkto_back, walkto_speed, walkto_stop, "
-    .. "walkto_info\n")
+print(TAG .. " " .. VERSION .. " loaded: walkto X Y Z, walkto_mark, walkto_back, walkto_speed, walkto_stop, walkto_info\n")
