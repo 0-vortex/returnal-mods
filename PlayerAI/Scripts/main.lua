@@ -1,4 +1,6 @@
--- PlayerAI 0.1.1 (26 Dec 2026): switches Returnal's built-in automated player on and off.
+-- PlayerAI 0.2.0 (26 Dec 2026): switches Returnal's built-in automated player on and off.
+--   0.2.0: on the shared core (mods_core.lua); refuses to switch the bot on while a daily challenge may be
+--   on. Not run yet.
 --   0.1.1: a line "PlayerAI : 0" in Mods/mods.txt switches the mod off (mods_switch.lua). Not run yet.
 --   0.1.0: playerai, playerai_info (ran in game on 25 Dec 2026, RE-273).
 --
@@ -8,10 +10,11 @@
 -- tourist__player__ai__enabled. The player's tick reads that tweakable every frame.
 --
 -- This mod sets that one tweakable through the game's own Blueprint function and reads it back. It
--- changes nothing else: no hooks, no keys, no files written. At start it reads Mods/mods.txt once, to
--- see whether it is switched off there. What the bot then does is real play, and the game
--- saves it like play. Use a backed-up save folder, keep Steam offline, and stay out of the daily
--- challenge and co-op.
+-- changes nothing else: no keys, no files written, and one hook (the core's), which only remembers that a
+-- daily challenge was started. At start it reads Mods/mods.txt once, to see whether it is switched off
+-- there. What the bot then does is real play, and the game saves it like play. Use a backed-up save
+-- folder, keep Steam offline, and stay out of the daily challenge and co-op. The mod refuses to switch the
+-- bot on while a daily challenge may be on (M.Scored), which includes when the game can't be asked.
 --
 --   playerai         switch the automated player (console command)
 --   playerai on      switch it on
@@ -23,26 +26,15 @@
 
 do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
 
-local TAG = "[PlayerAI]"
-local VERSION = "0.1.1"
+local M = require("mods_core").Mod("PlayerAI", "0.2.0", { changesGame = true })
+
 local TWEAK_CDO = "/Script/Returnal.Default__HMQTweakableBlueprintLibrary"
 local TWEAKABLE = "tourist__player__ai__enabled"
-
-local function Out(Ar, Message)
-    print(TAG .. " " .. Message .. "\n")
-    if type(Ar) == "userdata" and Ar:type() == "FOutputDevice" then
-        Ar:Log(TAG .. " " .. Message)
-    end
-end
-
-local function Valid(Object)
-    return Object ~= nil and type(Object) == "userdata" and Object:IsValid()
-end
 
 local function TweakLib()
     local Cdo = nil
     pcall(function() Cdo = StaticFindObject(TWEAK_CDO) end)
-    if not Valid(Cdo) then return nil, TWEAK_CDO .. " was not found" end
+    if not M.Valid(Cdo) then return nil, TWEAK_CDO .. " was not found" end
     return Cdo
 end
 
@@ -78,9 +70,9 @@ end
 local function Info(Ar)
     local Value, Text = Read()
     if Value == nil then
-        Out(Ar, TWEAKABLE .. " could not be read: " .. Text)
+        M.Status(Ar, { TWEAKABLE .. " could not be read: " .. Text })
     else
-        Out(Ar, TWEAKABLE .. " = " .. tostring(Value) .. " (out state " .. Text .. ")")
+        M.Status(Ar, { TWEAKABLE .. " = " .. tostring(Value) .. " (out state " .. Text .. ")" })
     end
     return Value
 end
@@ -89,22 +81,27 @@ local function Switch(Ar, Wanted)
     if Wanted == nil then
         local Now = Read()
         if Now == nil then
-            Out(Ar, "the tweakable could not be read, so nothing was changed; use 'playerai on' or 'playerai off'")
+            M.Out(Ar, "the tweakable could not be read, so nothing was changed; use 'playerai on' or 'playerai off'")
             return
         end
         Wanted = not Now
     end
-    local Ok, Text = Write(Wanted)
-    if not Ok then
-        Out(Ar, "SetTweakableValueBool failed: " .. Text)
+    -- The bot plays for real, so it is not switched on in a daily challenge. Switching it off always is.
+    if Wanted and M.Scored() then
+        M.Out(Ar, "refused: a daily challenge may be on")
         return
     end
-    Out(Ar, "asked for " .. tostring(Wanted) .. " (out state " .. Text .. ")")
+    local Ok, Text = Write(Wanted)
+    if not Ok then
+        M.Out(Ar, "SetTweakableValueBool failed: " .. Text)
+        return
+    end
+    M.Out(Ar, "asked for " .. tostring(Wanted) .. " (out state " .. Text .. ")")
     Info(Ar)
 end
 
-RegisterConsoleCommandHandler("playerai", function(FullCommand, Parameters, Ar)
-    local Word = Parameters ~= nil and Parameters[1] ~= nil and string.lower(tostring(Parameters[1])) or ""
+M.Command("playerai", function(Ar, Words)
+    local Word = string.lower(Words[1] or "")
     if Word == "on" or Word == "1" or Word == "true" then
         Switch(Ar, true)
     elseif Word == "off" or Word == "0" or Word == "false" then
@@ -112,14 +109,12 @@ RegisterConsoleCommandHandler("playerai", function(FullCommand, Parameters, Ar)
     elseif Word == "" then
         Switch(Ar, nil)
     else
-        Out(Ar, "usage: playerai [on|off]")
+        M.Out(Ar, "usage: playerai [on|off]")
     end
-    return true
 end)
 
-RegisterConsoleCommandHandler("playerai_info", function(FullCommand, Parameters, Ar)
+M.Command("playerai_info", function(Ar)
     Info(Ar)
-    return true
 end)
 
-print(TAG .. " " .. VERSION .. " loaded: playerai [on|off], playerai_info\n")
+M.Started()
