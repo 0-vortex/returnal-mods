@@ -576,6 +576,12 @@ Check("its own log file, in logs/", #LogFiles() == 1 and FileText(LogFiles()[1])
     #LogFiles())
 Check("ClientMessage hooked at load", Fake.hooks["/Script/Engine.PlayerController:ClientMessage"] ~= nil)
 Check("nothing polls before the first pawn restart", #Fake.queue == 0)
+-- Before the first pawn restart there is no controller: a reload sets no suit, says nothing of one, and does not err
+-- (the plan's Review Focus 5).
+local Early = table.concat(Fake.Command("redux_coop reload") or {}, "\n")
+Check("a reload before the first pawn restart sets no suit, says nothing of one, and does not err",
+    Logged("suit:") == nil and #W.console == 0 and Early:find("settings.lua read again", 1, true) ~= nil
+    and Early:find("failed", 1, true) == nil, Early)
 
 -- The door's room is shown before the first pawn restart: its begin play comes before any hook of the mod's.
 local Condition, DoorNode = MakeDoor()
