@@ -2718,12 +2718,14 @@ end
 -- is there, that trigger's overlap events go off. Never before: with two players the overlap is its only way to
 -- spawn one, and ItemSpawned is set even when the loot draw gave nothing, so only a pedestal with a live item is
 -- switched off (an empty one can keep a reward room's exit shut). It needs nothing of the partner's mod, so it
--- stays on while the versions differ. pedestal_log alone changes nothing: it shows what the game does.
+-- stays on while the versions differ. pedestal_log alone changes nothing: it shows what the game does. A pedestal
+-- switched off is read only for pedestal_log's line (0.10.0).
 function Lifts.PedestalTick(Now, Other)
     if not (G.role == "host" and G.inTower and Valid(Other) and (Set.pedestal_fix or Set.pedestal_log)) then return end
     local Say = Set.pedestal_log and Now - (Lifts.pedestalLogAt or -1e9) >= 1
     if Say then Lifts.pedestalLogAt = Now end
     Found.Each("pedestal", function(P, Rec)
+        if Rec.off and not Say then return end
         local Spawned = Attempt(function() return P.ItemSpawned end)
         if Say then
             Out(nil, string.format("pedestal: %s spawned %s collected %s item %s", Rec.name, tostring(Spawned),
@@ -2744,7 +2746,7 @@ function Lifts.PedestalTick(Now, Other)
             Event(string.format("pedestal: %s keeps its item (%s): its trigger no longer re-rolls on a landing", Rec.name,
                 tostring(TextOf(Attempt(function() return Item:GetClass():GetFName() end)))))
         else
-            Once("pedestal-off", "pedestal: " .. Rec.name .. "'s trigger could not be switched off: a landing on it still re-rolls its item")
+            Once("pedestal-off:" .. Rec.name, "pedestal: " .. Rec.name .. "'s trigger could not be switched off: a landing on it still re-rolls its item")
         end
     end)
 end

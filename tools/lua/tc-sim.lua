@@ -427,10 +427,12 @@ local function Elevator(Room, At, Mode)
     BeginPlay(E)
     return E
 end
--- An item pedestal with its 40 m trigger (RE-P081); __overlaps is what the mod last set on that trigger.
+-- An item pedestal with its 40 m trigger (RE-P081); __overlaps is what the mod last set on that trigger. With Counted
+-- the mod's reads of it are counted (CountReads).
 local PedestalClass = Fake.Class("BP_ItemBox_CursesL_C", nil, {})
-local function Pedestal(HasItem)
+local function Pedestal(HasItem, Counted)
     local P = PedestalClass.Make(nil)
+    if Counted then CountReads(P) end
     P.Box_Trigger = Obj("BoxComponent", nil, { SetGenerateOverlapEvents = function(Self, On) Self.__overlaps = On end })
     P.ItemSpawned, P.ItemCollected = HasItem, false
     if HasItem then P.SpawnedItem = Obj("BP_Col_Parasite_C") end
@@ -1431,6 +1433,26 @@ elseif Scenario == "host" then
     Empty.SpawnedItem = Obj("BP_Col_Parasite_C")
     Fake.Run(0.5)
     Check("once it has one, its trigger stops re-rolling", Empty.Box_Trigger.__overlaps == false)
+    -- A pedestal switched off is read no more while pedestal_log is off, and a trigger that can't be switched off is
+    -- said once per pedestal (0.10.0, the final review's M4).
+    local Quiet = Pedestal(true, true)
+    Fake.Run(0.5)
+    rawset(Quiet, "__reads", {})
+    Fake.Run(2)
+    Check("an off pedestal's ItemSpawned is not read again while pedestal_log is off (M4)", Reads(Quiet).ItemSpawned == nil
+        and Quiet.Box_Trigger.__overlaps == false, Reads(Quiet).ItemSpawned)
+    local function Stubborn()
+        local P = Pedestal(true)
+        P.Box_Trigger = Obj("BoxComponent", nil, { SetGenerateOverlapEvents = function() error("the trigger refuses") end })
+        return P
+    end
+    local Stuck1, Stuck2 = Stubborn(), Stubborn()
+    Fake.Run(1)
+    Check("a trigger that can't be switched off is said once per pedestal (M4)",
+        Count(Stuck1:GetFullName() .. "'s trigger could not be switched off") == 1
+        and Count(Stuck2:GetFullName() .. "'s trigger could not be switched off") == 1, Count("'s trigger could not be switched off"))
+    rawset(Stuck1, "__alive", false)
+    rawset(Stuck2, "__alive", false)
     -- One-sided testing (0.6.0): the guest's lines come with the relay, a different version pointed out.
     local function FromGuest(Seq, Kind, Text)
         Fire("/Script/Returnal.ServerRelay:ServerSendGenericSignalFromClient", Param(Relay), Param(nil),
