@@ -47,7 +47,17 @@
 -- Off the leaderboard (0.4.0, both PCs): a climb that had a partner at any point sends no score when it ends,
 --   since TimelessTowerManager.PlayMode is emptied just before the manager's end (RE-P054). With
 --   coop_scoring "none" (no score at all in co-op; the default is "display"), a climb has no play mode from
---   the moment it has a partner, and the panel shows kills only.
+--   the moment it has a partner, and the panel shows kills only. So it has while the end's hook is not in (0.10.0).
+-- Since 0.10.0:
+--   versions (both PCs): each PC's hello carries its version, whatever share_log says, and while the partner's
+--       differs the co-op parts are off (Core.MismatchOverrides). A partner before 0.10.0 checks no version, so a
+--       guest whose host is one keeps its follow, its rescue and F3 (Core.MismatchKeepsPull);
+--   the pedestals (host): in co-op in the Tower an item pedestal that has its item stops re-rolling it at every
+--       landing on its trigger (RE-P081, pedestal_fix);
+--   Algos's weapons (guest): each copy logged during his fight, and its gun's bursts counted (RE-P077,
+--       boss_weapon_log); with boss_weapon_fix a hidden copy shown, and his tilt started;
+--   the partner's suit (each PC): partner_suit in Returnal.Player.RemotePlayerSuitType, which the game reads at the
+--       partner's next set-up there (RE-P080).
 --
 -- Console: redux_coop [status|go|coop|mark <note>|fadein|gates|lift|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no save data; the only files it writes are its own logs, in its logs folder. Every game
