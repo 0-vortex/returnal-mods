@@ -153,8 +153,8 @@ local function WithModsSettings(Ar, Raw)
     return Merged
 end
 
--- settings.lua and mods-settings.lua checked by Core.Settings, and its warnings; the defaults when
--- settings.lua can't be read.
+-- settings.lua and mods-settings.lua checked by Core.Settings, its warnings, and why settings.lua
+-- couldn't be read, or nil; the defaults stand in for it then.
 local function ReadSettings(Ar)
     local Folder, Sep = ModFolder()
     local Raw, Problem = nil, nil
@@ -172,8 +172,7 @@ local function ReadSettings(Ar)
     end
     Raw = WithModsSettings(Ar, Raw)
     local Settings, Warnings = Core.Settings(Raw)
-    if Problem then table.insert(Warnings, 1, Problem .. "; the defaults are used") end
-    return Settings, Warnings
+    return Settings, Warnings, Problem
 end
 
 local State = {
@@ -668,14 +667,19 @@ local function Bind(Name)
 end
 
 local function ApplySettings(Ar)
-    local Settings, Warnings = ReadSettings(Ar)
+    local Settings, Warnings, Problem = ReadSettings(Ar)
     State.settings = Settings
-    for _, Warning in ipairs(Warnings) do Out(Ar, "settings.lua: " .. Warning) end
+    if Problem then Out(Ar, "settings.lua: " .. Problem .. "; the defaults are used") end
+    for _, Warning in ipairs(Warnings) do
+        -- A warning that itself starts with "settings.lua" is about the shipped file alone.
+        local From = Warning:find("^settings%.lua") and "settings.lua: " or "settings.lua or mods-settings.lua: "
+        Out(Ar, From .. Warning)
+    end
     if Bind(Settings.key) then
         State.keyName = Settings.key
     else
         State.keyName = nil
-        Out(Ar, "settings.lua: key \"" .. Settings.key .. "\" is not one of UE4SS's key names (README.md, Keys): no key works")
+        Out(Ar, "settings.lua or mods-settings.lua: key \"" .. Settings.key .. "\" is not one of UE4SS's key names (README.md, Keys): no key works")
     end
     if Tag.widget then
         RemoveTag()
@@ -750,7 +754,7 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             SwitchOff(Ar)
         elseif Word == "reload" then
             ApplySettings(Ar)
-            Out(Ar, "settings.lua read: key " .. tostring(State.keyName or "(none)") .. ", timing "
+            Out(Ar, "settings.lua or mods-settings.lua read: key " .. tostring(State.keyName or "(none)") .. ", timing "
                 .. Core.TimingText(State.settings.timing) .. ", tag " .. State.settings.tag)
         elseif Word == "dash" or Word == "jump" then
             local Hold = Milliseconds(Words[2], 0)
@@ -784,5 +788,5 @@ if State.settings.start_on then
     TagLoop()
 end
 Out(nil, string.format("%s loaded, untested in game: key %s, %s; timing %s; steps wait %s; '%s' for the status",
-    Core.VERSION, tostring(State.keyName or "none"), State.on and "on (settings.lua start_on)" or ("off until '" .. COMMAND .. " on'"),
+    Core.VERSION, tostring(State.keyName or "none"), State.on and "on (settings.lua or mods-settings.lua start_on)" or ("off until '" .. COMMAND .. " on'"),
     Core.TimingText(State.settings.timing), Frames() and "by engine ticks" or "by milliseconds", COMMAND))

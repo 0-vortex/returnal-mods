@@ -672,7 +672,7 @@ Check("off: nothing pressed", #Calls == 0, Order())
 -- reload, and a key name UE4SS doesn't have.
 Reset({ settings = { start_on = true, tag = "bottom-left", timing = { dash_press = 0, melee_press = 0, jump_press = 0,
     melee_release = 0, dash_release = 0, jump_release = 0 } } })
-Check("start_on: on at load", Has(Logged("loaded"), "on (settings.lua start_on)"), Logged("loaded"))
+Check("start_on: on at load", Has(Logged("loaded"), "on (settings.lua or mods-settings.lua start_on)"), Logged("loaded"))
 Fake.Run(0.1)
 _, Shown = Tags()
 Check("start_on: the tag up without a command", Shown ~= nil and Shown.text == "DMJKey " .. Core.VERSION .. ", custom timing", Shown and Shown.text)
@@ -698,7 +698,7 @@ _, Shown = Tags()
 Check("reload: the tag back at the top, the macro's timing", Shown and Shown.position.Y == 16 and Shown.text == "DMJKey " .. Core.VERSION,
     Shown and Shown.text)
 Reset({ settings = { key = "NOPE" } })
-Check("an unknown key name: said, nothing bound", Has(Logged("settings.lua: key"), "\"NOPE\" is not one of UE4SS's key names")
+Check("an unknown key name: said, nothing bound", Has(Logged("settings.lua or mods-settings.lua: key"), "\"NOPE\" is not one of UE4SS's key names")
     and #Fake.keybinds == 0, Logged("settings.lua"))
 Check("an unknown key name: in the status", Has(Run("dmj"), "\"NOPE\", not a key name: none bound"))
 

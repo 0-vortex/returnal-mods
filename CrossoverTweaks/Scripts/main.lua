@@ -135,7 +135,15 @@ local function LoadSettings(Ar)
         local Merged, Warnings, Section = Switch.Settings(Result)
         for _, Warning in ipairs(Warnings) do Out(Ar, Warning) end
         Result = Merged
+        local Named = false
+        for Key in pairs(Section or {}) do
+            if type(Key) ~= "number" then Named = true end
+        end
+        if Named then
+            Out(Ar, "mods-settings.lua: CrossoverTweaks has named keys, which are ignored: its settings are a list of { variable, value } pairs")
+        end
         if Section and Section[1] ~= nil then
+            Result = Section -- only its list entries are read below
             From = "mods-settings.lua"
             Path = Folder:match("^(.*)[/\\]") .. Sep .. From
         end
