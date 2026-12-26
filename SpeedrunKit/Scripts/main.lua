@@ -947,7 +947,7 @@ end
 local function OnBiomeChanged(Context, Id)
     local Biome = tonumber(Id)
     if Biome == nil or Biome == 0 then return end -- 0 (NoBiome) is sent when a biome is left
-    if Layout.rooms then Layout.rooms.picks = {} end -- each biome load draws its rooms' versions again
+    if Layout.rooms then Layout.rooms.picks, Layout.rooms.pieces = {}, {} end -- each biome load draws its rooms' versions again
     -- A new biome load: a watch still open is a load that is over, and its forced seed must not reach this
     -- one. A Tower section given the seed of the section before keeps the same status, so its watch can stay
     -- open up to 60 s, also with a set that fixes no other layout (0.9.0, the review).
@@ -2501,7 +2501,7 @@ local function LockHooksDone() return Lock.hooks[LOCK_ROOM_CHANGED] == true and 
 -- cycle keeps its stored pick, and in co-op the host's pick counts. Left to the game with the rules off, for a
 -- Tower-only set, and after a daily challenge, whose draw is seeded the same for every player. The hook is
 -- registered the first time a set names a room.
-Layout.rooms = { norm = nil, warnings = {}, off = nil, hooked = false, saved = nil, picks = {} }
+Layout.rooms = { norm = nil, warnings = {}, off = nil, hooked = false, saved = nil, picks = {}, pieces = {} }
 
 -- The set's rooms, after each rules load (Prepare).
 function Layout.PrepareRooms(Ar)
@@ -2613,8 +2613,9 @@ function Layout.RoomPieces(Room, Level, Try)
     ExecuteWithDelay(1000, function()
         ExecuteInGameThread(function()
             local Pieces = {}
+            -- The height of the piece's actor: the hook components themselves read 0 there (in game, 26 Dec 2026).
             local function Add(Kind, Object)
-                local Z = tonumber(Attempt(function() return Object:K2_GetComponentLocation().Z end)
+                local Z = tonumber(Attempt(function() return Object:GetOwner():K2_GetActorLocation().Z end)
                     or Attempt(function() return Object:K2_GetActorLocation().Z end))
                 Pieces[#Pieces + 1] = { kind = Kind, z = Z }
             end
@@ -2633,8 +2634,10 @@ function Layout.RoomPieces(Room, Level, Try)
                 local Z = P.z
                 Text[i] = P.kind .. ((type(Z) == "number" and Z == Z and math.abs(Z) < 1e9) and string.format(" at z %d", math.floor(Z + 0.5)) or "")
             end
-            Out(nil, string.format("rooms: %s %s holds: %s", Room.name, Layout.RoomVersion(Room, Level),
-                #Text > 0 and table.concat(Text, ", ") or "no hook point or mist elevator found in 60 s"))
+            local Line = string.format("%s %s holds: %s", Room.name, Layout.RoomVersion(Room, Level),
+                #Text > 0 and table.concat(Text, ", ") or "no hook point or mist elevator found in 60 s")
+            Layout.rooms.pieces[Room.room] = Line -- for srk_status, which the game's console shows
+            Out(nil, "rooms: " .. Line)
         end)
     end)
 end
@@ -2664,6 +2667,7 @@ function Layout.RoomLines(Ar)
         if Versions then
             Out(Ar, string.format("rooms: %s (%s): loads %s; this biome: %s", Room.name, Room.room,
                 table.concat(Versions, " or "), R.picks[Room.room] or "not loaded yet"))
+            if R.pieces[Room.room] then Out(Ar, "rooms: " .. R.pieces[Room.room]) end
         end
     end
 end
