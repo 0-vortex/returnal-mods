@@ -137,6 +137,7 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
 4. **The parasite-room pedestals, host's PC, in co-op in the Tower.**
    - Pedestals are noted at begin play by class name, through the existing hook: `BP_ItemBox_C` and, in the Tower, its children `BP_ItemBox_CursesL`, `BP_ItemBox_CursesR` and `BP_ItemBox_Freebie` (RE-P081).
    - At each poll, a noted pedestal whose `ItemSpawned` is true gets `Box_Trigger:SetGenerateOverlapEvents(false)`, once, and a log line.
+   - The room is confirmed: `TT_Reward_06`'s Curses version, the two "potion-like" parasite pedestals with no extractor, 30 to 40% of the Tower's parasite rooms by the user's count. Its other two versions have loose parasites and an extractor, and no pedestal. Not known yet: what exactly a jump resets, and whether it refills the empty pedestal after the choice; the log below shows both.
    - A debug setting logs each pedestal's `SpawnedItem` once a second, RE's proof without a tester.
 5. **Algos's weapons, a read-only log on the guest's PC.**
    - His weapons (`BPW_TTBoss_GunWeapon_C`, `BPW_TTBoss_BeamWeapon_C`) are noted at begin play.
@@ -181,7 +182,8 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
    - **lifetime:** `Min_Lifetime` and `Max_Lifetime` on `BP_ColCur_Small_C`'s class default and on live obolites, each PC;
    - **pickup radius:** `CollectibleSucker.BaseSuckRadius` × k, then `HandleMetaModsChanged`, each PC for its own character after its begin play;
    - **count:** the host's PC tops up each kill with `SpawnLoot` of `EnemyLightTT`, after a test of what it costs on the guest's PC;
-   - **waiting on the user:** with `"display"` scoring, more obolites raise the host's Tower score, local best and `HighScore` flag. All three settings do, since each lets more of a drop be collected. RE has asked the user whether that's acceptable, and all three wait for the answer.
+   - **the score:** with `"display"` scoring, more obolites raise the host's Tower score, local best and `HighScore` flag. The user accepts that, since a co-op climb is never uploaded (26 Dec: "only performance matters"); the leaderboard stop stays as it is.
+   - **the load:** the count is the costly one: each extra obolite is one more host-to-guest call and one more actor on each PC, and the Tower's obolites are not pooled. Lifetime and radius add no calls and no actors. If 3x is too heavy on the guest's PC, the same money comes without extra actors: the number is left alone, and each collected obolite adds k - 1 more with `Inventory:AddMoney` when the local copy's `OnCollected` runs (RE-P082).
 2. **The slim live channel.**
    - It carries the hello, the server settings, the panel's numbers, marks and events. Snapshots and activity lines stay in each PC's own log.
    - Lines are batched, at most one message every few seconds (the interval is the builder's), with the numbering and gap count of today.
@@ -214,8 +216,6 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
 
   Priority RE is asked whether a reflected call cancels a pending request, which would make the second option clean.
 
-- **Obolites and the score:** may more obolites raise the host's Tower score? (RE asked.)
-- **The parasite rooms:** RE's four questions about what the user saw.
 - **The menu mod:** its name, ReduxUI, and its F1 key (the UI lab session asked).
 - **The shared log:** the slim live channel is my call; the user may prefer the merge tool.
 
