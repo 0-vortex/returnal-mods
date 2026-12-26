@@ -2,9 +2,10 @@
 -- console (the go key's change needs a restart). Both players use their own copy; each line says whose
 -- PC it matters on. A value the mod can't use is named in UE4SS.log and its default is used instead.
 return {
-    -- (a) The tether, the game's pull of the guest to the host past 130 m (RE-242). Host's PC: the game
-    -- runs it there. In the Tower its four distances are set to tether_distance (cm); outside the Tower
-    -- the game's own values go back. false leaves the tether to the game everywhere.
+    -- (a) The tether, the game's pull of the guest to the host past 260 m in a straight line or 100 m in
+    -- height (RE-P085). Host's PC: the game runs it there. In the Tower its four distances are set to
+    -- tether_distance (cm); outside the Tower the game's own values go back: 13,000 and 10,000 to pull, 10,000
+    -- and 7,500 to warn, the horizontal ones doubled by the game. false leaves the tether to the game everywhere.
     tether_off = true,
     tether_distance = 9999999,
 
@@ -116,7 +117,7 @@ return {
     partner_suit = 2,
 
     -- 0.6.0, both PCs: testing from one side (README, "Reading the logs").
-    share_log = true,       -- send this PC's events, marks and snapshots to the partner's log, and take theirs
+    share_log = true,       -- send this PC's events, marks, snapshots and activity to the partner's log (the hello always goes)
     log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder
     snapshot_s = 15,        -- a snapshot of both players every this many seconds, in co-op or in the Tower
     mark_key = "F8",        -- press to put "MARK n" in both PCs' logs; `redux_coop mark <note>` adds a note

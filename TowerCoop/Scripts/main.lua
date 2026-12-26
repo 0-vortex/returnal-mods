@@ -1,4 +1,4 @@
--- TowerCoop 0.9.9 (26 Dec 2026): a helper for two players in the Tower of Sisyphus. Partly tested: four
+-- TowerCoop 0.10.0 (26 Dec 2026): a helper for two players in the Tower of Sisyphus. Partly tested: four
 -- two-player runs so far (README.md). It ships switched off (enabled.txt.off). Both players install it.
 -- A line "TowerCoop : 0" in Mods/mods.txt switches it off, and Mods/mods-settings.lua can set its settings over
 -- settings.lua (0.9.9, common/mods_switch.lua, DESIGN-mods-settings.md at the repo root).
@@ -3157,7 +3157,7 @@ local function HelloTick(Now, PC, Other)
         Hello.warned = true
         local Host = G.role == "guest"
         Event("the partner shows no TowerCoop (no line from it in " .. Core.HELLO_WAIT_SECONDS .. " s: none, a version before "
-            .. "0.6.0, or share_log off): their side is not in this log"
+            .. "0.6.0, or one before 0.10.0 with share_log off): their side is not in this log"
             .. (Host and "; if the host runs no TowerCoop, their climb is NOT kept off the leaderboard" or ""))
         Notify(PC, Host and "the host shows no TowerCoop: their climb may reach the leaderboard" or "your partner shows no TowerCoop")
     end
