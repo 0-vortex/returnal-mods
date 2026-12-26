@@ -60,7 +60,26 @@ TowerCoop is for two friends who are committed to climbing the Tower of Sisyphus
   - a camera fade, full only for reasons 4, 8 and 16 (2.0 s);
   - 5 s of invulnerability after arrival.
 
-  Fights block it (RE-P046), Algos's room included.
+  Fights block it (RE-P046), Algos's room included. The game's own "too far" is 260 m in a straight line or 100 m in height (the settings' 13,000 times `Tourist.Player.TetheringHorizontalDistanceMultiplier` 2.0), with a warning at 200 m or 75 m; RE-P046's 130 m was wrong (RE-P085). TowerCoop's README and `settings.lua` still say 130 m.
+- **Cancelling a pending tether (RE-P085):** the game's own `CancelPendingTethering` is not reflected, but its effect is, on the host, in one game-thread step, for the mover's controller `PC`:
+  1. `C = PC.TetheringComponent`, and go on only if `C:GetCurrentTetheringState()` is 2 (TryingToTeleport);
+  2. `C.ReplicatedTetheringStatus.TetheringState = 0`;
+  3. `C:OnRep_TetheringStatus()`;
+  4. `PC:ForceNetUpdate()`.
+
+  Nothing is left on either PC: the lock, invulnerability, gravity hold and fade only start at state 3. After step 3 the state must read 0 in the same step, or the write went to a copy. Never in states 3 or 4: a started tether finishes by itself, and a cancel after its fade has started would leave the screen black. The room streamer a pending request spawned removes itself 5 s later. After a cancel the guest's component may ask by itself a tick later, so a cancel and its `K2_TeleportTo` go in the same step.
+- **What blocks a tether, and how the host reads each (RE-P085):**
+  1. the mover inside one of the game's own teleports (no read), or `bIsAffectedByHazard`;
+  2. the tag `Status.Player.PlayerTetheringOff` on either pawn;
+  3. a cinematic, mover or partner (`IsInCinematicMode`);
+  4. a hookshot, either pawn;
+  5. the mover immobilised (`IsImmobilized`);
+  6. a boss fight (`EnemyManager:IsBossFightInProgress`);
+  7. any ride in the host's world (`TouristGameplayStatics:IsAnyPlayerMistElevatoring`);
+  8. the destination room not ready on every PC (`IsRoomMPGameplayReadByRoomIndex`); a pending request itself spawns the streamer that loads it, so this one clears by waiting;
+  9. for reason 16, the partner more than 2 m from his own safe spot.
+
+  The game never moves a player into a room that fails block 8.
 - **Safe spots (RE-P083):** the host refreshes a player's safe spot at every tick while the host's copy of them walks on safe ground. It never does so while riding, in the air, on a moving base, or near hazards. A teleport on the host sets it at once. After a Tower ride it follows a tick or two after the player stands in the new room. Reason 16 waits until the moved player's partner is within 2 m of his own safe spot; reasons 0, 4 and 8 don't. **So moves ask with reason 16.**
 - **Elevators (RE-P076):** two pawns can ride one Tower elevator only if each PC rides its own copy for its own pawn. The guest's copy must start when the host's copy starts, with its destination selected and loaded, not at the press. `PickClosestTarget` must be true on both copies, so both arrive at the same point. The guest's PC must never ride `TT_Bottom_00`'s start elevator: it would give that PC a scored play mode.
 - **Algos's attacks (RE-P077):**
@@ -143,14 +162,16 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
    - His weapons (`BPW_TTBoss_GunWeapon_C`, `BPW_TTBoss_BeamWeapon_C`) are noted at begin play.
    - During his fight, each one's owner, attach parent, `bHidden`, `bIsFiring`, `bLocalIsFiring` and `FiringSeed` are logged when they change, and `BPW_GunEnemyWeapon_C:ShootBurst` is hooked and counted.
    - Behind a setting, off by default, the guest's PC shows a hidden copy (`SetActorHiddenInGame(false)`) and starts the tilt component. That stays off until the log of a test says what is hidden.
-6. **The partner's suit.** A per-PC setting `partner_suit`, 0 to 3, default 2 (the game's own). It is written to `Returnal.Player.RemotePlayerSuitType` at load and at reload. It takes effect at the partner's next set-up (a join or respawn), and the log says so.
+6. **The tether's distance in the docs.** The README and `settings.lua` say the game's tether pulls past 130 m; it is 260 m in a straight line, or 100 m in height (RE-P085).
+7. **The partner's suit.** A per-PC setting `partner_suit`, 0 to 3, default 2 (the game's own). It is written to `Returnal.Player.RemotePlayerSuitType` at load and at reload. It takes effect at the partner's next set-up (a join or respawn), and the log says so.
 
 ## 0.11.0: together (behind settings, off until a test has seen them)
 
 1. **Moves both ways** (`follow_both_ways`).
    - The host's PC decides and moves. One mover at a time, so two moves never cross.
    - After a separation by a ride, a portal, a fall or a section change, the player left behind is moved to the player who went first. Within one room nobody is moved without a ride, since the open halls of the later phases are wider than any distance.
-   - The move asks the game's tether, reason 16, for the player to be moved. A blocked request is not refused: it stays in TryingToTeleport while any block holds (RE-P046), and no call is known that cancels it. So the host's PC first checks every block it can read: no boss fight, neither player riding, no cinematic or hookshot, and the partner within 2 m of his own safe spot (`SafeLocationComponent:GetSafeLocation()`, RE-P083). It asks only when all of them clear. A request that doesn't fire within 10 s gets the waiting question below.
+   - The move asks the game's tether, reason 16, for the player to be moved. A blocked request is not refused: it stays in TryingToTeleport while any block holds. So the host's PC first reads the moved player's tether state and reason (a request of the game's own may already be pending), then blocks 2 to 7 and 9 above, and asks only when they clear. Block 8, the room not ready on the mover's PC, can't be cleared first: the request's own streamer loads the room, so that pending time is loading.
+   - A request still pending 10 s after it was asked, with the room ready (block 8 clear), is cancelled with RE-P085's four steps, and the player is moved with `K2_TeleportTo` in the same step (the waiting question below). Never while the room isn't ready: the game never moves a player into one.
    - Where the game blocks the tether for good (Algos's room), the move is `K2_TeleportTo` on the host, checked 1.5 s later, at most three tries.
    - While a request is pending, the guest's PC reads TryingToTeleport, so her own fallback waits, and the host's room hold keeps her room for at most 30 s. The two waits must agree.
    - The guest's own follow (her PC's `K2_TeleportTo`) stays the fallback for what only her PC knows: her room gone under her, or a fall.
@@ -181,7 +202,7 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
 1. **Obolites** (server settings, 1x to 3x, default 1x). They apply only in the Tower, while the climb has a partner (my call: a solo climb reaches the leaderboard, so it never gets a score the mod raised, and story co-op is out of scope):
    - **lifetime:** `Min_Lifetime` and `Max_Lifetime` on `BP_ColCur_Small_C`'s class default and on live obolites, each PC;
    - **pickup radius:** `CollectibleSucker.BaseSuckRadius` × k, then `HandleMetaModsChanged`, each PC for its own character after its begin play;
-   - **count:** the host's PC tops up each kill with `SpawnLoot` of `EnemyLightTT`, after a test of what it costs on the guest's PC;
+   - **count:** by default the drop stays the game's own size, and each collected obolite adds k - 1 more with `Inventory:AddMoney` when the local copy's `OnCollected` runs, on each PC for its own player: the same money with no extra actors or messages (my call, since only performance matters to the user). As an option, the host's PC tops up each kill with `SpawnLoot` of `EnemyLightTT` instead, for more obolites on screen, after a test of what it costs on the guest's PC;
    - **the score:** with `"display"` scoring, more obolites raise the host's Tower score, local best and `HighScore` flag. The user accepts that, since a co-op climb is never uploaded (26 Dec: "only performance matters"); the leaderboard stop stays as it is.
    - **the load:** the count is the costly one: each extra obolite is one more host-to-guest call and one more actor on each PC, and the Tower's obolites are not pooled. Lifetime and radius add no calls and no actors. If 3x is too heavy on the guest's PC, the same money comes without extra actors: the number is left alone, and each collected obolite adds k - 1 more with `Inventory:AddMoney` when the local copy's `OnCollected` runs (RE-P082).
 2. **The slim live channel.**
@@ -214,7 +235,7 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
   - move her at once with `K2_TeleportTo`: a cut, and the old request may still fire later;
   - force it by setting the partner's safe spot where he stands: she may land in mid-air or a hazard.
 
-  Priority RE is asked whether a reflected call cancels a pending request, which would make the second option clean.
+  RE-P085 found a clean cancel, so the second option leaves nothing behind: a request still pending 10 s after it was asked, with the room ready, is cancelled and replaced by `K2_TeleportTo` in the same step. My pick.
 
 - **The menu mod:** its name, ReduxUI, and its F1 key (the UI lab session asked).
 - **The shared log:** the slim live channel is my call; the user may prefer the merge tool.
