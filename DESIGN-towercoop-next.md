@@ -171,7 +171,7 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
    - The host's PC decides and moves. One mover at a time, so two moves never cross.
    - After a separation by a ride, a portal, a fall or a section change, the player left behind is moved to the player who went first. Within one room nobody is moved without a ride, since the open halls of the later phases are wider than any distance.
    - The move asks the game's tether, reason 16, for the player to be moved. A blocked request is not refused: it stays in TryingToTeleport while any block holds. So the host's PC first reads the moved player's tether state and reason (a request of the game's own may already be pending), then blocks 2 to 7 and 9 above, and asks only when they clear. Block 8, the room not ready on the mover's PC, can't be cleared first: the request's own streamer loads the room, so that pending time is loading.
-   - A request still pending 10 s after it was asked, with the room ready (block 8 clear), is cancelled with RE-P085's four steps, and the player is moved with `K2_TeleportTo` in the same step (the waiting question below). Never while the room isn't ready: the game never moves a player into one.
+   - A request still pending 10 s after it was asked, with the room ready (block 8 clear), is cancelled with RE-P085's four steps, and the player is moved with `K2_TeleportTo` in the same step (the user, 26 Dec). Never while the room isn't ready: the game never moves a player into one.
    - Where the game blocks the tether for good (Algos's room), the move is `K2_TeleportTo` on the host, checked 1.5 s later, at most three tries.
    - While a request is pending, the guest's PC reads TryingToTeleport, so her own fallback waits, and the host's room hold keeps her room for at most 30 s. The two waits must agree.
    - The guest's own follow (her PC's `K2_TeleportTo`) stays the fallback for what only her PC knows: her room gone under her, or a fall.
@@ -204,7 +204,7 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
    - **pickup radius:** `CollectibleSucker.BaseSuckRadius` × k, then `HandleMetaModsChanged`, each PC for its own character after its begin play;
    - **count:** by default the drop stays the game's own size, and each collected obolite adds k - 1 more with `Inventory:AddMoney` when the local copy's `OnCollected` runs, on each PC for its own player: the same money with no extra actors or messages (my call, since only performance matters to the user). As an option, the host's PC tops up each kill with `SpawnLoot` of `EnemyLightTT` instead, for more obolites on screen, after a test of what it costs on the guest's PC;
    - **the score:** with `"display"` scoring, more obolites raise the host's Tower score, local best and `HighScore` flag. The user accepts that, since a co-op climb is never uploaded (26 Dec: "only performance matters"); the leaderboard stop stays as it is.
-   - **the load:** the count is the costly one: each extra obolite is one more host-to-guest call and one more actor on each PC, and the Tower's obolites are not pooled. Lifetime and radius add no calls and no actors. If 3x is too heavy on the guest's PC, the same money comes without extra actors: the number is left alone, and each collected obolite adds k - 1 more with `Inventory:AddMoney` when the local copy's `OnCollected` runs (RE-P082).
+   - **the load:** only the extra-drops option costs anything: each extra obolite is one more host-to-guest call and one more actor on each PC, and the Tower's obolites are not pooled, so a big kill at 3x sends a burst of reliable calls. Lifetime, radius and the default count add no calls and no actors (RE-P082).
 2. **The slim live channel.**
    - It carries the hello, the server settings, the panel's numbers, marks and events. Snapshots and activity lines stay in each PC's own log.
    - Lines are batched, at most one message every few seconds (the interval is the builder's), with the numbering and gap count of today.
@@ -228,17 +228,12 @@ On GitHub main, 3a1aedd: `TowerCoop : 0` in `Mods/mods.txt` switches it off, and
   - a version mismatch on purpose.
 - **0.11.0 runs** with one setting on at a time.
 
-## Waiting on the user
+## My calls, the user's to override
 
-- **A tether that doesn't fire:** when the host's request for the game's tether is still pending 10 s after every readable block cleared, the mover can:
-  - go on waiting: no cut, but she can stay stranded;
-  - move her at once with `K2_TeleportTo`: a cut, and the old request may still fire later;
-  - force it by setting the partner's safe spot where he stands: she may land in mid-air or a hazard.
-
-  RE-P085 found a clean cancel, so the second option leaves nothing behind: a request still pending 10 s after it was asked, with the room ready, is cancelled and replaced by `K2_TeleportTo` in the same step. My pick.
-
-- **The menu mod:** its name, ReduxUI, and its F1 key (the UI lab session asked).
-- **The shared log:** the slim live channel is my call; the user may prefer the merge tool.
+- The obolite settings apply only in the Tower with a partner, and the count's default is money per pickup, not more drops.
+- With versions that differ, the leaderboard stop stays on while the co-op parts switch off.
+- Showing Algos's hidden weapons stays behind a setting until a test's log says what is hidden.
+- The shared log is the slim live channel; the merge tool waits until it is wanted.
 
 ## Left to the builder
 
