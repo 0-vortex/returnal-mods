@@ -112,8 +112,10 @@ return function(Core, Print)
     local Long = Core.EncodeLog(1, "snap", "00:00:00", string.rep("x", 500))
     Check("log: a long text is cut", #Long < Core.LOG_TEXT_MAX + 40 and Long:sub(-3) == "..." and Core.DecodeLog(Long) ~= nil)
     local Hello = Core.ParseHello(Core.HelloText("0.6.0", "guest", Core.SettingsDigest(Core.Settings(nil))))
-    Check("log: the hello", Hello and Hello.version == "0.6.0" and Hello.role == "guest" and Hello.digest:find("scoring=none", 1, true))
+    Check("log: the hello", Hello and Hello.version == "0.6.0" and Hello.role == "guest" and Hello.digest:find("scoring=display", 1, true))
     Check("log: not a hello", Core.ParseHello("hello there") == nil)
+    Check("the Tower stats show by default (0.10.0)", Core.Settings(nil).coop_scoring == "display")
+    Check("digest says scoring=display", Core.SettingsDigest(Core.Settings(nil)):find("scoring=display", 1, true) ~= nil)
     local O = Core.MismatchOverrides()
     Check("mismatch: the follow, rescue, riding, holds, gate tethers, door and client triggers go off",
         O.follow == false and O.down_rescue_m == 0 and O.ride_along == false and O.hold_rooms == false

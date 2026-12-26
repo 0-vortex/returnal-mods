@@ -78,9 +78,9 @@ return {
     --   multiplier on the HUD, no local best, none of the Tower's activity flags, nothing sent;
     -- "display": the score shows during the climb, and the local best and the Tower's flags are written as
     --   in a solo climb, but nothing is sent when it ends.
-    -- Either way a climb with a partner at any point sends nothing at its end. "none", the default,
-    -- means no score at all in co-op, and the panel shows kills only.
-    coop_scoring = "none",
+    -- Either way a climb with a partner at any point sends nothing at its end. "display" is the default
+    -- (0.10.0); with "none" the panel shows kills only.
+    coop_scoring = "display",
 
     -- 0.5.0, step 3: riding together (README, "Riding together"). Off since 0.9.5: in three two-player runs
     -- the guest's copy never had its destination loaded in time, and the follow carried him every time.

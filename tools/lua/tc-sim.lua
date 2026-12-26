@@ -34,8 +34,9 @@ local function EditSettings(From, To)
 end
 if Scenario == "gates" then
     EditSettings('client_triggers = "door"', 'client_triggers = "all"')
-    EditSettings('coop_scoring = "none"', 'coop_scoring = "display"')
 end
+-- The guest's and the host's first scoring checks are of coop_scoring "none"; each switches to "display" after.
+if Scenario == "guest" or Scenario == "host" then EditSettings('coop_scoring = "display"', 'coop_scoring = "none"') end
 package.path = "/repo/tools/lua/fake/?.lua;" .. Root .. "/Scripts/?.lua;" .. package.path
 local Fake = require("ue4ss")
 local CoreSim = dofile(Root .. "/Scripts/tc_core.lua")
@@ -648,7 +649,7 @@ if Scenario == "guest" then
         return Out2
     end
     local Rows = RowsOf(P)
-    -- No score at all in co-op (coop_scoring "none", the default): kills only, counted on this PC.
+    -- No score at all in co-op (coop_scoring "none"): kills only, counted on this PC.
     Check("the panel is up in the Tower", P ~= nil)
     Check("no score: the panel shows kills only", Rows[1] and Rows[1]:find("KILLS", 1, true) and not (P.__text):find("SCORE", 1, true), P and P.__text)
     Check("no score: the guest's kills and the host's, counted here", Rows[2] and Rows[2]:find("^You%s+2$") ~= nil
@@ -1184,7 +1185,7 @@ elseif Scenario == "host" then
     local GuestAdrenaline = Obj("AdrenalineComponent", nil, { GetOwner = function() return Other end })
     Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(Adrenaline))
     for _ = 1, 3 do Fire("/Script/Returnal.AdrenalineComponent:OnEnemyKilled", Param(GuestAdrenaline)) end
-    -- No score at all in co-op (the default): a climb with a partner loses its play mode, sends no line.
+    -- No score at all in co-op (coop_scoring "none"): a climb with a partner loses its play mode, sends no line.
     TowerManager.PlayMode, W.score, W.mult = PlayMode, 4200, 2
     W.playModes[#W.playModes + 1] = PlayMode
     Fake.Run(2.5)

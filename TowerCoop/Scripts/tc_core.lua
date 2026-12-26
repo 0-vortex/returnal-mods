@@ -65,7 +65,7 @@ Core.DEFAULTS = {
     coop_modifier = "none",
     keep_loadout = true,
     keep_weapon = true,
-    coop_scoring = "none",
+    coop_scoring = "display",
     ride_along = false,
     ride_near = 1000,
     ride_held = true,
@@ -792,8 +792,7 @@ end
 -- The panel's three lines. Mine and Partner: { kills, score, mult, none, at, waiting }: none says the
 -- game keeps no score for that player (the guest), at is when a line from the other PC came, waiting
 -- that none has come yet. PartnerLabel is "Host" or "Guest". Now is the clock the times are in.
--- KillsOnly (coop_scoring "none", the user's choice: no score at all in co-op) leaves out the score and the
--- multiplier.
+-- KillsOnly (coop_scoring "none": no score at all in co-op) leaves out the score and the multiplier.
 function Core.PanelText(Mine, Partner, Now, PartnerLabel, KillsOnly)
     if KillsOnly then
         local function Kills(P) return (P and P.kills ~= nil) and tostring(P.kills) or "-" end

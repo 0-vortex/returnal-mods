@@ -46,8 +46,8 @@
 --   "MARK n" in both logs at the mark key, and writes its lines to its own file in logs/.
 -- Off the leaderboard (0.4.0, both PCs): a climb that had a partner at any point sends no score when it ends,
 --   since TimelessTowerManager.PlayMode is emptied just before the manager's end (RE-P054). With
---   coop_scoring "none", the user's choice (no score at all in co-op), a climb has no play mode from the
---   moment it has a partner, and the panel shows kills only.
+--   coop_scoring "none" (no score at all in co-op; the default is "display"), a climb has no play mode from
+--   the moment it has a partner, and the panel shows kills only.
 --
 -- Console: redux_coop [status|go|coop|mark <note>|fadein|gates|lift|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no save data; the only files it writes are its own logs, in its logs folder. Every game
