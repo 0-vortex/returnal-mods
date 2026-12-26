@@ -22,6 +22,8 @@
 --
 -- Untested. A biome switch can write to the save (suspend data, biome history): back up SaveGames first.
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+
 local UEHelpers = require("UEHelpers")
 
 local TAG = "[BiomeSwitch]"

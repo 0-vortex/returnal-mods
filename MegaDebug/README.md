@@ -2,7 +2,9 @@
 
 Returnal's own in-game developer menu, "Mega Debug", on PC. The menu still ships whole in the game's files, but nothing in the released game can open it: its key (F6, or both sticks held) no longer runs, and the call behind it is empty. Since 0.6.0 the mod opens it the way the game opens its own menus: it asks the game's screen stack to push the debug screen the menu lives in, and to pop it again. The menu's dead buttons come back as console commands, with more besides: god mode, demigod, kill all and slow motion (0.2.0), spawning (0.3.0), and items, money, abilities and switches for enemies (0.6.0).
 
-**Status: 0.7.0 (25 Dec 2026) adds class paths to `md_spawn`**, for the enemies `md_spawnlist` doesn't have, among them the seventeen classes the game never spawns ([By class path](#by-class-path-070)). **Ran in game once** (25 Dec 2026, Steam build, UE4SS 4.0.0): all seventeen were spawned by path; two crashed the game, which two wasn't recorded (the game writes no crash report, and each launch overwrites `UE4SS.log`). The last launch's log has `BP_NewIceSentinel`, `BP_IceSentinel` and `BP_IceDroneLarge_Ground` spawned and caught, with no crash.
+**Status: 0.8.0 (26 Dec 2026): a line `MegaDebug : 0` in `Mods/mods.txt` now switches it off.** Not run in game yet.
+
+**0.7.0 (25 Dec 2026) adds class paths to `md_spawn`**, for the enemies `md_spawnlist` doesn't have, among them the seventeen classes the game never spawns ([By class path](#by-class-path-070)). **Ran in game once** (25 Dec 2026, Steam build, UE4SS 4.0.0): all seventeen were spawned by path; two crashed the game, which two wasn't recorded (the game writes no crash report, and each launch overwrites `UE4SS.log`). The last launch's log has `BP_NewIceSentinel`, `BP_IceSentinel` and `BP_IceDroneLarge_Ground` spawned and caught, with no crash.
 
 **0.6.1 (25 Dec 2026) changes only `md_killall`, `md_onehit` and `megadebug_info`.** `md_killall` and `md_onehit` now never end or drain a boss, whatever the game's own `IsBoss` answers (0.6.0 could end the Judge's turrets, whose `IsBoss` says no), and `md_killall` names the bosses it left alone ([Bosses are never ended](#bosses-are-never-ended-061)). The check ran on a stand-in for UE4SS (`docker compose run --rm md-tests`), not in game yet: `megadebug_info` tries it on your own character, so one launch shows whether this UE4SS answers it, with no boss in reach. The rest is 0.6.0's.
 
@@ -158,6 +160,8 @@ Read in the game's code by the Priority reversing session (RE-P001 to RE-P008); 
 ## Install
 
 Copy the `MegaDebug` folder into `Returnal/Binaries/Win64/ue4ss/Mods/` (the folder that holds `mods.txt`). The `enabled.txt` file inside it makes UE4SS start it with the game.
+
+To switch it off without removing it, add `MegaDebug : 0` to `Mods/mods.txt`.
 
 To uninstall, delete the folder.
 

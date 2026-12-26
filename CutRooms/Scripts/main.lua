@@ -22,6 +22,8 @@
 -- game runs in), as TheiaFight 0.2.0 does: the game's own restart does nothing in a map opened this way.
 -- The mod writes no files and changes no save data.
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+
 local UEHelpers = require("UEHelpers")
 
 local TAG = "[CutRooms]"

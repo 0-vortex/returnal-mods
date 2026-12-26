@@ -1,6 +1,6 @@
 # LayoutCheck
 
-Version 1.0.0. Console commands that show which biome and which layout the game is in, so a run can be checked and reproduced. The layout and boot tests in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor) use it.
+Version 1.1.0. Console commands that show which biome and which layout the game is in, so a run can be checked and reproduced. The layout and boot tests in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor) use it.
 
 ## Commands
 
@@ -13,6 +13,8 @@ Type these in the UE4SS console. The output goes to the console and to `ue4ss/UE
 ## Install
 
 Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal), then copy the `LayoutCheck` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`. It adds no keys or hooks and writes no files. Don't run it together with the older BiomeSwitchMod, which registers the same commands.
+
+To switch it off without removing it, add `LayoutCheck : 0` to `Mods/mods.txt`.
 
 ## Reproducing a layout
 
@@ -30,4 +32,5 @@ Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#s
 
 ## Changes
 
+- **1.1.0** (26 Dec 2026): a line `LayoutCheck : 0` in `Mods/mods.txt` now switches it off.
 - **1.0.0** (23 Dec 2026): first versioned release, with `biome_cache`, `biome_info` and `biome_enter`. The load line in the log names the version.

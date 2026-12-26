@@ -1,4 +1,4 @@
--- LayoutCheck 1.0.0: UE4SS console commands that show which biome and layout the game is in (README.md).
+-- LayoutCheck 1.1.0: UE4SS console commands that show which biome and layout the game is in (README.md).
 --
 --   biome_cache                               the layout the cache loaded last (generator/flags/variant/seed)
 --   biome_info                                boot mode, transition-system version, current and target biome
@@ -13,10 +13,12 @@
 --
 -- EBiomeTransitionType: 0 WalkInDirect, 1 WalkInPortal, 2 Teleport (default, the MegaDebug menu's).
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+
 local UEHelpers = require("UEHelpers")
 
 local TAG = "[LayoutCheck]"
-local VERSION = "1.0.0"
+local VERSION = "1.1.0"
 
 local BOOT_MODES = { [0] = "SingleRoomPIE", [1] = "Shelter", [2] = "FastBoot" }
 local TRANSITION_TYPES = { [0] = "WalkInDirect", [1] = "WalkInPortal", [2] = "Teleport" }
