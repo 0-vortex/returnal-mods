@@ -6,8 +6,8 @@
 --                                             what a biome door (BP_BiomeEnterTrigger) does:
 --                                             BiomeTransitionManager:EnterBiome_Async(config, type, id)
 --
--- The handlers are BiomeSwitchMod's, which worked in the CS, CF and Theia tests, without that mod's other
--- commands and its death hook: BiomeSwitchMod stays off while TheiaFight is on. This registers no hooks
+-- The handlers came from BiomeSwitchMod (since retired), where they worked in the CS, CF and Theia tests,
+-- without that mod's other commands and its death hook. This registers no hooks
 -- and no keys, and writes no files. biome_enter is a real biome switch: the game may write story
 -- progress into the save afterwards, so back up SaveGames first.
 --

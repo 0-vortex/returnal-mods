@@ -8,9 +8,9 @@
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
 -- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, and Nemesis srk_nemesis, likewise.
 -- TowerLayouts is srk_tower_layouts, the Tower's layout table; the checks of the set tower's layouts run with it.
--- EpochText is the text of a file beside the scripts.
+-- EpochText is the text of a file beside the scripts. Switch is mods_switch and ModsCore mods_core; the checks of each run when it is given.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText, Switch)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText, Switch, ModsCore)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -1198,6 +1198,176 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("switch: a list section for list settings replaces them", A[1][1] == "b" and #AW == 0)
         A, AW = S.Apply({ rules = "default" }, { rules = "glitched" }, "SpeedrunKit")
         Check("switch: a section merges with no warning", A.rules == "glitched" and #AW == 0)
+    end
+    if ModsCore then
+        local C = ModsCore
+        Check("core: no challenge only when both answers say no", C.ScoredFrom(false, false, false) == false)
+        Check("core: either answer saying yes is a challenge", C.ScoredFrom(true, false, false) and C.ScoredFrom(false, true, false))
+        Check("core: an unreadable answer counts as a challenge", C.ScoredFrom(nil, false, false) and C.ScoredFrom(false, nil, false) and C.ScoredFrom(nil, nil, false))
+        Check("core: a challenge started this session counts", C.ScoredFrom(false, false, true) == true)
+        local Calls = {}
+        local function Rec(Name) return function(...) Calls[#Calls + 1] = { Name, ... } return #Calls, #Calls + 1000 end end
+        local function Count(Name) local N = 0 for _, Call in ipairs(Calls) do if Call[1] == Name then N = N + 1 end end return N end
+        -- The last call of that name and its place I in Calls; a Rec call at place I returned I and I + 1000.
+        local function Last(Name) for I = #Calls, 1, -1 do if Calls[I][1] == Name then return Calls[I], I end end return nil, nil end
+        local Env = { RegisterHook = Rec("RegisterHook"), UnregisterHook = Rec("UnregisterHook"), NotifyOnNewObject = Rec("NotifyOnNewObject"),
+            RegisterKeyBind = Rec("RegisterKeyBind"), RegisterConsoleCommandHandler = Rec("RegisterConsoleCommandHandler"),
+            ExecuteInGameThreadWithDelay = Rec("Delay"), ExecuteWithDelay = Rec("Delay"), ExecuteInGameThread = function(F) F() end,
+            print = function() end }
+        local M = C.Mod("Test", "1.0", { env = Env })
+        local FRan = 0
+        local F = M.Feature("f", false):Hook("/Script/A.B:C", function() FRan = FRan + 1 end):Watch("Thing_C", function() end)
+        Check("core: a feature that is off registers nothing", Count("RegisterHook") == 0 and Count("NotifyOnNewObject") == 0 and M.Counts().hooks == 0)
+        F:Set(true)
+        Check("core: turning it on registers its hook and watcher", Count("RegisterHook") == 1 and Count("NotifyOnNewObject") == 1 and M.Counts().hooks == 1)
+        local HookCall, HookAt = Last("RegisterHook")
+        F:Set(false)
+        local Unhook = Last("UnregisterHook")
+        Check("core: turning it off removes the hook", Count("UnregisterHook") == 1 and M.Counts().hooks == 0 and M.Counts().watchers == 1
+            and HookCall ~= nil and Unhook ~= nil and Unhook[2] == "/Script/A.B:C" and Unhook[3] == HookAt and Unhook[4] == HookAt + 1000)
+        F:Set(true)
+        Check("core: on, off and on again", Count("RegisterHook") == 2 and Count("NotifyOnNewObject") == 1 and M.Counts().hooks == 1)
+        do
+            -- The first registration's wrapper, after the hook was removed and registered again, belongs to a
+            -- registration that is gone: it runs nothing, while the live one runs the mod's function.
+            local Again = Last("RegisterHook")
+            local OldOk = HookCall ~= nil and pcall(HookCall[3])
+            local OldRan = FRan
+            local NewOk = Again ~= nil and Again ~= HookCall and pcall(Again[3])
+            Check("core: an earlier registration's wrapper runs nothing once the hook is registered again",
+                OldOk and OldRan == 0 and NewOk and FRan == 1)
+        end
+        local Ran = 0
+        local Env2 = { RegisterHook = Rec("RegisterHook2"), print = function() end }
+        local M2 = C.Mod("Test2", "1.0", { env = Env2 })
+        local F2 = M2.Feature("g", true):Hook("/Script/A.B:D", function() Ran = Ran + 1 end)
+        F2:Set(true)
+        local Hook2 = Last("RegisterHook2")
+        local Pre = Hook2 and Hook2[3]
+        local OnOk = Pre ~= nil and pcall(Pre)
+        Check("core: while on, a hook's wrapper calls the mod's function", OnOk and Ran == 1 and Count("RegisterHook2") == 1)
+        F2:Set(false)
+        local OffOk = Pre ~= nil and pcall(Pre)
+        Check("core: without UnregisterHook a hook stays and does nothing while off", OffOk and Ran == 1 and M2.Counts().hooks == 1)
+        M.Command("test_cmd", function() error("boom") end)
+        local Handler = nil
+        for _, Call in ipairs(Calls) do if Call[1] == "RegisterConsoleCommandHandler" then Handler = Call[3] end end
+        local Ok, Returned = pcall(Handler, "test_cmd", {}, nil)
+        Check("core: a failing command is caught", Ok and Returned == true and M.Counts().commands == 1)
+        local Late = false
+        local M3 = C.Mod("Test3", "1.0", { env = { ExecuteInGameThreadWithDelay = function(_, Fn) Fn() end, print = function() end } })
+        local Ok2 = pcall(M3.Later, 0, function() Late = true error("late") end)
+        Check("core: a failing delayed function is caught", Ok2 and Late)
+        local Ticks = 0
+        local T = M.Feature("t", false):Each(100, function() Ticks = Ticks + 1 end)
+        T:Set(true)
+        local Delays = Count("Delay")
+        local Delay = Last("Delay")
+        local TickOk = Delay ~= nil and Delay[2] == 100 and pcall(Delay[3])
+        Check("core: a timer runs only while its feature is on", M.Counts().timers == 1 and TickOk and Ticks == 1 and Count("Delay") == Delays + 1)
+        T:Set(false)
+        local Pending = Last("Delay")
+        local PendingOk = Pending ~= nil and pcall(Pending[3])
+        Check("core: and stops when it turns off", M.Counts().timers == 0 and PendingOk and Ticks == 1 and Count("Delay") == Delays + 1)
+        local Quiet = function() end
+        Check("core: no statics, manager or player is a challenge",
+            C.Mod("T4", "1", { env = { print = Quiet, RegisterHook = function() return 1, 1001 end } }).Scored() == true)
+        -- Both answers no, from test objects that env.Valid accepts, unless Mode or Active answers instead. T5 to T8
+        -- don't declare changesGame, so their latch is only what M.Scored registers.
+        local World = {}
+        local function Answers(RegisterHook, Mode, Active)
+            local Statics = { IsChallengeMode = Mode or function() return false end }
+            local Manager = { IsChallengeModeActive = Active or function() return false end }
+            return { print = Quiet, Valid = function(O) return type(O) == "table" end, RegisterHook = RegisterHook,
+                StaticFindObject = function() return Statics end, FindFirstOf = function() return Manager end }
+        end
+        local function Hooked() return 1, 1001 end
+        local function Unreadable() error("unreadable") end
+        Check("core: both answers no, with the latch in, is no challenge",
+            C.Mod("T5", "1", { env = Answers(Hooked) }).Scored(World) == false)
+        Check("core: both answers no without the latch is a challenge",
+            C.Mod("T6", "1", { env = Answers(function() error("no hook") end) }).Scored(World) == true)
+        Check("core: the statics' answer alone unreadable is a challenge",
+            C.Mod("T7", "1", { env = Answers(Hooked, Unreadable) }).Scored(World) == true)
+        Check("core: the manager's answer alone unreadable is a challenge",
+            C.Mod("T8", "1", { env = Answers(Hooked, nil, Unreadable) }).Scored(World) == true)
+        -- A RegisterHook that fails its first Fails calls on the latch's function, as before the game's classes
+        -- exist, and records the others in Calls, as Rec does; and the last call of a name on a path.
+        local LATCH, RESTART = "/Script/Returnal.SocialChallengeManager:StartChallenge", "/Script/Engine.PlayerController:ClientRestart"
+        local function Flaky(Name, Fails)
+            local Record = Rec(Name)
+            return function(Path, ...)
+                if Path == LATCH and Fails > 0 then
+                    Fails = Fails - 1
+                    error("no such function yet")
+                end
+                return Record(Path, ...)
+            end
+        end
+        local function LastOn(Name, Path) for I = #Calls, 1, -1 do if Calls[I][1] == Name and Calls[I][2] == Path then return Calls[I] end end return nil end
+        do
+            -- The latch fails at load and is registered at the game's first tick; nothing is missing then, so no
+            -- ClientRestart retry is registered, and Scored answers from the game's two answers.
+            local Tick = nil
+            local E = Answers(Flaky("RegisterHook9", 1))
+            E.ExecuteInGameThread = function(Fn) Tick = Fn end
+            local M9 = C.Mod("T9", "1", { changesGame = true, env = E })
+            local AtLoad = M9.Counts().hooks
+            local Ticked = Tick ~= nil and pcall(Tick)
+            Check("core: a latch that fails at load is registered at the first tick, and Scored then answers from the game",
+                AtLoad == 0 and Ticked and M9.Counts().hooks == 1 and LastOn("RegisterHook9", RESTART) == nil
+                and M9.Scored(World) == false and Count("RegisterHook9") == 1)
+        end
+        do
+            -- The latch fails at load and at the first tick: the core hooks ClientRestart, a restart registers the
+            -- latch, and the ClientRestart hook is removed a tick after its own callback has returned.
+            local Tick = nil
+            local E = Answers(Flaky("RegisterHook10", 2))
+            E.ExecuteInGameThread = function(Fn) Tick = Fn end
+            E.UnregisterHook = Rec("UnregisterHook10")
+            E.ExecuteInGameThreadWithDelay = Rec("Delay10")
+            local M10 = C.Mod("T10", "1", { changesGame = true, env = E })
+            if Tick then pcall(Tick) end
+            local Retry = LastOn("RegisterHook10", RESTART)
+            local Before = M10.Counts().hooks
+            local Restarted = Retry ~= nil and pcall(Retry[3])
+            local During = Count("UnregisterHook10")
+            local Later = Last("Delay10")
+            local Released = Later ~= nil and Later[2] == 0 and pcall(Later[3])
+            local Unhooked = Last("UnregisterHook10")
+            Check("core: a latch still out after the first tick is registered at a restart, and the restart hook then removed",
+                Retry ~= nil and Before == 0 and Restarted and M10.Counts().hooks == 1 and During == 0 and Released
+                and Count("UnregisterHook10") == 1 and Unhooked[2] == RESTART and M10.Scored(World) == false)
+        end
+        do
+            -- A feature turned off in its own hook: UnregisterHook waits until the hook has returned, and comes a
+            -- tick later.
+            local Own = M.Feature("own", true)
+            Own:Hook("/Script/A.B:E", function() Own:Set(false) end)
+            local Registered = Last("RegisterHook")
+            local Unhooks = Count("UnregisterHook")
+            local Called = Registered ~= nil and Registered[2] == "/Script/A.B:E" and pcall(Registered[3])
+            local Inside = Count("UnregisterHook") - Unhooks
+            local Later = Last("Delay")
+            local Released = Later ~= nil and Later[2] == 0 and pcall(Later[3])
+            local Unhooked = Last("UnregisterHook")
+            Check("core: a feature turned off in its own hook loses the hook a tick after the hook returns",
+                Called and not Own.on and Inside == 0 and Released and Count("UnregisterHook") == Unhooks + 1
+                and Unhooked[2] == "/Script/A.B:E" and M.Counts().hooks == 1)
+        end
+        do
+            -- A key with a modifier is registered with UE4SS's ModifierKey value; one without, with none.
+            local MK = C.Mod("T11", "1", { env = { Key = { F8 = 119 }, ModifierKey = { SHIFT = 16 },
+                RegisterKeyBind = Rec("RegisterKeyBind11"), print = Quiet } })
+            MK.Key("F8", function() end)
+            local Plain = Last("RegisterKeyBind11")
+            MK.Key("F8", function() end, { "SHIFT" })
+            local Shifted = Last("RegisterKeyBind11")
+            Check("core: a key's modifiers are registered with it, and a key without any has none",
+                Plain ~= nil and Plain[2] == 119 and type(Plain[3]) == "function" and Plain[4] == nil
+                and Shifted ~= Plain and Shifted[2] == 119 and type(Shifted[3]) == "table" and #Shifted[3] == 1
+                and Shifted[3][1] == 16 and type(Shifted[4]) == "function" and MK.Counts().keys == 2)
+        end
     end
     return Passed, Failed
 end

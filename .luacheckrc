@@ -37,3 +37,6 @@ files["tools/lua/fake/ue4ss.lua"] = { ignore = { "121", "122" } }
 -- DMJKey's simulation (tools/lua/dmj-tests.lua) replaces UE4SS's game-thread timers, Key and loadfile with
 -- its own, by engine ticks.
 files["tools/lua/dmj-tests.lua"] = { ignore = { "121", "122" } }
+-- WalkTo's tests (tools/lua/wt-tests.lua) replace the game-thread timer, LoadAsset, the object searches and
+-- print with stricter ones.
+files["tools/lua/wt-tests.lua"] = { ignore = { "121", "122" } }

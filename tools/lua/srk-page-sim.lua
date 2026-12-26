@@ -89,7 +89,7 @@ local Main = assert(loadfile("/tmp/srk/Scripts/main.lua"))
 local OkMain, ErrMain = pcall(Main)
 Check("main.lua loads", OkMain, ErrMain)
 Fake.Run(1)
-Check("the version", Logged("SpeedrunKit 0.11.0 loaded") ~= nil, Logged("loaded, rules set"))
+Check("the version", Logged("SpeedrunKit 0.11.1 loaded") ~= nil, Logged("loaded, rules set"))
 Check("the tab watch", Logged("NotifyOnNewObject /Script/Returnal.SysSettingsTab: true") ~= nil)
 Check("no page module error", Logged("could not be loaded") == nil, Logged("could not be loaded"))
 
@@ -148,9 +148,9 @@ for _, R in ipairs(All) do
     if R.title:find("[<>]") then Bad[#Bad + 1] = R.title .. " markup" end
 end
 Check("every row filled, unfocusable, owned and moved through by index", #Bad == 0, table.concat(Bad, "; "))
-Check("the status row", Shown(Tab, "SpeedrunKit 0.11.0") == "default", Shown(Tab, "SpeedrunKit 0.11.0"))
+Check("the status row", Shown(Tab, "SpeedrunKit 0.11.1") == "default", Shown(Tab, "SpeedrunKit 0.11.1"))
 Check("the fingerprint row", Shown(Tab, "Fingerprint") == "65c862", Shown(Tab, "Fingerprint"))
-Check("no section name on the first section", All[1].title == "SpeedrunKit 0.11.0", All[1].title)
+Check("no section name on the first section", All[1].title == "SpeedrunKit 0.11.1", All[1].title)
 Check("a section's first row names it", Row(Tab, "OVERLAY: Overlay at start-up") ~= nil)
 Check("the Disgorgers", Row(Tab, "Absolution Disgorger") ~= nil)
 Check("the rules set", Shown(Tab, "Rules set") == "default")
@@ -172,7 +172,7 @@ Check("settings.lua never written", Read("/tmp/srk/settings.lua") == Shipped)
 local function PageFile() return Read("/tmp/srk/state/page.lua") or "" end
 Check("state/page.lua: rules = ui", PageFile():find('rules = "ui"', 1, true) ~= nil, PageFile())
 Check("state/page.lua: the section's fingerprint", PageFile():find('section = "%x+"') ~= nil)
-Check("the status", Shown(Tab, "SpeedrunKit 0.11.0") == "ui:glitched", Shown(Tab, "SpeedrunKit 0.11.0"))
+Check("the status", Shown(Tab, "SpeedrunKit 0.11.1") == "ui:glitched", Shown(Tab, "SpeedrunKit 0.11.1"))
 Check("the fingerprint", Shown(Tab, "Fingerprint") == "4444c2", Shown(Tab, "Fingerprint"))
 Check("the rules set row", Shown(Tab, "Rules set") == "ui")
 Check("the template row", Shown(Tab, "Template of ui") == "glitched")
@@ -193,11 +193,11 @@ Ui = Read("/tmp/srk/state/ui.lua") or ""
 Check("written after the pause", Ui:find('["Spitmaw Blaster"] = { altfire = "Trackerswarm", tier1 = "Slug Shot", tier2 = "Explosive Spit" },', 1, true) ~= nil)
 Check("the header kept", Ui:find("\n-- from: glitched 0cbbeff9\n", 1, true) ~= nil)
 Fake.Run(7)
-Check("ui:glitched*", Shown(Tab, "SpeedrunKit 0.11.0") == "ui:glitched*" and (Shown(Tab, "Fingerprint") or ""):find("^%x%x%x%x%x%x$") ~= nil
-    and Shown(Tab, "Fingerprint") ~= "4444c2", Shown(Tab, "SpeedrunKit 0.11.0"))
+Check("ui:glitched*", Shown(Tab, "SpeedrunKit 0.11.1") == "ui:glitched*" and (Shown(Tab, "Fingerprint") or ""):find("^%x%x%x%x%x%x$") ~= nil
+    and Shown(Tab, "Fingerprint") ~= "4444c2", Shown(Tab, "SpeedrunKit 0.11.1"))
 Check("the same pick again", Pick(Tab, "Tier 2", "Rapid Spitter", 1))
 Fake.Run(7)
-Check("is the copy again", Shown(Tab, "SpeedrunKit 0.11.0") == "ui:glitched" and Shown(Tab, "Fingerprint") == "4444c2", Shown(Tab, "SpeedrunKit 0.11.0"))
+Check("is the copy again", Shown(Tab, "SpeedrunKit 0.11.1") == "ui:glitched" and Shown(Tab, "Fingerprint") == "4444c2", Shown(Tab, "SpeedrunKit 0.11.1"))
 Check("a custom value can't be picked", Row(Tab, "Tier 2") and #Row(Tab, "Tier 2").values == 3)
 
 -- Alt-fires, layouts, the Tower -----------------------------------------------------------------------
@@ -256,7 +256,7 @@ Check("glitchless over the changed ui", Pick(Tab2, "Template of ui", "glitchless
 Check("ui-backup.lua kept", (Read("/tmp/srk/state/ui-backup.lua") or ""):find('"Proximity Mine"', 1, true) ~= nil)
 Check("ui is glitchless", (Read("/tmp/srk/state/ui.lua") or ""):find("\n-- from: glitchless ", 1, true) ~= nil)
 Fake.Run(7)
-Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.11.0") == "ui:glitchless" and Shown(Tab2, "Fingerprint") == "be51fe", Shown(Tab2, "SpeedrunKit 0.11.0"))
+Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.11.1") == "ui:glitchless" and Shown(Tab2, "Fingerprint") == "be51fe", Shown(Tab2, "SpeedrunKit 0.11.1"))
 
 -- 0.7.0's trait level by the weapon's level, in the tower set
 Check("the trait level offers by weapon level", Row(Tab2, "Trait level") and Row(Tab2, "Trait level").values[2] == "by weapon level")

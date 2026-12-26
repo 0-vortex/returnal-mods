@@ -26,7 +26,7 @@
   - Lua is checked, with the scripts kept in the main checkout's `.claude/tmp/`, by `sh .claude/tmp/2026-12-23-speedrunkit-seeds/check.sh FILES` (balanced blocks, names used before their declaration) and `python3 -I .claude/tmp/2026-12-25-tower-seeds/count-locals.py FILE`.
   - Lua tests run in game with `srk_selftest` (Task 5, by the user), and in the Docker harness by whoever runs it.
 - **Lua's 200-locals limit:** SpeedrunKit's `main.lua` stays under it (194 top-level locals today). New functions there are table fields, and the check's locals live inside its `do` block.
-- **Other sessions' mods:** don't edit `TowerCoop/`, or the walkto-mod branch's PlayerAI and WalkTo. MegaDebug is this plan's since 26 Dec: its session is archived, and the user said to add it.
+- **Other sessions' mods:** don't edit `TowerCoop/`, WalkTo (the walkto-mod branch) or PlayerAI (outside this repository). MegaDebug is this plan's since 26 Dec: its session is archived, and the user said to add it.
 - **The game folder** stays read-only unless the user says so. A write needs the game closed (`ps -axo args= | grep -c -i -E 'Returnal-Win64-Shipping\.exe|[\\/]Returnal\.exe'` gives 0), a backup first, and no test of another session set up there.
 - **Commits and pushes:**
   - A push needs the user's explicit OK each time.
@@ -267,7 +267,8 @@
   Add the install rule to `speedrunkit-handover.md`.
 - [ ] **Step 4: Tell the sessions:** one `SendMessage` each, with the main commit and their mods:
   - the TowerCoop session: TowerCoop;
-  - the WalkTo session: PlayerAI and WalkTo.
+  - the WalkTo session: WalkTo;
+  - the reverse-engineering session: PlayerAI, which lives outside this repository.
 - [ ] **Step 5: Install:**
   - **Ask the user:**
     - which of our mods should be on at the next start;
@@ -277,7 +278,7 @@
     - mirror SpeedrunKit and the eight from the pushed commit (`git archive`, then `rsync -a --delete --exclude .DS_Store` of the whole folder, `enabled.txt` included);
     - write the `<Mod> : 0` lines and the settings line the user chose;
     - verify with `diff -rq -x .DS_Store`.
-  - **Tell the user** that PlayerAI and WalkTo stay on until their session adds the check.
+  - **Tell the user** that PlayerAI and WalkTo stay on until their sessions add the check.
 - [ ] **Step 6: Check in game:** the user starts the game and types `srk_selftest`. Then read `UE4SS.log`. Expected:
   - **Each mod set to `0` that has the check:** `Mod '<Mod>' disabled in mods.txt.`, then `Mod '<Mod>' has enabled.txt, starting mod.`, then `[<Mod>] off in mods.txt: nothing registered`, and no other line from that mod.
   - **SpeedrunKit:** `srk_selftest` reports 0 failed, the `switch:` checks counted. If the settings line was written, SpeedrunKit starts with the rules set glitched, and `srk_status` shows `settings: from settings.lua, mods-settings.lua (rules)`.
