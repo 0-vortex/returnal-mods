@@ -17,6 +17,12 @@ return {
     follow_min_distance = 2500, -- cm: closer than 25 m to the host, in the same room, nothing is done
     follow_timeout_s = 30,      -- give up after this long when the host's room does not load
     fall_seconds = 4,           -- falling this long without landing counts as a fall
+    -- Both PCs, in the Tower (0.9.7). The raised tether distances of (a) also switch off the game's own pull of
+    -- the player who is up to a partner who is down. Instead, a partner who has been down, and still, farther
+    -- than down_rescue_m (in m) for 3 s has you moved to them, at most 3 times while they are down. The go key
+    -- moves you to a partner who is down at once, from either PC, and moves a guest who is down to the host.
+    -- 0 switches the automatic move off (the go key still works).
+    down_rescue_m = 50,
     -- "self": the guest's PC moves the guest, as Nexus 60's F5 does; the game takes the client's position
     -- (RE-P050). "tether": the guest's PC asks the game's tether instead (the game streams the room, fades
     -- and teleports), which boss fights and elevator rides block, so the boss room always uses "self".

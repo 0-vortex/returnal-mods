@@ -353,9 +353,8 @@ local ElevatorClass = Fake.Class("BP_TimelessTowerElevator_C", nil, {
     StartFast = function(Self) Self.__started, Self.State = (Self.__started or 0) + 1, 3 end,
     GetDestinationActor = function(Self) return Self.__dest end,
 })
--- Begin play (RE-P069): each of these classes runs one of four Blueprint functions, which the mod hooks once
--- the function is in memory (StaticFindObject finds it). The elevators' and the door's base node, and the
--- triggers' base, come with the player controller; the portal's and Algos's with their rooms (LoadBegin).
+-- Begin play (RE-P069): UE4SS's hook on every actor's (RegisterBeginPlayPostHook), which the mod puts in at its
+-- load (0.9.7). The elevators' and the door's base node and the triggers' base are their classes' parents, as in game.
 local NodeClass = Fake.Class("BP_MistElevatorNode_C", nil, {})
 local TriggerClass = Fake.Class("BP_BaseTrigger_C", nil, {})
 rawset(ElevatorClass, "__super", NodeClass)
@@ -366,22 +365,13 @@ local BossClass = Fake.Class("BP_TTBoss_C", nil, {
     ShowBoss = function(Self) Self.__shown = (Self.__shown or 0) + 1 end,
     GetOuter = function(Self) return rawget(Self, "__outer") end,
 })
-local BEGIN = {
-    [NodeClass] = "/Game/Gameplay/LevelDesign/BP_MistElevatorNode.BP_MistElevatorNode_C:ReceiveBeginPlay",
-    [TriggerClass] = GAME .. "Blueprints/BP_BaseTrigger.BP_BaseTrigger_C:ReceiveBeginPlay",
-    [PortalClass] = GAME .. "Enemies/CrystalLizard/BP_TT_CrystalLizardPortal.BP_TT_CrystalLizardPortal_C:ReceiveBeginPlay",
-    [BossClass] = GAME .. "Enemies/DLCBoss/BP_TTBoss.BP_TTBoss_C:ReceiveBeginPlay",
-}
-local function LoadBegin(Class) Fake.paths[BEGIN[Class]] = Obj("Function") end
-LoadBegin(NodeClass)
-LoadBegin(TriggerClass)
--- The object's begin play: the hook on the function its class runs, if the mod has it in. False when none is.
+-- The object's begin play: every callback of the hook, as UE4SS calls them (one that errs is logged).
 local function BeginPlay(O)
-    local C = rawget(O, "__class")
-    while C and not BEGIN[C] do C = rawget(C, "__super") end
-    local H = C and Fake.hooks[BEGIN[C]]
-    if H then H.pre(Param(O)) end
-    return H ~= nil
+    for _, F in ipairs(Fake.beginPlay) do
+        local Ok, Err = pcall(F, Param(O))
+        if not Ok then Fake.log[#Fake.log + 1] = "BEGIN PLAY ERROR: " .. tostring(Err) end
+    end
+    return #Fake.beginPlay > 0
 end
 local function Elevator(Room, At, Mode)
     local E = ElevatorClass.Make(nil)
@@ -530,21 +520,20 @@ local Condition, DoorNode = MakeDoor()
 -- the local one through the viewport's world.
 Fire("/Script/Engine.PlayerController:ClientRestart", Param(Scenario == "host" and GuestPC or PC))
 Fake.Run(0.1)
-Check("started at the first pawn restart", Logged("started: polling every 250 ms") ~= nil)
+Check("started at the first pawn restart, polling on the game thread (0.9.7)",
+    Logged("started: polling every 250 ms, on the game thread (ExecuteInGameThreadWithDelay)") ~= nil, Logged("started: polling"))
 Check("game hooks registered", Fake.hooks["/Script/Returnal.AdrenalineComponent:OnEnemyKilled"] ~= nil)
 Check("no construction watch any more (0.9.6)", next(Fake.notify) == nil)
 Fake.Run(0.3)
-Check("the begin-play hooks of the node and the triggers are in at the first poll (0.9.6)", Fake.hooks[BEGIN[NodeClass]] ~= nil
-    and Fake.hooks[BEGIN[TriggerClass]] ~= nil and Logged("BP_MistElevatorNode_C:ReceiveBeginPlay: true, 1 already there") ~= nil,
-    Logged("BP_MistElevatorNode_C:ReceiveBeginPlay"))
-Check("the portal's and the boss's wait for their classes", Fake.hooks[BEGIN[PortalClass]] == nil and Fake.hooks[BEGIN[BossClass]] == nil)
+Check("the hook on every actor's begin play is in from the mod's load (0.9.7)", #Fake.beginPlay == 1
+    and Logged("hook AActor::BeginPlay (RegisterBeginPlayPostHook): true") ~= nil, Logged("hook AActor::BeginPlay"))
 local function SearchNames(From)
     local Names = {}
     for i = (From or 0) + 1, #Fake.searches do Names[#Names + 1] = Fake.searches[i].name end
     return table.concat(Names, ", ")
 end
-Check("one search per hook as it goes in, for what began play before it, and no other", SearchNames() == "BP_MistElevatorNode_C, BP_BaseTrigger_C"
-    or SearchNames() == "BP_BaseTrigger_C, BP_MistElevatorNode_C", SearchNames())
+Check("no search of the game's objects at the start (0.9.7)", SearchNames() == "", SearchNames())
+Check("the door that began play is noted through it", Logged("BEGIN PLAY ERROR") == nil, Logged("BEGIN PLAY ERROR"))
 local SearchesAtStart = #Fake.searches
 Fake.Run(2.2)
 Check("role", Logged("this PC is " .. (Scenario == "gates" and "host" or Scenario)) ~= nil)
@@ -688,9 +677,14 @@ if Scenario == "guest" then
     W.snapBack = true
     W.loaded[8] = true
     Other.__pos = { X = 85000, Y = 0, Z = 0 }
+    local NoticesBefore = #W.notices
     Fake.Run(12)
     Check("three tries when a move does not hold", Count("the move did NOT hold") == 3, Count("the move did NOT hold"))
-    Check("a notice after the last", W.notices[#W.notices]:find("did not hold", 1, true) ~= nil, W.notices[#W.notices])
+    local HoldNotice = nil
+    for i = NoticesBefore + 1, #W.notices do
+        if W.notices[i]:find("did not hold", 1, true) then HoldNotice = W.notices[i] end
+    end
+    Check("a notice after the last", HoldNotice ~= nil, W.notices[#W.notices])
     W.snapBack = false
 
     -- The go key, on a black screen the mod missed.
@@ -727,11 +721,8 @@ if Scenario == "guest" then
     Fake.Run(1)
     Check("the guest rides its own copy of the host's elevator", E2.__rodeBy == Me and Logged("riding along with the host from room 2") ~= nil)
     Check("the guest's PC switches a Tower elevator's prompt off as it is noted, on this PC only (0.9.1, 0.9.6)", E2.Interactable.__local == false)
-    -- The Pylioid's portal on the guest's PC (0.9.3, RE-P067): removed as it appears, before it opens. Its class
-    -- comes with the Pylioid's room: the hook goes in once it is there (0.9.6).
-    LoadBegin(PortalClass)
-    Fake.Run(0.3)
-    Check("the portal's begin-play hook is in once its class is loaded", Fake.hooks[BEGIN[PortalClass]] ~= nil)
+    -- The Pylioid's portal on the guest's PC (0.9.3, RE-P067): removed as it appears, before it opens; noted at its
+    -- begin play like every actor (0.9.7).
     local Portal = PortalClass.Make(nil)
     BeginPlay(Portal)
     Fake.Run(0.3)
@@ -745,9 +736,20 @@ if Scenario == "guest" then
     BeginPlay(Stuck)
     Fake.Run(0.3)
     Check("a portal still there after its removal can't be entered or seen", Stuck.__collision == false and Stuck.__hidden == true
-        and Logged("could NOT be removed on this PC; its collision and look are off instead") ~= nil)
+        and Logged("is still there after its removal was asked on this PC (it may be going); its collision and look are off") ~= nil)
     Fake.Run(2)
-    Check("and is not tried again", Count("a Pylioid portal could NOT be removed") == 1)
+    Check("and is not tried again", Count("a Pylioid portal is still there") == 1)
+    -- The host's portal, sent to this PC (a role other than authority here): the engine lets only the host remove it,
+    -- so it is not asked, and made harmless (0.9.7: every portal of the fourth two-player run).
+    rawget(Stuck, "__methods").K2_DestroyActor = function(Self) Self.__destroyAsked = true end
+    local Theirs = PortalClass.Make(nil)
+    Theirs.Role = 1
+    BeginPlay(Theirs)
+    Fake.Run(0.3)
+    Check("the host's portal on the guest's PC: not removed (only the host's PC may), its collision and look off",
+        Theirs.__destroyAsked == nil and Theirs.__collision == false and Theirs.__hidden == true
+        and Logged("a Pylioid portal is the host's (role 1 here): only the host's PC may remove it; its collision and look are off") ~= nil,
+        Logged("a Pylioid portal is the host's"))
     -- A screen left black by an instant transition whose end was skipped, and the ride's hold left on (ride_held
     -- is on here): lifted 8 s after nothing runs any more (0.9.6).
     W.screenIn = 0
@@ -773,9 +775,7 @@ if Scenario == "guest" then
     Check("a black no transition raised is the game's to lift", W.screenIn == 1, W.screenIn)
     Fire("/Script/HMQScreen.HMQScreenBlueprintLibrary:FadeInScreen")
     -- Algos on the guest's PC (0.9.4, RE-P068): shown once the host's fight starts; the doors 5 s after the death
-    -- when his copy is not ticked (0.9.5, 0.9.6). His class comes with his room.
-    LoadBegin(BossClass)
-    Fake.Run(0.3)
+    -- (0.9.5, 0.9.7).
     Me.__pos, Other.__pos = { X = 75500, Y = 0, Z = 0 }, { X = 75000, Y = 0, Z = 0 }
     local BossHealth = Obj("HealthComponent", { bIsAlive = true, __hp = 1000 }, {
         GetHealth = function(Self) return Self.__hp end, GetMaxHealth = function() return 1000 end })
@@ -820,32 +820,46 @@ if Scenario == "guest" then
     BossHealth.bIsAlive = false
     Fake.Run(9)
     Check("and its doors open", RoomScript.__opened == 2)
-    -- A copy that is ticked (DeathTime set) opens them itself: the mod only looks, at 9 s (0.9.6).
+    -- A copy that is ticked (DeathTime set) whose doors the game opens itself within the 5 s: the mod only looks.
     Boss.BossState, BossHealth.bIsAlive, RoomScript.__tick = 0, true, false
     BeginPlay(Boss)
     Fake.Run(2.5)
     Boss.BossState = 1
     Fake.Run(2.5)
     BossHealth.bIsAlive, Boss.DeathTime = false, 812.5
-    Fake.Run(5)
+    Fake.Run(2)
     RoomScript.__tick = true -- the game's own OpenLevelDoor
     Fake.Run(8)
-    Check("a ticked copy's doors are the game's: not opened twice", RoomScript.__opened == 2
+    Check("a ticked copy whose doors the game opened: not opened twice", RoomScript.__opened == 2
         and Logged("boss: the room's doors were opened by the game itself on this PC (his copy is ticked)") ~= nil)
+    -- Ticked, but the doors still shut 5 s after the death, as all five fights of the fourth two-player run had them
+    -- at 9 s: opened then (0.9.7).
+    Boss.BossState, BossHealth.bIsAlive, RoomScript.__tick, Boss.DeathTime = 0, true, false, -1
+    BeginPlay(Boss)
+    Fake.Run(2.5)
+    Boss.BossState = 1
+    Fake.Run(2.5)
+    BossHealth.bIsAlive, Boss.DeathTime = false, 912.5
+    Fake.Run(4)
+    Check("a ticked copy's shut doors: not before 5 s", RoomScript.__opened == 2, RoomScript.__opened)
+    Fake.Run(5)
+    Check("then opened", RoomScript.__opened == 3
+        and Logged("5 s after the death (his copy is ticked, but they were still shut)") ~= nil, RoomScript.__opened)
     Check("no search of the game's objects through all of it (0.9.6)", #Fake.searches == SearchesAtStart, SearchNames(SearchesAtStart))
     Check("once a minute, what the mod ran, in this log and the host's (0.9.6)", Logged("activity: ") ~= nil
         and Logged("ms each on average") ~= nil and AnyLine(LogLines(W.signals), "activity", "hook calls") ~= nil, Logged("activity: "))
-    -- A boss whose begin play came before his hook (his room shown within a poll of his class loading): looked
-    -- for once in his room (0.9.6).
+    -- A boss whose begin play this PC's mod did not see (its mods reloaded in the middle of a run): not searched for
+    -- (0.9.7), only noted at his next begin play.
     rawset(Boss, "__alive", false)
     local Missed = BossClass.Make(Level, "BP_TTBoss_3")
     Missed.HealthComponent, Missed.BossState, Missed.DeathTime = Obj("HealthComponent", { bIsAlive = true }, {
         GetHealth = function() return 900 end, GetMaxHealth = function() return 1000 end }), 1, -1
-    Fake.Run(4.5)
-    Check("a boss the hook missed is looked for once in his room, and shown", Missed.__shown == 1
-        and Logged("boss: in his room with no begin play of his seen; looked for him once: found") ~= nil)
     Fake.Run(6)
-    Check("one search for him, no more", SearchNames(SearchesAtStart) == "BP_TTBoss_C", SearchNames(SearchesAtStart))
+    Check("a boss whose begin play was not seen is not searched for (0.9.7)", Missed.__shown == nil
+        and SearchNames(SearchesAtStart) == "", SearchNames(SearchesAtStart))
+    BeginPlay(Missed)
+    Fake.Run(4.5)
+    Check("and is shown once his begin play comes", Missed.__shown == 1)
     -- A move in the middle of the game's own transition waits; after a move the camera and the teleport's
     -- departure pose are put right, and a montage of the player's own plays on (0.9.6).
     local ArmClass = Fake.Class("SpringArmComponent", "/Script/Engine.SpringArmComponent", {})
@@ -977,9 +991,24 @@ if Scenario == "guest" then
         and Logged("not along after all: you are down") ~= nil)
     Me.DownedState, Other.CharacterMovement.MovementMode = 0, 1
     Fake.Run(1)
+    -- Down, the guest is moved only by the go key (0.9.7): the host's room change waits, F3 moves the guest.
+    Me.DownedState = 5
+    Fake.Run(0.5)
+    Other.__pos = { X = 55000, Y = 0, Z = 0 }
+    Fake.Run(3)
+    local DownStatus = table.concat(Fake.Command("redux_coop") or {}, "\n")
+    Check("down, a room change of the host waits", Distance(Me.__pos, Other.__pos) > 5000
+        and DownStatus:find("you are down: the go key moves you, or your partner comes to you", 1, true) ~= nil, DownStatus)
+    KeyOf("F3").handler()
+    Fake.Run(0.5)
+    Check("down, the go key moves the guest to the host", Distance(Me.__pos, Other.__pos) < 200, Distance(Me.__pos, Other.__pos))
+    Fake.Run(2)
+    Check("and checks it held", Logged("go to host (by hand): you are 0 m from the host") ~= nil, Logged("go to host (by hand)"))
+    Me.DownedState = 0
+    Fake.Run(1)
 
     -- One-sided testing (0.6.0). The guest's lines go to the host's log with the relay; the host has shown
-    -- no TowerCoop in 20 s, then its lines come with ClientMessage.
+    -- no TowerCoop in 45 s (0.9.7), then its lines come with ClientMessage.
     local Sent = LogLines(W.signals)
     Check("the relay back: the kept lines go", Logged("the partner's log gets this PC's lines again") ~= nil)
     Check("the guest's first line to the host: its hello", Sent[1] and Sent[1].kind == "hello"
@@ -987,8 +1016,8 @@ if Scenario == "guest" then
     Check("the guest's events go to the host's log", AnyLine(Sent, "event", "go to host") ~= nil)
     Check("and its snapshots", AnyLine(Sent, "snap", "partner: room") ~= nil)
     Check("numbered with no gap", Numbered(Sent))
-    Check("no TowerCoop heard from the host in 20 s: a warning, with the leaderboard",
-        Logged("the partner shows no TowerCoop (no line from it in 20 s") ~= nil
+    Check("no TowerCoop heard from the host in 45 s: a warning, with the leaderboard",
+        Logged("the partner shows no TowerCoop (no line from it in 45 s") ~= nil
         and Logged("if the host runs no TowerCoop, their climb is NOT kept off the leaderboard") ~= nil)
     Check("what the guest saw of the host, in its own log", Logged("seen: the partner is here") ~= nil
         and Logged("seen: the partner rides from room") ~= nil and Logged("seen: the partner moved") ~= nil)
@@ -1098,18 +1127,47 @@ elseif Scenario == "host" then
     Fake.Run(0.5)
     Check("the host is told the partner is down", W.notices[#W.notices] and W.notices[#W.notices]:find("partner is down", 1, true) ~= nil,
         W.notices[#W.notices])
+    Check("and that past 50 m TowerCoop moves the host to them (0.9.7)",
+        W.notices[#W.notices]:find("more than 50 m away, you are moved to them", 1, true) ~= nil, W.notices[#W.notices])
     local Notices = #W.notices
     Fake.Run(2)
     Check("once", #W.notices == Notices)
+    -- The rescue (0.9.7): the guest is down 945 m away in room 9, which this PC has not loaded; the host is moved to
+    -- them once it is, 3 s after they were first seen down and still.
+    local Teleports0 = Me.__teleports or 0
+    Fake.Run(2)
+    local RescueStatus = table.concat(Fake.Command("redux_coop") or {}, "\n")
+    Check("the rescue waits while the partner's room is not loaded here", (Me.__teleports or 0) == Teleports0
+        and RescueStatus:find("waiting: your partner's room is not loaded here yet", 1, true) ~= nil, RescueStatus)
+    W.loaded[9] = true
+    Fake.Run(0.5)
+    Check("the host's PC moves the host to a partner who is down more than 50 m away", (Me.__teleports or 0) == Teleports0 + 1
+        and Distance(Me.__pos, Other.__pos) < 200 and Logged("rescue more than 50 m apart: to your partner, who is down") ~= nil,
+        Logged("rescue "))
+    Fake.Run(2)
+    Check("and checks it held", Logged("rescue: you are 0 m from your partner") ~= nil, Logged("rescue: "))
+    -- 30 m from them is left to the host; the go key goes at once.
+    Other.__pos = { X = 92000, Y = 0, Z = 0 }
+    Fake.Run(5)
+    Check("30 m from a partner who is down is left to the host", (Me.__teleports or 0) == Teleports0 + 1)
+    KeyOf("F3").handler()
+    Fake.Run(0.5)
+    Check("the go key on the host moves the host to a partner who is down", (Me.__teleports or 0) == Teleports0 + 2
+        and Distance(Me.__pos, Other.__pos) < 200 and Logged("rescue by hand: to your partner, who is down") ~= nil, Logged("rescue by hand"))
+    -- Revived; back where they were.
+    Other.DownedState = 0
+    Me.__pos, Other.__pos = { X = 500, Y = 0, Z = 0 }, { X = 95000, Y = 0, Z = 0 }
+    Fake.Run(2)
     -- The co-op key while in co-op: the game keeps every Chronosis off then.
     KeyOf("F7").handler()
     Fake.Run(1.5)
     Check("the co-op key in co-op only says so", #Devices == 0 and W.notices[#W.notices]:find("in co-op already", 1, true) ~= nil,
         W.notices[#W.notices])
-    -- The go key on the host.
+    -- The go key on the host, the partner up.
     KeyOf("F3").handler()
     Fake.Run(0.3)
-    Check("the go key on the host says it is the guest's", W.notices[#W.notices]:find("only the guest", 1, true) ~= nil)
+    Check("the go key on the host, the partner up, says what it does", W.notices[#W.notices]:find("the host's go key moves the host only to a partner who is down", 1, true) ~= nil,
+        W.notices[#W.notices])
     -- The partner's gun (0.9.0), by RE-P060 1d: TraitsRuntime entries with RE-073's member names, the stat
     -- blocks in ReplicatedStatBlockLevels, the developers' weapon spawner on the game state, the stat block
     -- tweakables, and CollectWeaponClass, whose set-up takes the spawner's list and rolls none (a fresh roll
@@ -1649,13 +1707,15 @@ elseif Scenario == "gates" then
     Check("then let go after gate_wait_s", Gate0.__released == 1, Gate0.__released)
     T0.IsTetheringPlayer, Me.__pos = false, Before0
     rawset(Gate0, "__alive", false)
-    -- Tried again every 10 s, the hook is in once the class can be hooked.
+    -- The hook is tried again at most every 30 s (0.9.7: each try looks the function up) while an enter trigger is
+    -- noted, its class in memory then: with none left, not at all.
     W.refuse[ENTER_HOOK] = nil
-    Fake.Run(12)
-    Check("the gate-wait hook, tried again, is in", Logged(":FinalizeBiomeTransition_Internal: true") ~= nil)
+    Fake.Run(32)
+    Check("no enter trigger left: the gate-wait hook is not tried", Logged(":FinalizeBiomeTransition_Internal: true") == nil)
     -- The next section's boot layer loads: its enter trigger appears, and gets a tether trigger.
     local Gate2 = MakeTrigger(EnterClass, "TT2", "BC_TimelessTower_p2", { X = 80000, Y = 0, Z = 5200 }, { X = 500, Y = 2000, Z = 2000 }, 90)
     Fake.Run(2.5)
+    Check("the gate-wait hook, tried again once an enter trigger is here, is in", Logged(":FinalizeBiomeTransition_Internal: true") ~= nil)
     local T = Spawned[#Spawned]
     Check("a tether trigger spawned at gate TT2", T ~= nil and T.__deferred == false and T.__at.X == 80000)
     Check("and linked", T ~= nil and Gate2.BiomeTransitionTetherTrigger == T)
@@ -1854,10 +1914,10 @@ Check("out of the Tower: the panel goes", Panel() == nil)
 local StatusLines = Fake.Command("redux_coop") or {}
 Check("status", #StatusLines >= 5 and StatusLines[1]:find(Version .. ", partly tested", 1, true) ~= nil, StatusLines[1])
 Check("status: what was found at begin play", StatusLines[2] and StatusLines[2]:find("found at begin play: ", 1, true) ~= nil
-    and StatusLines[2]:find("hooks: node in, trigger in", 1, true) ~= nil, StatusLines[2])
+    and StatusLines[2]:find("the hook: on every actor's begin play", 1, true) ~= nil, StatusLines[2])
 -- No search of the game's objects runs on a timer (0.9.6): after the start, only the ones a key or command asks
 -- for (the co-op key's look for a Chronosis in use) and the boss fallback the guest's scenario sets up.
-local Allowed = { BP_SocialLobbyDevice_C = 99, BP_TTBoss_C = Scenario == "guest" and 1 or 0, BiomeManager = Scenario == "solo" and 1 or 0 }
+local Allowed = { BP_SocialLobbyDevice_C = 99, BiomeManager = Scenario == "solo" and 1 or 0 }
 local Timed, Seen = {}, {}
 for i = SearchesAtStart + 1, #Fake.searches do
     local Name = Fake.searches[i].name
@@ -1865,6 +1925,18 @@ for i = SearchesAtStart + 1, #Fake.searches do
     if Seen[Name] > (Allowed[Name] or 0) then Timed[#Timed + 1] = Name .. " at " .. Fake.searches[i].at end
 end
 Check("no search of the game's objects on a timer, from start to end (0.9.6)", #Timed == 0, table.concat(Timed, ", "))
+-- A lookup by path of something not in memory walks every object in this game (0.9.7): none more than every 30 s,
+-- one action's own tries at the same moment aside.
+local Missed, Rapid = {}, {}
+for _, L in ipairs(Fake.lookups) do
+    if not L.found then
+        local Last = Missed[L.path]
+        if Last and L.at ~= Last and L.at - Last < 29.9 then Rapid[#Rapid + 1] = L.path .. " at " .. L.at end
+        Missed[L.path] = L.at
+    end
+end
+Check("no lookup of a path not in memory again within 30 s (0.9.7)", #Rapid == 0, table.concat(Rapid, ", "))
+Check("no begin-play error", Logged("BEGIN PLAY ERROR") == nil, Logged("BEGIN PLAY ERROR"))
 Check("usage on a wrong word", (Fake.Command("redux_coop fly") or {})[1]:find("usage", 1, true) ~= nil)
 Check("no task error", Logged("TASK ERROR") == nil, Logged("TASK ERROR"))
 Check("no poll error", Logged("the poll stopped on an error") == nil, Logged("the poll stopped on an error"))

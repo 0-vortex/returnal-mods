@@ -231,7 +231,15 @@ local Statics = Fake.Class("GameplayStatics", nil, {
 }).Make(nil, "Default__GameplayStatics")
 Fake.paths["/Script/Engine.Default__GameplayStatics"] = Statics
 
-function StaticFindObject(Path) return Fake.paths[Path] end
+-- A lookup by path: in this game each one walks the object list (UE4SS found no hash tables), so each is noted.
+Fake.lookups = {}
+function StaticFindObject(Path)
+    Fake.lookups[#Fake.lookups + 1] = { path = Path, at = Fake.now, found = Fake.paths[Path] ~= nil }
+    return Fake.paths[Path]
+end
+-- UE4SS's hook on every actor's begin play (AActor::BeginPlay, after it).
+Fake.beginPlay = {}
+function RegisterBeginPlayPostHook(F) Fake.beginPlay[#Fake.beginPlay + 1] = F end
 function LoadAsset() return nil end
 -- An object is of a class when the class is its own or one its own is made from (a class's __super), as
 -- UE4SS's searches count it. Every search is noted in Fake.searches: each one goes through every object.

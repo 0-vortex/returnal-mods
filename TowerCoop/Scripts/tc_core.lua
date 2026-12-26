@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.6"
+Core.VERSION = "0.9.7"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -47,6 +47,7 @@ Core.DEFAULTS = {
     follow_min_distance = 2500,
     follow_timeout_s = 30,
     fall_seconds = 4,
+    down_rescue_m = 50,
     method = "self",
     go_key = "F3",
     go_modifier = "none",
@@ -85,6 +86,7 @@ local SPECS = {
     follow_min_distance = { kind = "number", min = 0, max = 100000 },
     follow_timeout_s = { kind = "number", min = 1, max = 600 },
     fall_seconds = { kind = "number", min = 1, max = 60 },
+    down_rescue_m = { kind = "number", min = 0, max = 2000 },
     method = { kind = "choice", choices = { "self", "tether" } },
     go_key = { kind = "key" },
     go_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
@@ -314,7 +316,9 @@ end
 
 Core.LOG_MESSAGE = "TowerCoopLog1"
 Core.LOG_TEXT_MAX = 300
-Core.HELLO_WAIT_SECONDS = 20 -- after the partner appears, how long to wait for their TowerCoop's hello
+-- After the partner appears, how long to wait for their TowerCoop's hello: after a rejoin the host's first lines
+-- came 25 s after the guest's PC saw the host (0.9.7; 20 before).
+Core.HELLO_WAIT_SECONDS = 45
 
 function Core.EncodeLog(Seq, Kind, Time, Text)
     local Clean = tostring(Text):gsub("%c", " ")
@@ -346,8 +350,9 @@ local function OnOff(B) return B and "on" or "off" end
 
 -- The settings that matter for reading a log, on one line. held= is the hold as it applies: only with ride_along.
 function Core.SettingsDigest(S)
-    return string.format("follow=%s ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
-        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_along and S.ride_held), OnOff(S.hold_rooms),
+    return string.format("follow=%s rescue=%g ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
+        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), S.down_rescue_m, OnOff(S.ride_along), S.ride_near,
+        OnOff(S.ride_along and S.ride_held), OnOff(S.hold_rooms),
         OnOff(S.tether_off), OnOff(S.fade_fix), OnOff(S.gate_tether), tostring(S.client_triggers), OnOff(S.door),
         tostring(S.coop_scoring), OnOff(S.keep_loadout), OnOff(S.keep_weapon), tostring(S.method))
 end
@@ -417,7 +422,7 @@ end
 
 -- The reasons that go ahead with the host in no room of the map, as in a section's boot layer: the
 -- biome is running then, so its boot layers are in.
-local ANY_ROOM = { section = true, floor = true, fall = true, key = true }
+local ANY_ROOM = { section = true, floor = true, fall = true, key = true, down = true }
 
 -- Arms a follow for Reason at Now; a newer one replaces the one waiting, and a check still to come.
 -- Only a room change waits for the host to step off (follow_delay_ms), and a boss room a little
@@ -435,14 +440,20 @@ function Core.Arm(F, Reason, Now, Settings, Room)
 end
 
 -- Why the armed follow has to wait, or nil when the guest can be moved now. S as for Core.FollowStep.
+-- S.host is the one the move goes to: the host for the follow, the partner who is down for the rescue (S.whom
+-- names them). Down, the guest is moved only by the go key (0.9.7): an automatic move of a downed body could cross
+-- the partner's rescue coming the other way, and the partner's TowerCoop comes to them when they are far.
 function Core.FollowBlock(S, Reason)
-    local Host, Me = S.host, S.me
+    local Host, Me, Whom = S.host, S.me, S.whom or "the host"
     if S.biomeState ~= Core.RUNNING then return "the section is still loading" end
-    if not Host or not Host.pos then return "the host's character is not here" end
+    if not Host or not Host.pos then return Whom .. "'s character is not here" end
     if not Me or not Me.pos then return "no character of yours" end
-    if Me.downed ~= nil and Me.downed ~= 0 then return "you are down: the host has to revive you" end
-    if Host.mode ~= nil and Core.RIDING[Host.mode] then return "the host is riding" end
-    if Host.mode == Core.MOVE.FALLING then return "the host is in the air" end
+    if Me.downed ~= nil and Me.downed ~= 0 then
+        if Reason == "down" then return "you are down too" end
+        if Reason ~= "key" then return "you are down: the go key moves you, or your partner comes to you" end
+    end
+    if Host.mode ~= nil and Core.RIDING[Host.mode] then return Whom .. " is riding" end
+    if Host.mode == Core.MOVE.FALLING then return Whom .. " is in the air" end
     if Me.mode ~= nil and Core.RIDING[Me.mode] then return "you are riding" end
     if S.tether == "TryingToTeleport" or S.tether == "TeleportTriggered" or S.tether == "TeleportArrived" then
         return "the game's tether is moving you"
@@ -456,11 +467,89 @@ function Core.FollowBlock(S, Reason)
     local Room = Host.room
     if Room ~= nil and Room >= 0 then
         local Loaded = S.roomLoaded and S.roomLoaded(Room)
-        if Loaded ~= true then return "the host's room is not loaded here yet" end
+        if Loaded ~= true then return Whom .. "'s room is not loaded here yet" end
     elseif not ANY_ROOM[Reason] then
-        return "the host's room is not known"
+        return Whom .. "'s room is not known"
     end
     return nil
+end
+
+-- The rescue of a partner who is down (0.9.7) --------------------------------------------------------------
+-- In the Tower the mod's tether distances switch off the game's own pull of the player who is up to a partner who
+-- is down (its tether's TooFarDowned, RE-P050). In the fourth two-player run the guest went down 2 s after a
+-- follow, the game put the downed body back on a spot 717 m away in the room before, and neither could reach the
+-- other: the climb ended. So each PC moves its own character, when it is up, to the partner who is down: once they
+-- have been down, still, and farther than down_rescue_m for RESCUE_SECONDS (the game may still be moving them), at
+-- most MAX_TRIES times while they are down; and by the go key at once while they are down.
+Core.RESCUE_SECONDS = 3
+Core.RESCUE_STILL = 500 -- cm: a downed body that moves more than this between polls starts the wait again
+
+function Core.NewRescue()
+    return { moves = 0, done = 0, gaveUp = 0, key = nil, verify = nil, stillSince = nil, lastPos = nil }
+end
+
+-- The go key's ask, while the partner is down: tried until Settings.follow_timeout_s.
+function Core.RescueKey(R, Now, Settings)
+    R.key = { deadline = Now + Settings.follow_timeout_s, waiting = nil }
+end
+
+-- One poll. S as for FollowBlock (S.host the partner, S.whom "your partner"), with S.partnerDown. Returns the
+-- action or nil, and what it waits for. Kinds: teleport, held, not_held, near (the go key, already there), give_up.
+function Core.RescueStep(R, S, Settings)
+    local Me, Partner = S.me, S.host
+    if R.verify then
+        local V = R.verify
+        if S.now < V.at then return nil, "checking the last move" end
+        R.verify = nil
+        local Distance = Me and Partner and Core.Distance(Me.pos, Partner.pos)
+        if Distance and Distance <= Core.HELD_DISTANCE then
+            R.done = R.done + 1
+            return { kind = "held", distance = Distance, key = V.key }
+        end
+        return { kind = "not_held", distance = Distance, key = V.key, last = not V.key and R.moves >= Core.MAX_TRIES }
+    end
+    if not (S.inTower and S.partnerDown) then
+        R.moves, R.key, R.stillSince, R.lastPos = 0, nil, nil, nil
+        return nil
+    end
+    local Distance = Me and Partner and Core.Distance(Me.pos, Partner.pos)
+    if Partner and Partner.pos then
+        if R.lastPos and (Core.Distance(R.lastPos, Partner.pos) or 0) > Core.RESCUE_STILL then R.stillSince = nil end
+        R.lastPos = Partner.pos
+    end
+    if R.key then
+        if Distance and Distance < Core.KEY_NEAR then
+            R.key = nil
+            return { kind = "near", distance = Distance, key = true }
+        end
+        if S.now >= R.key.deadline then
+            local Why = R.key.waiting or "it timed out"
+            R.key = nil
+            R.gaveUp = R.gaveUp + 1
+            return { kind = "give_up", why = Why, key = true }
+        end
+    else
+        if not (Settings.down_rescue_m > 0 and Distance and Distance > Settings.down_rescue_m * 100) then
+            R.stillSince = nil
+            return nil
+        end
+        R.stillSince = R.stillSince or S.now
+        if R.moves >= Core.MAX_TRIES then
+            return nil, "moved to them " .. R.moves .. " times while they are down; the go key still works"
+        end
+        if S.now - R.stillSince < Core.RESCUE_SECONDS then return nil, "a moment: the game may still be moving them" end
+    end
+    local Why = Core.FollowBlock(S, "down")
+    if Why then
+        if R.key then R.key.waiting = Why end
+        return nil, Why
+    end
+    local Key = R.key ~= nil
+    R.key, R.stillSince = nil, nil
+    if not Key then R.moves = R.moves + 1 end
+    R.verify = { at = S.now + Core.VERIFY_SECONDS, key = Key }
+    return { kind = "teleport", target = Core.Target(Partner.pos), room = Partner.room, distance = Distance, key = Key,
+        tries = R.moves }
 end
 
 -- One step, at each poll on the guest's machine. S is what main.lua read this poll:
@@ -819,15 +908,15 @@ end
 
 -- When the guest's PC opens the boss room's doors after Algos's death (RE-P068), and whether his copy there is
 -- ticked: a DeathTime still at -1 says it is not, and then neither its death animation nor its own fallback
--- opens them, so they open BOSS_DOORS_SECONDS after the death, about when the host's do. A ticked copy opens
--- them itself (within 8 s); BOSS_DOORS_TICKED_SECONDS is the mod's last look then (0.9.6).
+-- opens them, so they open BOSS_DOORS_SECONDS after the death, about when the host's do. A ticked copy should open
+-- them itself, but in the fourth two-player run all five ticked copies still had them shut at 9 s (0.9.6's wait
+-- for them): since 0.9.7 the doors are looked at 5 s after the death either way, and opened if still shut.
 Core.BOSS_DOORS_SECONDS = 5
-Core.BOSS_DOORS_TICKED_SECONDS = 9
 
 function Core.DoorWait(DeathTime)
     local T = tonumber(DeathTime)
     local Ticked = T ~= nil and T ~= -1
-    return Ticked and Core.BOSS_DOORS_TICKED_SECONDS or Core.BOSS_DOORS_SECONDS, Ticked
+    return Core.BOSS_DOORS_SECONDS, Ticked
 end
 
 -- The stacks to give back, in rising pocket order, to a character with Pockets pockets, of which Held (a
