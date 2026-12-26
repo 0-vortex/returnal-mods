@@ -8,9 +8,9 @@
 -- Seeds is srk_seeds; its tests run when it is given, with a small made-up table. Layouts is srk_layouts.
 -- Overlay is srk_overlay; its tests run when it is given. Lockdowns is srk_lockdowns, and Nemesis srk_nemesis, likewise.
 -- TowerLayouts is srk_tower_layouts, the Tower's layout table; the checks of the set tower's layouts run with it.
--- EpochText is the text of a file beside the scripts.
+-- EpochText is the text of a file beside the scripts. Switch is mods_switch and ModsCore mods_core; the checks of each run when it is given.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText, Switch)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText, Switch, ModsCore)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -1198,6 +1198,51 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("switch: a list section for list settings replaces them", A[1][1] == "b" and #AW == 0)
         A, AW = S.Apply({ rules = "default" }, { rules = "glitched" }, "SpeedrunKit")
         Check("switch: a section merges with no warning", A.rules == "glitched" and #AW == 0)
+    end
+    if ModsCore then
+        local C = ModsCore
+        Check("core: no challenge only when both answers say no", C.ScoredFrom(false, false, false) == false)
+        Check("core: either answer saying yes is a challenge", C.ScoredFrom(true, false, false) and C.ScoredFrom(false, true, false))
+        Check("core: an unreadable answer counts as a challenge", C.ScoredFrom(nil, false, false) and C.ScoredFrom(false, nil, false) and C.ScoredFrom(nil, nil, false))
+        Check("core: a challenge started this session counts", C.ScoredFrom(false, false, true) == true)
+        local Calls = {}
+        local function Rec(Name) return function(...) Calls[#Calls + 1] = { Name, ... } return #Calls, #Calls + 1000 end end
+        local function Count(Name) local N = 0 for _, Call in ipairs(Calls) do if Call[1] == Name then N = N + 1 end end return N end
+        local Env = { RegisterHook = Rec("RegisterHook"), UnregisterHook = Rec("UnregisterHook"), NotifyOnNewObject = Rec("NotifyOnNewObject"),
+            RegisterKeyBind = Rec("RegisterKeyBind"), RegisterConsoleCommandHandler = Rec("RegisterConsoleCommandHandler"),
+            ExecuteInGameThreadWithDelay = Rec("Delay"), ExecuteWithDelay = Rec("Delay"), ExecuteInGameThread = function(F) F() end,
+            print = function() end }
+        local M = C.Mod("Test", "1.0", { env = Env })
+        local F = M.Feature("f", false):Hook("/Script/A.B:C", function() end):Watch("Thing_C", function() end)
+        Check("core: a feature that is off registers nothing", Count("RegisterHook") == 0 and Count("NotifyOnNewObject") == 0 and M.Counts().hooks == 0)
+        F:Set(true)
+        Check("core: turning it on registers its hook and watcher", Count("RegisterHook") == 1 and Count("NotifyOnNewObject") == 1 and M.Counts().hooks == 1)
+        F:Set(false)
+        Check("core: turning it off removes the hook", Count("UnregisterHook") == 1 and M.Counts().hooks == 0 and M.Counts().watchers == 1)
+        F:Set(true)
+        Check("core: on, off and on again", Count("RegisterHook") == 2 and Count("NotifyOnNewObject") == 1 and M.Counts().hooks == 1)
+        local Ran = 0
+        local Env2 = { RegisterHook = Rec("RegisterHook2"), print = function() end }
+        local M2 = C.Mod("Test2", "1.0", { env = Env2 })
+        local F2 = M2.Feature("g", true):Hook("/Script/A.B:D", function() Ran = Ran + 1 end)
+        F2:Set(true) F2:Set(false)
+        local Pre = nil
+        for _, Call in ipairs(Calls) do if Call[1] == "RegisterHook2" then Pre = Call[3] end end
+        if Pre then pcall(Pre) end
+        Check("core: without UnregisterHook a hook stays and does nothing while off", Pre ~= nil and Ran == 0 and M2.Counts().hooks == 1)
+        M.Command("test_cmd", function() error("boom") end)
+        local Handler = nil
+        for _, Call in ipairs(Calls) do if Call[1] == "RegisterConsoleCommandHandler" then Handler = Call[3] end end
+        local Ok, Returned = pcall(Handler, "test_cmd", {}, nil)
+        Check("core: a failing command is caught", Ok and Returned == true and M.Counts().commands == 1)
+        local M3 = C.Mod("Test3", "1.0", { env = { ExecuteInGameThreadWithDelay = function(_, Fn) Fn() end, print = function() end } })
+        local Ok2 = pcall(M3.Later, 0, function() error("late") end)
+        Check("core: a failing delayed function is caught", Ok2)
+        local T = M.Feature("t", false):Each(100, function() end)
+        T:Set(true)
+        Check("core: a timer runs only while its feature is on", M.Counts().timers == 1)
+        T:Set(false)
+        Check("core: and stops when it turns off", M.Counts().timers == 0)
     end
     return Passed, Failed
 end

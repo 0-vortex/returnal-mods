@@ -3773,10 +3773,12 @@ local function SelfTest(Ar)
     end
     local OkSwitch, Switch = pcall(Load, "mods_switch")
     if not OkSwitch then Out(Ar, "self-test: mods_switch could not be loaded: " .. tostring(Switch)) end
+    local OkCore, ModsCore = pcall(Load, "mods_core")
+    if not OkCore then Out(Ar, "self-test: mods_core could not be loaded: " .. tostring(ModsCore)) end
     local Folder, Sep = ModFolder()
     local EpochText = Folder and FileText(Folder .. Sep .. "Scripts" .. Sep .. "~srk_tz.dat.bak") or nil
     local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis,
-        TowerLayoutTable, EpochText, OkSwitch and Switch or nil)
+        TowerLayoutTable, EpochText, OkSwitch and Switch or nil, OkCore and ModsCore or nil)
     -- srk_ui's: the rules set "ui" and the Settings page's rows (0.8.0).
     local OkUi, UiPassed, UiFailed = pcall(function()
         return Load("srk_ui_tests")(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Overlay, Menu.UI)
