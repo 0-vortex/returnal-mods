@@ -2282,7 +2282,9 @@ end
 --   StartFast(), as a player entering its room does. The host gets a notice. `redux_coop lift` restarts the
 --   room's elevators by hand.
 local Lifts = { off = {}, checked = -1e9, near = {}, nearRoom = nil, nearAt = -1e9, watch = {}, restarted = 0, last = "nothing yet",
-    bursts = {}, -- Algos's guns' bursts in the fight (WeaponTick)
+    -- Algos's fight on this PC (WeaponTick): its boss record, the fights seen, each gun copy's bursts in it, and each
+    -- weapon class's ShootBurst path, false for one that is no gun.
+    fight = nil, fights = 0, bursts = {}, gunPaths = {},
     states = { [0] = "None", [1] = "Combat", [2] = "Loading", [3] = "Loaded", [4] = "NoDestination" } }
 
 function Lifts.StateOf(E) return Attempt(function() return tonumber(E.State) end) end
@@ -2323,7 +2325,8 @@ function Lifts.GuestTick(Now)
         Lifts.GuestCleanup(Now)
         Lifts.BossTick(Now)
     end
-    -- Every poll, as a firing is short; it has its own guard, since a fight can also end by leaving the Tower.
+    -- Every poll, as a firing is short; it has its own guard, since a fight can also end by leaving the Tower. Outside
+    -- Algos's fight it reads nothing.
     Lifts.WeaponTick(Now)
     if not Here or G.mismatch or not Fresh then return end
     Found.Each("elevator", function(E, Entry)
@@ -2481,50 +2484,79 @@ function Lifts.Doors(B, Rec, Now)
         tostring(Attempt(function() return tonumber(B.DeathTime) end)), Ticked and "ticks" or "does not tick"))
 end
 
--- A weapon's class name, which names it in the log.
-function Lifts.WeaponName(W)
-    return tostring(TextOf(Attempt(function() return W:GetClass():GetFName() end)))
+-- A weapon copy's label for the log, made once: its class's name (the cheap read, without TextOf's tries) and what
+-- its own name, the last part of its noted full name, adds to it, so that two copies of one class are told apart.
+function Lifts.Label(W, Rec)
+    if Rec.label then return Rec.label end
+    local Class = Attempt(function() return W:GetClass():GetFName():ToString() end) or "?"
+    local Own = Rec.name:match("[%.:]([^%.:]+)$") or Rec.name
+    Rec.className = Class
+    Rec.label = Class .. (Own:sub(1, #Class) == Class and Own:sub(#Class + 1) or (" " .. Own))
+    return Rec.label
 end
 
 -- The path of ShootBurst, the function that runs a gun weapon's bullet script (RE-P077), read from the weapon's own
--- class chain: a lookup by path would walk the object list. nil for a weapon that is no gun (a beam, the ring).
-function Lifts.BurstPath(W)
+-- class chain: a lookup by path would walk the object list. nil for a weapon that is no gun (a beam, the ring). Kept
+-- per class name, so each class's chain is read once.
+function Lifts.BurstPath(W, ClassName)
+    local Known = Lifts.gunPaths[ClassName]
+    if Known ~= nil then return Known or nil end
+    local Path = nil
     local Class = Attempt(function() return W:GetClass() end)
     for _ = 1, 16 do
-        if not Valid(Class) then return nil end
-        if TextOf(Attempt(function() return Class:GetFName() end)) == "BPW_GunEnemyWeapon_C" then
+        if not Valid(Class) then break end
+        if Attempt(function() return Class:GetFName():ToString() end) == "BPW_GunEnemyWeapon_C" then
             local Full = NameOf(Class)
-            local Path = Full and Full:match("^%S+ (.+)$")
-            return Path and (Path .. ":ShootBurst") or nil
+            Path = Full and Full:match("^%S+ (.+)$")
+            Path = Path and (Path .. ":ShootBurst") or nil
+            break
         end
         Class = Attempt(function() return Class:GetSuperStruct() end)
     end
-    return nil
+    if ClassName and ClassName ~= "?" then Lifts.gunPaths[ClassName] = Path or false end
+    return Path
 end
 
--- A boss weapon first seen: whether it is a gun, and with the first gun the hook that counts every gun's bursts
--- (every enemy's gun runs it; only the noted boss weapons count). One try.
-function Lifts.HookBursts(W, Rec)
-    local Path = Lifts.BurstPath(W)
-    Rec.gun = Path ~= nil
-    if Lifts.burstHook ~= nil then return end
-    if not Path then
-        Once("boss-bursts", "boss weapon: no BPW_GunEnemyWeapon_C in the class chain of " .. Lifts.WeaponName(W)
-            .. ": no ShootBurst to count from it")
-        return
-    end
-    local Ok, Err = pcall(RegisterHook, Path, Found.Counted(function(Context)
-        pcall(function()
-            local Gun = Context:get()
-            local Noted = Found.bossweapon[Gun:GetAddress()]
-            if not (Noted and StillIs(Gun, Noted.name)) then return end
-            local Name = Lifts.WeaponName(Gun)
-            Lifts.bursts[Name] = (Lifts.bursts[Name] or 0) + 1
-        end)
-    end))
-    Lifts.burstHook = Ok
-    Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" (" .. tostring(Err) .. ")")))
+-- One burst of a gun (the ShootBurst hook): counted for the copy when it is a noted boss weapon.
+function Lifts.Burst(Context)
+    local Gun = Context:get()
+    local Noted = Found.bossweapon[Gun:GetAddress()]
+    if not (Noted and StillIs(Gun, Noted.name)) then return end
+    local Label = Lifts.Label(Gun, Noted)
+    Lifts.bursts[Label] = (Lifts.bursts[Label] or 0) + 1
 end
+
+-- The hook that counts every gun's bursts (every enemy's gun runs it; only the noted boss weapons count), at the
+-- first gun of a fight. One try. UE4SS looks the function up by its path, so it is timed and counted as Found.Lookup
+-- times its own, and its two ids are kept.
+function Lifts.HookBursts(Path)
+    if Lifts.burstHook ~= nil then return end
+    local Start = os.clock()
+    local Ok, Pre, Post = pcall(RegisterHook, Path, Found.Counted(function(Context) pcall(Lifts.Burst, Context) end))
+    local Took = os.clock() - Start
+    G.act.lookups = G.act.lookups + 1
+    Lifts.burstHook = Ok
+    if Ok then Lifts.burstIds = { Pre, Post } end
+    Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. " (" .. (Ok and ("ids " .. tostring(Pre) .. ", " .. tostring(Post)) or tostring(Pre)) .. ")")
+    if Took >= 0.010 then
+        Out(nil, string.format("lookup: %s took %.0f ms (RegisterHook looks the function up by its path)", Path, Took * 1000))
+    end
+end
+
+-- Whether a weapon copy is a gun, and with the first one the bursts' hook. While no hook is in, a copy with no gun
+-- class in its chain is said once.
+function Lifts.GunOf(W, Rec)
+    local Path = Lifts.BurstPath(W, Rec.className)
+    Rec.gun = Path ~= nil
+    if Path then
+        Lifts.HookBursts(Path)
+    elseif Lifts.burstHook == nil then
+        Once("boss-bursts", "boss weapon: no BPW_GunEnemyWeapon_C in the class chain of " .. Rec.label .. ": no ShootBurst to count from it")
+    end
+end
+
+-- A weapon copy's three flags, in one protected call that makes no closure (Lifts.WatchWeapon).
+function Lifts.Flags(W) return W.bHidden, W.bIsFiring, W.bLocalIsFiring end
 
 -- Algos's weapons on the guest's PC (0.10.0, RE-P077): every PC runs each attack itself, from its own copy of the
 -- weapon, and a player is hurt only by what his own PC runs. So what the copies here do says where the guest's
@@ -2532,55 +2564,91 @@ end
 -- copy that begins play before the boss copy hides itself for good: boss_weapon_fix shows it once, while he is
 -- shown, and starts his tilt component, which the game starts on the host only. Both are local. Nothing here fires
 -- a weapon: one fired from this PC would be an attack the host never started, and it would hurt the guest.
+-- Its cost (the final review of 0.10.0): no game call at all before his fight or after it. His fight on this PC runs
+-- from his copy shown here to his death (BossTick's record, every 2 s). In it, at each poll, each copy is checked
+-- valid (its fields are never read on a freed object) and its three flags are read in one protected call. Its owner,
+-- attach parent and seed, with the check of its name, come every 2 s or when a flag changed; its label and whether
+-- it is a gun, once. A copy gets one line at its first sight in a fight, then at most one a second, with the changes
+-- in between counted.
 function Lifts.WeaponTick(Now)
-    local Alive, Shown = false, false
+    local Fight = nil
     if G.role == "guest" and G.inTower and (Set.boss_weapon_log or Set.boss_weapon_fix) then
-        Found.Each("boss", function(B, Rec)
-            if Attempt(function() return B.HealthComponent.bIsAlive end) == false then return end
-            Alive = true
-            if not Rec.shown then return end
-            Shown = true
-            if not Set.boss_weapon_fix or Rec.tilt then return end
-            Rec.tilt = true
-            local Ok, Err = pcall(function() B.BP_TTBoss_TiltComponent:Start() end)
-            Event("boss weapon: his tilt component " .. (Ok and "started on this PC" or ("NOT started on this PC (" .. tostring(Err) .. ")")))
-        end)
-    end
-    if not Alive then
-        if not Lifts.fight then return end
-        Lifts.fight = false
-        local Names = {}
-        for Name in pairs(Lifts.bursts) do Names[#Names + 1] = Name end
-        table.sort(Names)
-        for _, Name in ipairs(Names) do Event("boss weapon: " .. Name .. " fired " .. Lifts.bursts[Name] .. " bursts") end
-        Lifts.bursts = {}
-        return
-    end
-    Lifts.fight = true
-    Found.Each("bossweapon", function(W, Rec)
-        local Name = Lifts.WeaponName(W)
-        if Set.boss_weapon_log then
-            if Rec.gun == nil then Lifts.HookBursts(W, Rec) end
-            if Rec.gun and Lifts.burstHook then Lifts.bursts[Name] = Lifts.bursts[Name] or 0 end
-            local Line = string.format("owner %s parent %s hidden %s firing %s/%s seed %s",
-                tostring(NameOf(Attempt(function() return W:GetOwner() end))),
-                tostring(NameOf(Attempt(function() return W:GetAttachParentActor() end))),
-                tostring(Attempt(function() return W.bHidden end)),
-                tostring(Attempt(function() return W.bIsFiring end)),
-                tostring(Attempt(function() return W.bLocalIsFiring end)),
-                tostring(Attempt(function() return tonumber(W.FiringSeed) end)))
-            -- This PC's log only: it changes at every firing, too much for the partner's lines.
-            if Line ~= Rec.line then
-                Rec.line = Line
-                Out(nil, "boss weapon: " .. Name .. " " .. Line)
+        for _, Rec in pairs(Found.boss) do
+            if Rec.shown and not Rec.deadAt then
+                Fight = Rec
+                break
             end
         end
-        if Set.boss_weapon_fix and Shown and not Rec.unhidden and Attempt(function() return W.bHidden end) == true then
-            Rec.unhidden = true
-            local Ok, Err = pcall(function() W:SetActorHiddenInGame(false) end)
-            Event("boss weapon: " .. Name .. (Ok and " shown on this PC" or (" NOT shown on this PC (" .. tostring(Err) .. ")")))
+    end
+    if Fight ~= Lifts.fight then
+        if Lifts.fight then -- the fight that ran is over: its guns' bursts
+            local Names = {}
+            for Name in pairs(Lifts.bursts) do Names[#Names + 1] = Name end
+            table.sort(Names)
+            for _, Name in ipairs(Names) do Event("boss weapon: " .. Name .. " fired " .. Lifts.bursts[Name] .. " bursts") end
+            Lifts.bursts = {}
         end
-    end)
+        Lifts.fight = Fight
+        if Fight then Lifts.fights = Lifts.fights + 1 end
+    end
+    if not Fight then return end
+    if Set.boss_weapon_fix and not Fight.tilt and StillIs(Fight.obj, Fight.name) then
+        Fight.tilt = true
+        local Ok, Err = pcall(function() Fight.obj.BP_TTBoss_TiltComponent:Start() end)
+        Event("boss weapon: his tilt component " .. (Ok and "started on this PC" or ("NOT started on this PC (" .. tostring(Err) .. ")")))
+    end
+    for Address, Rec in pairs(Found.bossweapon) do
+        if Valid(Rec.obj) then Lifts.WatchWeapon(Rec.obj, Rec, Address, Now) else Found.bossweapon[Address] = nil end
+    end
+end
+
+-- One weapon copy at a poll of the fight (Lifts.WeaponTick), still valid.
+function Lifts.WatchWeapon(W, Rec, Address, Now)
+    local Logging, First = Set.boss_weapon_log, Rec.fight ~= Lifts.fights
+    if First then -- its first sight in this fight: checked by its name, and every field read below
+        if not StillIs(W, Rec.name) then
+            Found.bossweapon[Address] = nil
+            return
+        end
+        Rec.fight, Rec.slowAt, Rec.lineAt, Rec.changes = Lifts.fights, -1e9, -1e9, 0
+        Lifts.Label(W, Rec)
+    end
+    if Logging and (First or Rec.gun == nil) then
+        if Rec.gun == nil then Lifts.GunOf(W, Rec) end
+        if Rec.gun and Lifts.burstHook then Lifts.bursts[Rec.label] = Lifts.bursts[Rec.label] or 0 end
+    end
+    local Read, Hidden, Firing, Local = pcall(Lifts.Flags, W)
+    if not Read then Hidden, Firing, Local = nil, nil, nil end
+    local Changed = First or Hidden ~= Rec.hidden or Firing ~= Rec.firing or Local ~= Rec.localFiring
+    Rec.hidden, Rec.firing, Rec.localFiring = Hidden, Firing, Local
+    if Logging and (Changed or Now - Rec.slowAt >= 2) then
+        Rec.slowAt = Now
+        if not First and not StillIs(W, Rec.name) then
+            Found.bossweapon[Address] = nil
+            return
+        end
+        local Owner = NameOf(Attempt(function() return W:GetOwner() end))
+        local Parent = NameOf(Attempt(function() return W:GetAttachParentActor() end))
+        local Seed = Attempt(function() return tonumber(W.FiringSeed) end)
+        Changed = Changed or Owner ~= Rec.owner or Parent ~= Rec.parent or Seed ~= Rec.seed
+        Rec.owner, Rec.parent, Rec.seed = Owner, Parent, Seed
+    end
+    if Logging then
+        if Changed then Rec.changes = Rec.changes + 1 end
+        if Rec.changes > 0 and Now - Rec.lineAt >= 1 then
+            local Skipped = Rec.changes - 1
+            Rec.changes, Rec.lineAt = 0, Now
+            -- This PC's log only: it changes at every firing, too much for the partner's lines.
+            Out(nil, string.format("boss weapon: %s owner %s parent %s hidden %s firing %s/%s seed %s%s", Rec.label,
+                tostring(Rec.owner), tostring(Rec.parent), tostring(Rec.hidden), tostring(Rec.firing), tostring(Rec.localFiring),
+                tostring(Rec.seed), Skipped > 0 and string.format(" (%d change%s skipped)", Skipped, Skipped == 1 and "" or "s") or ""))
+        end
+    end
+    if Set.boss_weapon_fix and not Rec.unhidden and Hidden == true and StillIs(W, Rec.name) then
+        Rec.unhidden = true
+        local Ok, Err = pcall(function() W:SetActorHiddenInGame(false) end)
+        Event("boss weapon: " .. Rec.label .. (Ok and " shown on this PC" or (" NOT shown on this PC (" .. tostring(Err) .. ")")))
+    end
 end
 
 -- The boss room's level script (TT_Boss_06_C): his own level's, read from it; a search only if that fails,

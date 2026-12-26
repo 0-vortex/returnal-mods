@@ -107,7 +107,7 @@ return {
     pedestal_log = false,   -- each noted pedestal's state and item in the log, once a second
 
     -- 0.10.0, guest's PC: Algos's weapons (README, "How it works").
-    boss_weapon_log = true,     -- each weapon copy in the log as it changes, and each gun's bursts at the fight's end
+    boss_weapon_log = true,     -- in his fight, each weapon copy in the log as it changes (a line a second at most), and each gun's bursts at its end
     boss_weapon_fix = false,    -- shows the hidden copies and starts his tilt; not yet tried in game
 
     -- 0.10.0, both PCs, each for itself: the suit your partner is shown in on this PC.

@@ -65,15 +65,30 @@ local function Count(Pattern)
     return N
 end
 
--- Every fake object answers GetAddress, as UE4SS's do.
+-- Every fake object answers GetAddress, as UE4SS's do. One made with CountReads keeps its fields apart, so that each
+-- read of a field, and each method looked up on it, is counted in its __reads: what the mod reads of it (0.10.0).
 local Meta = getmetatable(Fake.PC)
 local OldIndex = Meta.__index
 Meta.__index = function(Object, Key)
+    local Reads = rawget(Object, "__reads")
+    if Reads then Reads[Key] = (Reads[Key] or 0) + 1 end
     if Key == "GetAddress" then
         return function(Self) return rawget(Self, "__address") or (tostring(rawget(Self, "__name")) .. "@" .. string.format("%p", Self)) end
     end
+    local Fields = rawget(Object, "__fields")
+    if Fields and Fields[Key] ~= nil then return Fields[Key] end
     return OldIndex(Object, Key)
 end
+Meta.__newindex = function(Object, Key, Value)
+    local Fields = rawget(Object, "__fields")
+    if Fields then Fields[Key] = Value else rawset(Object, Key, Value) end
+end
+local function CountReads(O)
+    rawset(O, "__fields", {})
+    rawset(O, "__reads", {})
+    return O
+end
+local function Reads(O) return rawget(O, "__reads") end
 
 local function Param(V) return { get = function() return V end } end
 local function Fire(Path, ...)
@@ -527,10 +542,12 @@ end
 -- A hook the game refuses while W.refuse[path] is set (0.6.4); in the gates scenario the gate-wait hook,
 -- at first.
 W.refuse = {}
+W.hookTakes = {} -- path -> the seconds a RegisterHook of it takes here: UE4SS looks the function up by its path
 local ENTER_HOOK = GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C:FinalizeBiomeTransition_Internal"
 local FakeRegisterHook = RegisterHook
 rawset(_G, "RegisterHook", function(Path, ...)
     if W.refuse[Path] then error("UFunction::Func: 0x0, the class is still loading", 0) end
+    if W.hookTakes[Path] then Fake.now = Fake.now + W.hookTakes[Path] end
     return FakeRegisterHook(Path, ...)
 end)
 if Scenario == "gates" then W.refuse[ENTER_HOOK] = true end
@@ -862,34 +879,66 @@ if Scenario == "guest" then
     local Boss = BossClass.Make(Level, "BP_TTBoss_2")
     Boss.HealthComponent, Boss.BossState, Boss.DeathTime, Boss.WasBossEverFullyAlive = BossHealth, 0, -1, false
     BeginPlay(Boss)
-    -- His weapons (RE-P077), a beam weapon first: its class chain has no BPW_GunEnemyWeapon_C.
-    local Beam = WeaponClass("BPW_TTBoss_CentralBeam_C",
-        WeaponClass("BPW_BeamEnemyWeapon_C", nil, "BlueprintGeneratedClass /Game/x/BPW_BeamEnemyWeapon.BPW_BeamEnemyWeapon_C")).Make(nil)
+    -- His weapons (RE-P077), a beam weapon first: its class chain has no BPW_GunEnemyWeapon_C. What the mod reads of it
+    -- is counted from here, its begin play's own reads aside (0.10.0).
+    local Beam = CountReads(WeaponClass("BPW_TTBoss_CentralBeam_C",
+        WeaponClass("BPW_BeamEnemyWeapon_C", nil, "BlueprintGeneratedClass /Game/x/BPW_BeamEnemyWeapon.BPW_BeamEnemyWeapon_C")).Make(nil))
     Beam.bHidden = false
     BeginPlay(Beam)
-    Fake.Run(0.5)
-    Check("a child of the beam weapon's class is noted; with no gun class in its chain, that is logged once",
-        Logged("boss weapon: BPW_TTBoss_CentralBeam_C owner nil parent nil hidden false") ~= nil
-        and Count("no BPW_GunEnemyWeapon_C in the class chain") == 1 and Fake.hooks[SHOOT] == nil)
-    local Gun = WeaponClass("BPW_TTBoss_GunWeapon_C", GunBaseClass).Make(nil)
-    Gun.__owner, Gun.bHidden, Gun.bIsFiring = nil, true, false
-    BeginPlay(Gun)
+    rawset(Beam, "__reads", {})
+    -- A copy is named by its class and what its own name adds, so two copies of one class are told apart (0.10.0).
+    local BeamLabel = rawget(Beam, "__name")
     Fake.Run(2.5)
     Check("Algos stays hidden until the host's fight starts", Boss.__shown == nil)
+    Check("before his fight nothing of his weapons is read or logged (0.10.0)", next(Reads(Beam)) == nil
+        and Logged("boss weapon:") == nil, next(Reads(Beam)) or Logged("boss weapon:"))
     Check("his full name, with his level's package, goes to both logs (RE-P068 1e)",
         AnyLine(LogLines(W.signals), "event", "boss: noted at his begin play on this PC: BP_TTBoss_C ") ~= nil)
     Boss.BossState = 1
     Fake.Run(2.5)
     Check("the guest's PC shows Algos once the fight starts", Boss.__shown == 1 and Logged("boss: Algos shown on this PC") ~= nil)
+    Check("at his fight's start a copy is logged once, by its class and its own name; with no gun class in its chain, that is logged once",
+        Logged("boss weapon: " .. BeamLabel .. " owner nil parent nil hidden false firing nil/nil seed nil") ~= nil
+        and Count("no BPW_GunEnemyWeapon_C in the class chain") == 1 and Fake.hooks[SHOOT] == nil, Logged("boss weapon:"))
+    -- A gun weapon begins play in the fight. Its hook's lookup by path takes 25 ms here: logged, as a slow lookup is.
+    local Gun = WeaponClass("BPW_TTBoss_GunWeapon_C", GunBaseClass).Make(nil)
+    Gun.__owner, Gun.bHidden, Gun.bIsFiring = nil, true, false
+    local GunLabel = rawget(Gun, "__name")
+    W.hookTakes[SHOOT] = 0.025
+    BeginPlay(Gun)
+    Fake.Run(0.5)
+    W.hookTakes[SHOOT] = nil
+    Check("Algos's weapon is logged on the guest's PC as it changes (0.10.0)",
+        Logged("boss weapon: " .. GunLabel .. " owner nil parent nil hidden true") ~= nil, Logged("boss weapon: BPW_TTBoss_GunWeapon_C"))
+    Check("ShootBurst is hooked by the path in the gun weapon's class chain", Fake.hooks[SHOOT] ~= nil)
+    Check("its hook's lookup of 10 ms or more is logged, and the hook's ids kept (0.10.0)",
+        Logged("lookup: " .. SHOOT .. " took 25 ms") ~= nil and Logged("hook " .. SHOOT .. ": true (ids ") ~= nil, Logged("hook " .. SHOOT))
     Fake.Run(2.5)
     Check("once", Boss.__shown == 1)
-    Check("Algos's weapon is logged on the guest's PC as it changes (0.10.0)",
-        Logged("boss weapon: BPW_TTBoss_GunWeapon_C") ~= nil and Logged("hidden true") ~= nil)
-    Check("an unchanged weapon is not logged again", Count("boss weapon: BPW_TTBoss_GunWeapon_C") == 1)
+    Check("an unchanged weapon is not logged again", Count("boss weapon: " .. GunLabel) == 1)
     Gun.bIsFiring = true
     Fake.Run(0.5)
-    Check("a change is logged again", Count("boss weapon: BPW_TTBoss_GunWeapon_C") == 2)
-    Check("ShootBurst is hooked by the path in the gun weapon's class chain", Fake.hooks[SHOOT] ~= nil)
+    Check("a change is logged again", Count("boss weapon: " .. GunLabel) == 2)
+    -- At a poll of his fight only a copy's three flags are read; its owner, parent and seed every 2 s (0.10.0).
+    rawset(Beam, "__reads", {})
+    Fake.Run(4)
+    local R = Reads(Beam)
+    Check("in his fight a poll reads a copy's three flags, its owner, parent and seed every 2 s, its class never again (0.10.0)",
+        (R.bHidden or 0) >= 15 and (R.bHidden or 0) <= 17 and R.bIsFiring == R.bHidden and R.bLocalIsFiring == R.bHidden
+        and (R.GetOwner or 0) >= 1 and (R.GetOwner or 0) <= 2 and (R.FiringSeed or 0) <= 2 and (R.GetFullName or 0) <= 2
+        and R.GetClass == nil, string.format("flags %s/%s/%s, owner %s, seed %s, full name %s, class %s", tostring(R.bHidden),
+            tostring(R.bIsFiring), tostring(R.bLocalIsFiring), tostring(R.GetOwner), tostring(R.FiringSeed), tostring(R.GetFullName),
+            tostring(R.GetClass)))
+    -- A copy that changes at every poll: a line a second at most, with the changes in between counted (0.10.0).
+    local WeaponLines0 = Count("boss weapon: " .. GunLabel)
+    for _ = 1, 8 do
+        Gun.bIsFiring = not Gun.bIsFiring
+        Fake.Run(0.25)
+    end
+    Fake.Run(1)
+    local WeaponLines = Count("boss weapon: " .. GunLabel) - WeaponLines0
+    Check("a copy that changes at every poll: a line a second at most, with the changes it skipped (0.10.0)",
+        WeaponLines >= 2 and WeaponLines <= 4 and Count(" changes skipped)") >= 1, WeaponLines)
     if Fake.hooks[SHOOT] then
         Fire(SHOOT, Param(Gun))
         Fire(SHOOT, Param(Gun))
@@ -904,10 +953,10 @@ if Scenario == "guest" then
     Fake.Command("redux_coop reload")
     Fake.Run(2.5)
     Check("with boss_weapon_fix a hidden copy is shown once", Gun.bHidden == false
-        and Logged("boss weapon: BPW_TTBoss_GunWeapon_C shown on this PC") ~= nil)
+        and Logged("boss weapon: " .. GunLabel .. " shown on this PC") ~= nil)
     Gun.bHidden = true
     Fake.Run(2.5)
-    Check("and not a second time", Gun.bHidden == true and Count("boss weapon: BPW_TTBoss_GunWeapon_C shown on this PC") == 1)
+    Check("and not a second time", Gun.bHidden == true and Count("boss weapon: " .. GunLabel .. " shown on this PC") == 1)
     Check("and his tilt component started once", Tilt.__started == 1 and Count("boss weapon: his tilt component started") == 1,
         Tilt.__started)
     EditSettings("boss_weapon_fix = true", "boss_weapon_fix = false")
@@ -917,9 +966,10 @@ if Scenario == "guest" then
     Check("his health falling here is logged once (RE-P068 1d)", Count("boss: his health on this PC 400 of 1000") == 1)
     BossHealth.bIsAlive = false
     Fake.Run(4.5)
-    Check("at the fight's end, each gun weapon's bursts", Count("boss weapon: BPW_TTBoss_GunWeapon_C fired 2 bursts") == 1
-        and Logged("BPW_TTBoss_CentralBeam_C fired") == nil and Logged("BPW_SomeEnemyGun_C fired") == nil,
+    Check("at the fight's end, each gun weapon's bursts", Count("boss weapon: " .. GunLabel .. " fired 2 bursts") == 1
+        and Logged(BeamLabel .. " fired") == nil and Logged("BPW_SomeEnemyGun_C fired") == nil,
         Logged(" bursts"))
+    rawset(Beam, "__reads", {})
     Check("the doors wait 5 s, as the host's do", RoomScript.__opened == nil)
     Check("the death is logged with what says whether his copy is ticked",
         Logged("boss: Algos is dead on this PC (health 400 of 1000, WasBossEverFullyAlive false, DeathTime -1)") ~= nil)
@@ -927,6 +977,7 @@ if Scenario == "guest" then
     Check("then open on the guest's PC: his copy is not ticked (DeathTime -1)", RoomScript.__opened == 1
         and Logged("boss: the room's doors opened on this PC, 5 s after the death (DeathTime -1: his copy does not tick)") ~= nil,
         Logged("boss: the room's doors"))
+    Check("after his fight nothing of his weapons is read (0.10.0)", next(Reads(Beam)) == nil, next(Reads(Beam)))
     Fake.Run(4)
     Check("and only once", RoomScript.__opened == 1)
     -- His room shown again (a later section's fight): a fresh begin play, shown and opened again (0.9.6).
@@ -1247,6 +1298,15 @@ if Scenario == "guest" then
     Check("and is answered", SentSince("helloback") ~= nil)
     EditSettings("share_log = false", "share_log = true")
     Fake.Command("redux_coop reload")
+    -- A fight that ends by leaving the Tower (the copy noted late above, Missed, is shown and alive): its bursts are
+    -- logged all the same (0.10.0).
+    for _ = 1, 3 do Fire(SHOOT, Param(Gun)) end
+    Fake.Run(0.5)
+    Check("in the fight, no bursts line yet", Count("boss weapon: " .. GunLabel .. " fired 3 bursts") == 0)
+    W.biome = 1
+    Fake.Run(0.6)
+    Check("a fight that ends by leaving the Tower still logs its bursts (0.10.0)",
+        Count("boss weapon: " .. GunLabel .. " fired 3 bursts") == 1, Logged(" fired 3 bursts"))
 elseif Scenario == "host" then
     Check("the local controller, not the guest's", Logged("this PC is host") ~= nil)
     -- The Tower's pedestals (0.10.0, RE-P081): once one's item is there, its trigger draws no new one.
