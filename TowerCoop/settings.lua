@@ -100,6 +100,11 @@ return {
     -- can only load a room the host's has loaded. Let go when the guest arrives, or after 30 s.
     hold_rooms = true,
 
+    -- 0.10.0, host's PC: in co-op an item pedestal draws a new item every time a player lands on its trigger.
+    -- Once its item is there, the trigger is switched off (README, "How it works").
+    pedestal_fix = true,
+    pedestal_log = false,   -- each noted pedestal's state and item in the log, once a second
+
     -- 0.6.0, both PCs: testing from one side (README, "Reading the logs").
     share_log = true,       -- send this PC's events, marks and snapshots to the partner's log, and take theirs
     log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder

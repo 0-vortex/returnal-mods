@@ -115,6 +115,8 @@ return function(Core, Print)
     Check("log: the hello", Hello and Hello.version == "0.6.0" and Hello.role == "guest" and Hello.digest:find("scoring=display", 1, true))
     Check("log: not a hello", Core.ParseHello("hello there") == nil)
     Check("the Tower stats show by default (0.10.0)", Core.Settings(nil).coop_scoring == "display")
+    Check("the pedestals are kept from re-rolling, without their log, by default (0.10.0)",
+        Core.Settings(nil).pedestal_fix == true and Core.Settings(nil).pedestal_log == false)
     Check("digest says scoring=display", Core.SettingsDigest(Core.Settings(nil)):find("scoring=display", 1, true) ~= nil)
     local O = Core.MismatchOverrides()
     Check("mismatch: the follow, rescue, riding, holds, gate tethers, door and client triggers go off",

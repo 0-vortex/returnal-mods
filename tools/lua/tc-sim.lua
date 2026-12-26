@@ -387,6 +387,16 @@ local function Elevator(Room, At, Mode)
     BeginPlay(E)
     return E
 end
+-- An item pedestal with its 40 m trigger (RE-P081); __overlaps is what the mod last set on that trigger.
+local PedestalClass = Fake.Class("BP_ItemBox_CursesL_C", nil, {})
+local function Pedestal(HasItem)
+    local P = PedestalClass.Make(nil)
+    P.Box_Trigger = Obj("BoxComponent", nil, { SetGenerateOverlapEvents = function(Self, On) Self.__overlaps = On end })
+    P.ItemSpawned, P.ItemCollected = HasItem, false
+    if HasItem then P.SpawnedItem = Obj("BP_Col_Parasite_C") end
+    BeginPlay(P)
+    return P
+end
 local Engine = Fake.paths["/Script/Engine.Default__GameplayStatics"]
 -- The game's state (EGameState, RE-P054): Game 2, GameOver 3, Restarting 4.
 local GameState = Obj("BP_GameState_C", { CurrentGameState = 2 })
@@ -586,6 +596,9 @@ if Scenario == "guest" then
     Check("and put the guest's safe spot where it landed", Distance(Me.SafeLocationComponent.__safe, Other.__pos) < 200)
     Fake.Run(2)
     Check("and it held", Logged("you are 0 m from the host") ~= nil or Logged("go to host (a new section): you are") ~= nil)
+    local P2 = Pedestal(true)
+    Fake.Run(0.5)
+    Check("the guest's PC never touches a pedestal", P2.Box_Trigger.__overlaps == nil)
 
     -- The host rides to room 2 (above the rooms while riding), which this PC has not loaded yet.
     Other.__pos, Other.CharacterMovement.MovementMode = { X = 20000, Y = 0, Z = 60000 }, 5
@@ -1148,6 +1161,40 @@ if Scenario == "guest" then
     Fake.Command("redux_coop reload")
 elseif Scenario == "host" then
     Check("the local controller, not the guest's", Logged("this PC is host") ~= nil)
+    -- The Tower's pedestals (0.10.0, RE-P081): once one's item is there, its trigger draws no new one.
+    local Ped = Pedestal(false)
+    Fake.Run(0.5)
+    Check("a pedestal with no item yet is left alone (0.10.0)", Ped.Box_Trigger.__overlaps == nil)
+    Ped.ItemSpawned, Ped.SpawnedItem = true, Obj("BP_Col_Parasite_C")
+    Fake.Run(0.5)
+    Check("once its item is there, its trigger stops re-rolling", Ped.Box_Trigger.__overlaps == false
+        and Logged("pedestal: BP_ItemBox_CursesL_C") ~= nil)
+    Check("and the item is named", Logged("keeps its item (BP_Col_Parasite_C): its trigger no longer re-rolls on a landing") ~= nil,
+        Logged("pedestal:"))
+    Fake.Run(2)
+    Check("once", Count("its trigger no longer re-rolls") == 1)
+    Check("no pedestal lines by default", Logged(" spawned true collected false item ") == nil)
+    local PedStatus = table.concat(Fake.Command("redux_coop") or {}, "\n")
+    Check("status: the pedestals", PedStatus:find("pedestals: 1 noted, 1 kept their item", 1, true) ~= nil, PedStatus)
+    -- Its begin play again (its room shown again, or a new one under the same name): looked at afresh.
+    Ped.Box_Trigger.__overlaps = nil
+    BeginPlay(Ped)
+    Fake.Run(0.5)
+    Check("a pedestal that begins play again is switched off again", Ped.Box_Trigger.__overlaps == false)
+    EditSettings("pedestal_fix = true", "pedestal_fix = false")
+    EditSettings("pedestal_log = false", "pedestal_log = true")
+    Fake.Command("redux_coop reload")
+    local Left = Pedestal(true)
+    Fake.Run(0.5)
+    Check("pedestal_fix off: the pedestal is the game's", Left.Box_Trigger.__overlaps == nil)
+    EditSettings("pedestal_fix = false", "pedestal_fix = true")
+    Fake.Command("redux_coop reload")
+    local Lines0 = Count(" spawned true collected false item BP_Col_Parasite_C ")
+    Fake.Run(3)
+    local Lines = Count(" spawned true collected false item BP_Col_Parasite_C ") - Lines0
+    Check("pedestal_log: each noted pedestal once a second", Lines >= 4 and Lines <= 8, Lines)
+    EditSettings("pedestal_log = true", "pedestal_log = false")
+    Fake.Command("redux_coop reload")
     -- One-sided testing (0.6.0): the guest's lines come with the relay, a different version pointed out.
     local function FromGuest(Seq, Kind, Text)
         Fire("/Script/Returnal.ServerRelay:ServerSendGenericSignalFromClient", Param(Relay), Param(nil),
@@ -1745,6 +1792,14 @@ elseif Scenario == "host" then
     Fake.Run(2.5)
     Check("the same version again: the ride from before restarts nothing late", E3h.__started == 3, E3h.__started)
     E3h.State = 3
+    -- The pedestals' fix is the host's own, so it stays on while the versions differ.
+    FromGuest(6, "hello", CoreSim.HelloText("0.0.1", "guest", "follow=on"))
+    Fake.Run(0.5)
+    local Differs = Pedestal(true)
+    Fake.Run(0.5)
+    Check("another version: a pedestal still keeps its item", Differs.Box_Trigger.__overlaps == false)
+    FromGuest(7, "hello", CoreSim.HelloText(Version, "guest", "follow=on"))
+    Fake.Run(0.5)
     -- A burst of lines goes out a few at a poll, all of them, in order.
     Fake.Run(0.1)
     local Sent0 = #LogLines(W.messages)
@@ -1928,6 +1983,9 @@ else -- solo
     local SoloMode = BeginClimb()
     Fake.Run(1.5)
     Check("a solo climb keeps its play mode", rawget(TowerManager, "PlayMode") == SoloMode)
+    local P3 = Pedestal(true)
+    Fake.Run(0.5)
+    Check("alone, the pedestal is the game's", P3.Box_Trigger.__overlaps == nil)
     EndClimb()
     Check("and its end submits, as the game does", W.submitted == true)
     W.biome = 1

@@ -103,7 +103,8 @@ local Panel = { widget = nil, text = nil, at = -1e9 }
 local Down = { partner = 0 }
 -- The game's actors the mod uses, noted at their begin play: kind -> address -> { obj, name, at } (0.9.6,
 -- "What the mod finds", below). new[kind] is set when one is added.
-local Found = { elevator = {}, door = {}, enter = {}, load = {}, portal = {}, boss = {}, new = {} }
+local Found = { elevator = {}, door = {}, enter = {}, load = {}, portal = {}, boss = {}, pedestal = {},
+    new = {} }
 -- What the mod ran in the current minute, for the activity line (0.9.6): polls and their time, hook callbacks,
 -- begin-play notes, searches of every object, and events (each a change the mod made or saw).
 G.act = { since = nil, polls = 0, time = 0, longest = 0, hooks = 0, notes = 0, searches = 0, events = 0, last = "none yet",
@@ -1020,11 +1021,12 @@ end
 -- The kind of a noted actor, by its class's name; every other actor is left alone.
 local KIND_OF = { BP_TimelessTowerElevator_C = "elevator", BP_TimelessTowerElevator_NonCombat_C = "elevator",
     BP_MistElevatorNode_Tower_C = "door", BP_BiomeEnterTrigger_C = "enter", BP_BiomeLoadUnloadTrigger_C = "load",
-    BP_TT_CrystalLizardPortal_C = "portal", BP_TTBoss_C = "boss" }
+    BP_TT_CrystalLizardPortal_C = "portal", BP_TTBoss_C = "boss", BP_ItemBox_C = "pedestal",
+    BP_ItemBox_CursesL_C = "pedestal", BP_ItemBox_CursesR_C = "pedestal", BP_ItemBox_Freebie_C = "pedestal" }
 
 -- Notes Object under its kind (Kind, when the caller has read it already); the kind, or nil. A boss's begin play
--- is a new fight on that PC (his room shown again hides him again, RE-P068), so his record starts again; any
--- other kind's is kept.
+-- is a new fight on that PC (his room shown again hides him again, RE-P068), so his record starts again, and so
+-- does a pedestal's, whose trigger is then looked at again; any other kind's is kept.
 function Found.Note(Object, Kind)
     if Kind == nil then
         local Class = TextOf(Attempt(function() return Object:GetClass():GetFName() end))
@@ -1035,7 +1037,7 @@ function Found.Note(Object, Kind)
     local Name = NameOf(Object)
     if not (Address and Name) or Name:find("Default__", 1, true) then return nil end
     local Had = Found[Kind][Address]
-    if Had and Had.name == Name and Kind ~= "boss" then return Kind end
+    if Had and Had.name == Name and Kind ~= "boss" and Kind ~= "pedestal" then return Kind end
     Found[Kind][Address] = { obj = Object, name = Name, at = os.clock() }
     Found.new[Kind] = true
     G.act.notes = G.act.notes + 1
@@ -2491,6 +2493,32 @@ function Lifts.HostTick(Now, Pawn, Other)
     end
 end
 
+-- The host's PC, in the Tower with a partner (0.10.0, RE-P081): an item pedestal draws a new item at every begin
+-- overlap of a player with its Box_Trigger, 40 m wide and 2 m high, so a jump's landing re-rolls it. Once its item
+-- is there, that trigger's overlap events go off. Never before: with two players the overlap is its only way to
+-- spawn one. It needs nothing of the partner's mod, so it stays on while the versions differ.
+function Lifts.PedestalTick(Now, Other)
+    if not (G.role == "host" and G.inTower and Valid(Other) and Set.pedestal_fix) then return end
+    local Say = Set.pedestal_log and Now - (Lifts.pedestalLogAt or -1e9) >= 1
+    if Say then Lifts.pedestalLogAt = Now end
+    Found.Each("pedestal", function(P, Rec)
+        local Spawned = Attempt(function() return P.ItemSpawned end)
+        if Say then
+            Out(nil, string.format("pedestal: %s spawned %s collected %s item %s", Rec.name, tostring(Spawned),
+                tostring(Attempt(function() return P.ItemCollected end)),
+                tostring(NameOf(Attempt(function() return P.SpawnedItem end)))))
+        end
+        if Spawned ~= true or Rec.off then return end
+        if pcall(function() P.Box_Trigger:SetGenerateOverlapEvents(false) end) then
+            Rec.off = true
+            Event(string.format("pedestal: %s keeps its item (%s): its trigger no longer re-rolls on a landing", Rec.name,
+                tostring(TextOf(Attempt(function() return P.SpawnedItem:GetClass():GetFName() end)))))
+        else
+            Once("pedestal-off", "pedestal: " .. Rec.name .. "'s trigger could not be switched off: a landing on it still re-rolls its item")
+        end
+    end)
+end
+
 function Lifts.ByHand(Ar)
     local Pawn = Valid(G.pc) and Attempt(function() return G.pc.Pawn end) or nil
     if G.role ~= "host" or not Valid(Pawn) then
@@ -3189,6 +3217,7 @@ local function Poll()
     Lifts.GuestTick(Now)
     Lifts.PortalTick()
     Lifts.HostTick(Now, Pawn, Other)
+    Lifts.PedestalTick(Now, Other)
     -- An ended climb has no partner to gain until the next one begins (its play mode, if the begin's hook is not in).
     if Board.ended and Valid(PlayMode(PC)) then Board.ended = false end
     if G.inTower and InCoopNow() and not Board.ended then
@@ -3418,6 +3447,12 @@ local function Status(Ar)
     local LiftsOff = 0
     for _ in pairs(Lifts.off) do LiftsOff = LiftsOff + 1 end
     Out(Ar, string.format("lifts: prompts off on %d elevators here (guest); %d restarted (host); last: %s", LiftsOff, Lifts.restarted, Lifts.last))
+    local Pedestals, Held = 0, 0
+    Found.Each("pedestal", function(_, Rec)
+        Pedestals = Pedestals + 1
+        if Rec.off then Held = Held + 1 end
+    end)
+    Out(Ar, string.format("pedestals: %d noted, %d kept their item", Pedestals, Held))
     Out(Ar, "partner loadout: " .. (Set.keep_loadout and "kept" or "off") .. (#Kept > 0 and ("; " .. table.concat(Kept, "; ")) or "; nothing kept yet")
         .. "; last: " .. Keep.last)
     local P = Stats.partner
