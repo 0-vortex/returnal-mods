@@ -1287,6 +1287,10 @@ if Scenario == "guest" then
     rawset(Other, "__alive", false)
     Fake.Run(2.5)
     Check("the partner gone: the co-op parts are on again", AllAt(9999999) and EM.Interactable.__local == false)
+    local GoneSaid = table.concat(Fake.Command("redux_coop") or {}, "\n")
+    Check("and the status says the partner is gone, not their version with the parts on (M9)",
+        GoneSaid:match("versions: [^\n]*") == "versions: this PC " .. Version .. ", partner gone (they ran " .. Later .. "); co-op parts on",
+        tostring(GoneSaid:match("versions: [^\n]*")))
     W.other = Other
     rawset(Other, "__alive", true)
     Fake.Run(2.5)

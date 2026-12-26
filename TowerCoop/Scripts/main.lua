@@ -3669,9 +3669,11 @@ local function Status(Ar)
     Out(Ar, string.format("found at begin play: %d elevators, %d doors, %d enter and %d load triggers, %d bosses; the hook: %s",
         Found.Count("elevator"), Found.Count("door"), Found.Count("enter"), Found.Count("load"), Found.Count("boss"), Found.HookText()))
     Out(Ar, "activity, the last minute: " .. G.act.last)
-    Out(Ar, string.format("versions: this PC %s, partner %s; co-op parts %s", Core.VERSION,
-        G.mismatch or (Hello.got and Hello.got.version) or "not heard yet", G.mismatch and (G.mismatchPull
-            and "off, but the follow, the rescue and F3 kept: the partner's TowerCoop checks no version" or "off") or "on"))
+    -- The partner's version while they are here; once they are gone, that they are, and what they ran.
+    local Them = InCoopNow() and ("partner " .. (G.mismatch or (Hello.got and Hello.got.version) or "not heard yet"))
+        or (Hello.got and ("partner gone (they ran " .. Hello.got.version .. ")") or "no partner")
+    Out(Ar, string.format("versions: this PC %s, %s; co-op parts %s", Core.VERSION, Them, G.mismatch and (G.mismatchPull
+        and "off, but the follow, the rescue and F3 kept: the partner's TowerCoop checks no version" or "off") or "on"))
     Out(Ar, "tether: " .. Tether.last .. (Tether.override and (" (redux_coop tether " .. Tether.override .. ")") or "")
         .. "; your tether state: " .. tostring(G.tetherState))
     local Armed = Follow.armed
