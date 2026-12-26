@@ -105,6 +105,10 @@ return {
     pedestal_fix = true,
     pedestal_log = false,   -- each noted pedestal's state and item in the log, once a second
 
+    -- 0.10.0, guest's PC: Algos's weapons (README, "How it works").
+    boss_weapon_log = true,     -- each weapon copy in the log as it changes, and each gun's bursts at the fight's end
+    boss_weapon_fix = false,    -- shows the hidden copies and starts his tilt; not yet tried in game
+
     -- 0.6.0, both PCs: testing from one side (README, "Reading the logs").
     share_log = true,       -- send this PC's events, marks and snapshots to the partner's log, and take theirs
     log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder

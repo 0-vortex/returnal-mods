@@ -372,6 +372,19 @@ local BossClass = Fake.Class("BP_TTBoss_C", nil, {
     ShowBoss = function(Self) Self.__shown = (Self.__shown or 0) + 1 end,
     GetOuter = function(Self) return rawget(Self, "__outer") end,
 })
+-- Algos's weapons (RE-P077): Blueprint classes below the game's gun and beam bases, each with its super's chain.
+local function WeaponClass(ClassName, Super, Full)
+    local Class = Fake.Class(ClassName, nil, {
+        GetOwner = function(Self) return Self.__owner end,
+        SetActorHiddenInGame = function(Self, H) Self.bHidden = H end,
+    })
+    rawset(Class, "__methods", { GetSuperStruct = function() return Super end })
+    rawset(Class, "__full", Full)
+    return Class
+end
+local GunBaseClass = WeaponClass("BPW_GunEnemyWeapon_C", nil,
+    "BlueprintGeneratedClass /Game/Gameplay/Enemies/00_Shared/Weapons/BPW_GunEnemyWeapon.BPW_GunEnemyWeapon_C")
+local SHOOT = "/Game/Gameplay/Enemies/00_Shared/Weapons/BPW_GunEnemyWeapon.BPW_GunEnemyWeapon_C:ShootBurst"
 -- The object's begin play: every callback of the hook, as UE4SS calls them (one that errs is logged).
 local function BeginPlay(O)
     for _, F in ipairs(Fake.beginPlay) do
@@ -818,6 +831,18 @@ if Scenario == "guest" then
     local Boss = BossClass.Make(Level, "BP_TTBoss_2")
     Boss.HealthComponent, Boss.BossState, Boss.DeathTime, Boss.WasBossEverFullyAlive = BossHealth, 0, -1, false
     BeginPlay(Boss)
+    -- His weapons (RE-P077), a beam weapon first: its class chain has no BPW_GunEnemyWeapon_C.
+    local Beam = WeaponClass("BPW_TTBoss_CentralBeam_C",
+        WeaponClass("BPW_BeamEnemyWeapon_C", nil, "BlueprintGeneratedClass /Game/x/BPW_BeamEnemyWeapon.BPW_BeamEnemyWeapon_C")).Make(nil)
+    Beam.bHidden = false
+    BeginPlay(Beam)
+    Fake.Run(0.5)
+    Check("a child of the beam weapon's class is noted; with no gun class in its chain, that is logged once",
+        Logged("boss weapon: BPW_TTBoss_CentralBeam_C owner nil parent nil hidden false") ~= nil
+        and Count("no BPW_GunEnemyWeapon_C in the class chain") == 1 and Fake.hooks[SHOOT] == nil)
+    local Gun = WeaponClass("BPW_TTBoss_GunWeapon_C", GunBaseClass).Make(nil)
+    Gun.__owner, Gun.bHidden, Gun.bIsFiring = nil, true, false
+    BeginPlay(Gun)
     Fake.Run(2.5)
     Check("Algos stays hidden until the host's fight starts", Boss.__shown == nil)
     Check("his full name, with his level's package, goes to both logs (RE-P068 1e)",
@@ -827,11 +852,43 @@ if Scenario == "guest" then
     Check("the guest's PC shows Algos once the fight starts", Boss.__shown == 1 and Logged("boss: Algos shown on this PC") ~= nil)
     Fake.Run(2.5)
     Check("once", Boss.__shown == 1)
+    Check("Algos's weapon is logged on the guest's PC as it changes (0.10.0)",
+        Logged("boss weapon: BPW_TTBoss_GunWeapon_C") ~= nil and Logged("hidden true") ~= nil)
+    Check("an unchanged weapon is not logged again", Count("boss weapon: BPW_TTBoss_GunWeapon_C") == 1)
+    Gun.bIsFiring = true
+    Fake.Run(0.5)
+    Check("a change is logged again", Count("boss weapon: BPW_TTBoss_GunWeapon_C") == 2)
+    Check("ShootBurst is hooked by the path in the gun weapon's class chain", Fake.hooks[SHOOT] ~= nil)
+    if Fake.hooks[SHOOT] then
+        Fire(SHOOT, Param(Gun))
+        Fire(SHOOT, Param(Gun))
+        Fire(SHOOT, Param(Obj("BPW_SomeEnemyGun_C"))) -- another enemy's gun: not counted
+    end
+    Check("without boss_weapon_fix a hidden copy stays hidden", Gun.bHidden == true)
+    local Tilt = Obj("BP_TTBoss_TiltComponent_C", nil, { Start = function(Self) Self.__started = (Self.__started or 0) + 1 end })
+    Boss.BP_TTBoss_TiltComponent = Tilt
+    Fake.Run(2.5)
+    Check("nor is his tilt component started", Tilt.__started == nil)
+    EditSettings("boss_weapon_fix = false", "boss_weapon_fix = true")
+    Fake.Command("redux_coop reload")
+    Fake.Run(2.5)
+    Check("with boss_weapon_fix a hidden copy is shown once", Gun.bHidden == false
+        and Logged("boss weapon: BPW_TTBoss_GunWeapon_C shown on this PC") ~= nil)
+    Gun.bHidden = true
+    Fake.Run(2.5)
+    Check("and not a second time", Gun.bHidden == true and Count("boss weapon: BPW_TTBoss_GunWeapon_C shown on this PC") == 1)
+    Check("and his tilt component started once", Tilt.__started == 1 and Count("boss weapon: his tilt component started") == 1,
+        Tilt.__started)
+    EditSettings("boss_weapon_fix = true", "boss_weapon_fix = false")
+    Fake.Command("redux_coop reload")
     BossHealth.__hp = 400
     Fake.Run(2.5)
     Check("his health falling here is logged once (RE-P068 1d)", Count("boss: his health on this PC 400 of 1000") == 1)
     BossHealth.bIsAlive = false
     Fake.Run(4.5)
+    Check("at the fight's end, each gun weapon's bursts", Count("boss weapon: BPW_TTBoss_GunWeapon_C fired 2 bursts") == 1
+        and Logged("BPW_TTBoss_CentralBeam_C fired") == nil and Logged("BPW_SomeEnemyGun_C fired") == nil,
+        Logged(" bursts"))
     Check("the doors wait 5 s, as the host's do", RoomScript.__opened == nil)
     Check("the death is logged with what says whether his copy is ticked",
         Logged("boss: Algos is dead on this PC (health 400 of 1000, WasBossEverFullyAlive false, DeathTime -1)") ~= nil)
@@ -1212,6 +1269,15 @@ elseif Scenario == "host" then
     Empty.ItemSpawned = true
     Fake.Run(2)
     Check("a pedestal that spawned no item keeps its trigger", Empty.Box_Trigger.__overlaps == nil)
+    -- Algos's weapons are logged on the guest's PC only (RE-P077): the host's copies are the deciding ones.
+    local HostBoss = BossClass.Make(nil)
+    HostBoss.HealthComponent = Obj("HealthComponent", { bIsAlive = true })
+    BeginPlay(HostBoss)
+    local HostGun = WeaponClass("BPW_TTBoss_GunWeapon_C", GunBaseClass).Make(nil)
+    HostGun.bHidden = true
+    BeginPlay(HostGun)
+    Fake.Run(2.5)
+    Check("no boss weapon lines on the host's PC, and no ShootBurst hook", Count("boss weapon:") == 0 and Fake.hooks[SHOOT] == nil)
     Check("and says so once", Count(Empty:GetFullName() .. " spawned no item: its trigger is left on") == 1,
         Count("spawned no item"))
     Empty.SpawnedItem = Obj("BP_Col_Parasite_C")

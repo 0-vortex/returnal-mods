@@ -104,7 +104,7 @@ local Down = { partner = 0 }
 -- The game's actors the mod uses, noted at their begin play: kind -> address -> { obj, name, at } (0.9.6,
 -- "What the mod finds", below). new[kind] is set when one is added.
 local Found = { elevator = {}, door = {}, enter = {}, load = {}, portal = {}, boss = {}, pedestal = {},
-    new = {} }
+    bossweapon = {}, new = {} }
 -- What the mod ran in the current minute, for the activity line (0.9.6): polls and their time, hook callbacks,
 -- begin-play notes, searches of every object, and events (each a change the mod made or saw).
 G.act = { since = nil, polls = 0, time = 0, longest = 0, hooks = 0, notes = 0, searches = 0, events = 0, last = "none yet",
@@ -1023,6 +1023,20 @@ local KIND_OF = { BP_TimelessTowerElevator_C = "elevator", BP_TimelessTowerEleva
     BP_MistElevatorNode_Tower_C = "door", BP_BiomeEnterTrigger_C = "enter", BP_BiomeLoadUnloadTrigger_C = "load",
     BP_TT_CrystalLizardPortal_C = "portal", BP_TTBoss_C = "boss", BP_ItemBox_C = "pedestal",
     BP_ItemBox_CursesL_C = "pedestal", BP_ItemBox_CursesR_C = "pedestal", BP_ItemBox_Freebie_C = "pedestal" }
+-- Algos's weapons (0.10.0): BPW_TTBoss_GunWeapon, BPW_TTBoss_BeamWeapon and every class made from them, which are
+-- what he fires, and his damage ring (the game's Blueprints, BPW_TTBoss_*). The hook reads an actor's own class only.
+for _, Name in ipairs({ "GunWeapon", "BeamWeapon",
+    "BulletPortal", "BulletPortalOuterRing", "BulletPortal_InnerHigh", "BulletPortal_SlowWalls_InnerRing",
+    "BulletPortal_SlowWalls_OuterRing", "BulletsWall_Left", "BulletsWall_Left_P3Alt", "BulletsWall_Right",
+    "BulletsWall_Right_P3Alt", "CascadeUP_Weapon", "Cascade_Weapon", "CentralBeamBullets", "DeathlyRain",
+    "HelixProjectile", "HelixProjectile_inner", "MissileSilo", "ProjectileWhirlpool_Weapon", "StandardProjectileA",
+    "StandardProjectileA_LR", "StandardProjectileB", "TeleportCurse_P3", "TeleportHoming", "TeleportHoming_P3_P4",
+    "CentralBeam", "FixBeam", "P1SweepingBeamsOuter_Left", "P1SweepingBeamsOuter_Right",
+    "P2SweepingBeamsOuter_LeftRight", "P2SweepingBeamsOuter_RightLeft", "P3SweepingBeamsOuter_LeftRight",
+    "P3SweepingBeamsOuter_OutsideInside", "P3SweepingBeamsOuter_RightLeft",
+    "TeleportRing" }) do
+    KIND_OF["BPW_TTBoss_" .. Name .. "_C"] = "bossweapon"
+end
 
 -- Notes Object under its kind (Kind, when the caller has read it already); the kind, or nil. A boss's begin play
 -- is a new fight on that PC (his room shown again hides him again, RE-P068), so his record starts again, and so
@@ -2246,6 +2260,7 @@ end
 --   StartFast(), as a player entering its room does. The host gets a notice. `redux_coop lift` restarts the
 --   room's elevators by hand.
 local Lifts = { off = {}, checked = -1e9, near = {}, nearRoom = nil, nearAt = -1e9, watch = {}, restarted = 0, last = "nothing yet",
+    bursts = {}, -- Algos's guns' bursts in the fight (WeaponTick)
     states = { [0] = "None", [1] = "Combat", [2] = "Loading", [3] = "Loaded", [4] = "NoDestination" } }
 
 function Lifts.StateOf(E) return Attempt(function() return tonumber(E.State) end) end
@@ -2280,14 +2295,15 @@ function Lifts.GuestTick(Now)
         end
         if Back > 0 then Out(nil, "lift: " .. Back .. " elevator prompt(s) given back on this PC") end
     end
-    if not Here then return end
-    if Now - Lifts.checked >= 2 then
+    if Here and Now - Lifts.checked >= 2 then
         Lifts.checked = Now
         Fresh = true
         Lifts.GuestCleanup(Now)
         Lifts.BossTick(Now)
     end
-    if G.mismatch or not Fresh then return end
+    -- Every poll, as a firing is short; it has its own guard, since a fight can also end by leaving the Tower.
+    Lifts.WeaponTick(Now)
+    if not Here or G.mismatch or not Fresh then return end
     Found.Each("elevator", function(E, Entry)
         local I = Attempt(function() return E.Interactable end)
         if Valid(I) and pcall(function() I:SetLocalInteractionsEnabled(false) end) then
@@ -2441,6 +2457,108 @@ function Lifts.Doors(B, Rec, Now)
     Event(string.format("boss: the room's doors %s on this PC, %d s after the death (DeathTime %s: his copy %s)",
         Ok and "opened" or ("NOT opened (" .. tostring(Err) .. ")"), Wait,
         tostring(Attempt(function() return tonumber(B.DeathTime) end)), Ticked and "ticks" or "does not tick"))
+end
+
+-- A weapon's class name, which names it in the log.
+function Lifts.WeaponName(W)
+    return tostring(TextOf(Attempt(function() return W:GetClass():GetFName() end)))
+end
+
+-- The path of ShootBurst, the function that runs a gun weapon's bullet script (RE-P077), read from the weapon's own
+-- class chain: a lookup by path would walk the object list. nil for a weapon that is no gun (a beam, the ring).
+function Lifts.BurstPath(W)
+    local Class = Attempt(function() return W:GetClass() end)
+    for _ = 1, 16 do
+        if not Valid(Class) then return nil end
+        if TextOf(Attempt(function() return Class:GetFName() end)) == "BPW_GunEnemyWeapon_C" then
+            local Full = NameOf(Class)
+            local Path = Full and Full:match("^%S+ (.+)$")
+            return Path and (Path .. ":ShootBurst") or nil
+        end
+        Class = Attempt(function() return Class:GetSuperStruct() end)
+    end
+    return nil
+end
+
+-- A boss weapon first seen: whether it is a gun, and with the first gun the hook that counts every gun's bursts
+-- (every enemy's gun runs it; only the noted boss weapons count). One try.
+function Lifts.HookBursts(W, Rec)
+    local Path = Lifts.BurstPath(W)
+    Rec.gun = Path ~= nil
+    if Lifts.burstHook ~= nil then return end
+    if not Path then
+        Once("boss-bursts", "boss weapon: no BPW_GunEnemyWeapon_C in the class chain of " .. Lifts.WeaponName(W)
+            .. ": no ShootBurst to count from it")
+        return
+    end
+    local Ok, Err = pcall(RegisterHook, Path, Found.Counted(function(Context)
+        pcall(function()
+            local Gun = Context:get()
+            local Noted = Found.bossweapon[Gun:GetAddress()]
+            if not (Noted and StillIs(Gun, Noted.name)) then return end
+            local Name = Lifts.WeaponName(Gun)
+            Lifts.bursts[Name] = (Lifts.bursts[Name] or 0) + 1
+        end)
+    end))
+    Lifts.burstHook = Ok
+    Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" (" .. tostring(Err) .. ")")))
+end
+
+-- Algos's weapons on the guest's PC (0.10.0, RE-P077): every PC runs each attack itself, from its own copy of the
+-- weapon, and a player is hurt only by what his own PC runs. So what the copies here do says where the guest's
+-- missing attacks break (boss_weapon_log: each copy as it changes, and at the fight's end each gun's bursts). A
+-- copy that begins play before the boss copy hides itself for good: boss_weapon_fix shows it once, while he is
+-- shown, and starts his tilt component, which the game starts on the host only. Both are local. Nothing here fires
+-- a weapon: one fired from this PC would be an attack the host never started, and it would hurt the guest.
+function Lifts.WeaponTick(Now)
+    local Alive, Shown = false, false
+    if G.role == "guest" and G.inTower and (Set.boss_weapon_log or Set.boss_weapon_fix) then
+        Found.Each("boss", function(B, Rec)
+            if Attempt(function() return B.HealthComponent.bIsAlive end) == false then return end
+            Alive = true
+            if not Rec.shown then return end
+            Shown = true
+            if not Set.boss_weapon_fix or Rec.tilt then return end
+            Rec.tilt = true
+            local Ok, Err = pcall(function() B.BP_TTBoss_TiltComponent:Start() end)
+            Event("boss weapon: his tilt component " .. (Ok and "started on this PC" or ("NOT started on this PC (" .. tostring(Err) .. ")")))
+        end)
+    end
+    if not Alive then
+        if not Lifts.fight then return end
+        Lifts.fight = false
+        local Names = {}
+        for Name in pairs(Lifts.bursts) do Names[#Names + 1] = Name end
+        table.sort(Names)
+        for _, Name in ipairs(Names) do Event("boss weapon: " .. Name .. " fired " .. Lifts.bursts[Name] .. " bursts") end
+        Lifts.bursts = {}
+        return
+    end
+    Lifts.fight = true
+    Found.Each("bossweapon", function(W, Rec)
+        local Name = Lifts.WeaponName(W)
+        if Set.boss_weapon_log then
+            if Rec.gun == nil then Lifts.HookBursts(W, Rec) end
+            if Rec.gun and Lifts.burstHook then Lifts.bursts[Name] = Lifts.bursts[Name] or 0 end
+            local Line = string.format("owner %s parent %s hidden %s firing %s/%s seed %s",
+                tostring(NameOf(Attempt(function() return W:GetOwner() end))),
+                tostring(NameOf(Attempt(function() return W:GetAttachParentActor() end))),
+                tostring(Attempt(function() return W.bHidden end)),
+                tostring(Attempt(function() return W.bIsFiring end)),
+                tostring(Attempt(function() return W.bLocalIsFiring end)),
+                tostring(Attempt(function() return tonumber(W.FiringSeed) end)))
+            -- This PC's log only: it changes at every firing, too much for the partner's lines.
+            if Line ~= Rec.line then
+                Rec.line = Line
+                Out(nil, "boss weapon: " .. Name .. " " .. Line)
+            end
+        end
+        if Set.boss_weapon_fix and Shown and not Rec.unhidden and Attempt(function() return W.bHidden end) == true then
+            Rec.unhidden = true
+            local Ok, Err = pcall(function() W:SetActorHiddenInGame(false) end)
+            Event("boss weapon: " .. Name .. (Ok and " shown on this PC" or (" NOT shown on this PC (" .. tostring(Err) .. ")")))
+        end
+    end)
 end
 
 -- The boss room's level script (TT_Boss_06_C): his own level's, read from it; a search only if that fails,
@@ -3187,7 +3305,7 @@ local function Poll()
     end
     -- Into or out of the Tower: its bosses, portals and marks were the old climb's (0.9.6).
     if G.inTower ~= WasInTower then
-        Found.boss, Found.portal = {}, {}
+        Found.boss, Found.portal, Found.bossweapon = {}, {}, {}
         Fade.screenAt, Fade.screenCause, Fade.heldAt, Fade.quietSince = nil, nil, nil, nil
     end
     -- A section loading has blacks of its own: a mark from before it is no one's (0.9.6).
