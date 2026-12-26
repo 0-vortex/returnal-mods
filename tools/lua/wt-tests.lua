@@ -49,8 +49,10 @@ end
 -- An object of the game: functions, called without self, and properties, whose writes are recorded. Every
 -- read of an object gives a new Lua value for it, as in UE4SS, so == doesn't tell that two are the same one.
 -- Only IsValid may be asked of an object that is gone (alive is false, or it was destroyed before now):
--- anything else reads freed memory. After foreign is set, another object lives at its address, and only its
--- name and address may be asked. G.stuck: writing this property runs and changes nothing.
+-- anything else reads freed memory. What the game destroys is not gone at once: until the garbage is collected,
+-- a minute at most, it counts as valid, and a call on it runs nothing and answers zero (pendingKill). After
+-- foreign is set, another object lives at its address, and only its name and address may be asked. G.stuck:
+-- writing this property runs and changes nothing.
 local Things = 0
 local function Again(Value)
     return type(Value) == "userdata" and Value.state and Value.state.wrap() or Value
@@ -69,6 +71,7 @@ local function Thing(Name, Functions, Properties)
         if State.foreign then Crash(Key .. " asked of another object, " .. State.name) end
         if Functions[Key] then
             return function(_, ...)
+                if State.pendingKill then return Key == "K2_GetActorLocation" and { X = 0, Y = 0, Z = 0 } or false end
                 MayRaise(Key)
                 return Again(Functions[Key](...))
             end
@@ -128,10 +131,16 @@ local function NewPawn()
     return Pawn
 end
 
+-- The controller has this character now, or none, and it is its own.
+local function Possess(Player, Pawn)
+    Player.state.fields.Pawn, Player.state.character = Pawn, Pawn
+    if Pawn then Pawn.state.fields.Controller = Player end
+end
+
 -- SetCinematicMode as the game's override and the engine's own do it: the mode of the character the controller
 -- keeps as its own, whatever it possesses at the time, then the stick, held and let go once by the engine's
 -- flag. G.deaf: the call runs and reaches nothing.
-local function NewPlayer()
+local function NewPlayer(Pawn)
     local Player
     Player = Thing("BP_PlayerController_C" .. LEVEL .. "BP_PlayerController_C_" .. Things, {
         SetCinematicMode = function(On, HidePlayer, Hud, Stick, Turning)
@@ -147,8 +156,9 @@ local function NewPlayer()
             end
         end,
         IsMoveInputIgnored = function() return Player.state.holds > 0 end,
-    }, { Player = Thing("LocalPlayer /Engine/Transient.LocalPlayer_0", {}), Pawn = NewPawn() })
-    Player.state.cinemaHoldsStick, Player.state.holds, Player.state.character = false, 0, Player.state.fields.Pawn
+    }, { Player = Thing("LocalPlayer /Engine/Transient.LocalPlayer_0", {}) })
+    Player.state.cinemaHoldsStick, Player.state.holds = false, 0
+    Possess(Player, Pawn or NewPawn())
     return Player
 end
 
@@ -201,17 +211,17 @@ local function NewAI()
     return AI
 end
 
+-- One of the game's objects is gone, and its component with it.
 local function Gone(Object)
     Object.state.alive = false
-    for _, Part in pairs(Object.state.fields) do
-        if type(Part) == "userdata" and Part.state then Part.state.alive = false end
-    end
+    local Part = Object.state.fields.CharacterMovement or Object.state.fields.PathFollowingComponent
+    if Part then Part.state.alive = false end
 end
 
 -- Her character is gone, and Next, or nothing, is there instead.
 local function Replace(Next)
     Gone(Fake.PC.state.fields.Pawn)
-    Fake.PC.state.fields.Pawn, Fake.PC.state.character = Next, Next
+    Possess(Fake.PC, Next)
 end
 
 -- UE4SS's own calls that the stand-in takes more loosely: the delay is a whole number of milliseconds, and
@@ -317,14 +327,17 @@ local function LeftBehind()
     if G.crashed then Found[#Found + 1] = "THE GAME CRASHED: " .. G.crashed end
     if Logged("later: ") or Logged("TASK ERROR") then Found[#Found + 1] = "an error in a timer" .. Log() end
     for _, Character in ipairs(G.pawns) do
-        if Character.state.alive and Character.state.cinematic then Found[#Found + 1] = "still in cinematic mode" end
+        if Character.state.alive and not Character.state.pendingKill and Character.state.cinematic then Found[#Found + 1] = "still in cinematic mode" end
     end
     if Player.holds ~= 0 then Found[#Found + 1] = "the stick is still ignored" end
     if Pawn and Pawn.fields.CharacterMovement.state.fields.bOrientRotationToMovement ~= G.orient then
         Found[#Found + 1] = "bOrientRotationToMovement is not as it was"
     end
     for _, AI in ipairs(G.ais) do
-        if AI.state.alive and not AI.state.foreign and not AI.state.destroyed then Found[#Found + 1] = "a walking controller is left" end
+        local State = AI.state
+        if State.alive and not State.foreign and not State.destroyed and not State.pendingKill then
+            Found[#Found + 1] = "a walking controller is left"
+        end
     end
     return Found[1] and table.concat(Found, ", ") or nil
 end
@@ -401,12 +414,27 @@ for _, Case in ipairs({
         Gone(G.ais[1])
         Fake.PC = NewPlayer()
     end, "the player controller is gone" },
+    { "a level change, the old objects not collected yet", function()
+        for _, Old in ipairs({ Fake.PC.state.fields.Pawn, Fake.PC, G.ais[1] }) do Old.state.pendingKill = true end
+        Fake.PC = NewPlayer()
+    end, "cinematic mode was switched off" },
+    { "a new character, the old one not collected yet", function()
+        Fake.PC.state.fields.Pawn.state.pendingKill = true
+        Possess(Fake.PC, NewPawn())
+    end, "the character is gone, or another one took its place" },
+    { "the walking controller destroyed by the game, not collected yet", function()
+        G.ais[1].state.pendingKill, G.ais[1].state.moving = true, false
+    end, "ended short" },
     { "a new controller for the same character", function()
         local Pawn = Fake.PC.state.fields.Pawn
-        Fake.PC.state.alive = false
-        Fake.PC = NewPlayer()
-        Fake.PC.state.fields.Pawn, Fake.PC.state.character = Pawn, Pawn
+        Gone(Fake.PC)
+        Fake.PC = NewPlayer(Pawn)
     end, "the player controller is gone" },
+    { "a new controller for the same character, the old one not collected yet", function()
+        local Old = Fake.PC
+        Fake.PC = NewPlayer(Old.state.fields.Pawn)
+        Old.state.pendingKill, Old.state.fields.Pawn = true, nil
+    end, "the character is gone, or another one took its place" },
     { "cinematic mode switched off, but not the stick let go", function() Fake.PC:SetCinematicMode(false, false, false, false, false) end,
         "cinematic mode was switched off (by the game or another mod)" },
     { "IsCinematicMoving failing", function() G.broken.IsCinematicMoving = true end, "IsCinematicMoving failed" },
@@ -423,9 +451,7 @@ for _, Case in ipairs({
     Check(Case[1] .. ": the log says how it ended", Logged(Case[3]) and not Logged("arrived"), Log())
     Check(Case[1] .. ": no timer runs on", Walking and #Fake.queue == 0)
     G.broken, G.wall, G.ground, G.pos = {}, nil, true, { X = 3000, Y = 0, Z = 0 }
-    local Player = Fake.PC.state
-    Player.character = Player.character or NewPawn()
-    Player.fields.Pawn = Player.character
+    Possess(Fake.PC, Fake.PC.state.character or NewPawn())
     Say("walkto 0 0 0")
     Fake.Run(20)
     Check(Case[1] .. ": the next walk arrives", #Moves() == 2 and Logged("arrived") and LeftBehind() == nil, LeftBehind() or Log())
@@ -474,6 +500,16 @@ for _, Case in ipairs({
     Fake.Run(15)
     Check(Case[1] .. ": the log says how far she got", #Moves() == 1 and Logged("] " .. Case[4]), Log())
 end
+-- Once the move is over, her stick, if it was left on, takes her further until the next look. Without it, she can
+-- only be that far off because something stopped her.
+for _, Case in ipairs({ { "", "ended short, 110 units from the goal" }, { " stick", "arrived, 110 units from the goal" } }) do
+    Fresh()
+    Say("walkto 0 0 0" .. Case[1])
+    Fake.Run(9.95)
+    G.ais[1].state.moving, G.pos = false, { X = 110, Y = 0, Z = 0 }
+    Fake.Run(0.2)
+    Check("60 units outside the radius after a walk" .. Case[1], #Moves() == 1 and Logged("] " .. Case[2]), Log())
+end
 do
     Fresh()
     local Text = Say("walkto 0 0 0")
@@ -512,9 +548,9 @@ do
         G.ground = false
         Fake.Run(0.15)
         G.ground = true
-        Fake.Run(0.5)
+        Fake.Run(0.451)
         Check("biome " .. Biome .. ": a step down doesn't end the walk", #Moves() == 1 and G.ais[1].state.moving, Log())
-        G.ground = false
+        G.ground = false -- just after a look, so that the fall goes on as long as it can before it is seen
         Fake.Run(0.38)
         Check("biome " .. Biome .. ": a fall ends it before she can be in a pit's kill volume",
             Logged("ended: not on the ground for 0.") and LeftBehind() == nil, LeftBehind() or Log())
@@ -611,7 +647,7 @@ do
     Fresh()
     Say("walkto 0 0 0")
     Fake.Run(1)
-    G.broken.SetCinematicMode, G.broken.K2_DestroyActor = 2, 1
+    G.broken.SetCinematicMode, G.broken.K2_DestroyActor = 4, 1
     Say("walkto_stop")
     Check("an undo that fails is not taken as done", #Moves() == 1 and LeftBehind() ~= nil)
     local Text = Say("walkto 0 0 0")
@@ -660,6 +696,28 @@ do
     G.deaf = nil
     Fake.Run(2)
     Check("and her own character is let go at the next try", #Moves() == 1 and LeftBehind() == nil, LeftBehind())
+
+    -- Her controller goes and she stays, and another one has her only after a while.
+    Fresh()
+    Say("walkto 0 0 0")
+    Fake.Run(1)
+    local Pawn = Fake.PC.state.fields.Pawn
+    Gone(Fake.PC)
+    Fake.Run(2.5)
+    Check("without a controller she can't leave cinematic mode, and that is not taken as done",
+        Logged("cinematic mode NOT UNDONE: her player controller is gone, and there is no new one yet"), Log())
+    Fake.PC = NewPlayer(Pawn)
+    Fake.Run(1)
+    Check("a controller that comes 2.5 s later lets her go at the next try", #Moves() == 1 and LeftBehind() == nil, LeftBehind())
+    Fresh()
+    Say("walkto 0 0 0")
+    Fake.Run(1)
+    Pawn = Fake.PC.state.fields.Pawn
+    Gone(Fake.PC)
+    Fake.Run(20)
+    Fake.PC = NewPlayer(Pawn)
+    Say("walkto_stop")
+    Check("one that comes after the last try does at walkto_stop", #Moves() == 1 and LeftBehind() == nil, LeftBehind())
 
     Fresh()
     Say("walkto 0 0 0")

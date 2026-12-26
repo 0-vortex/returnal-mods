@@ -224,16 +224,25 @@ end
 -- Undoing a walk -----------------------------------------------------------------------------
 
 -- The mode goes with its player controller in a level change. A controller that stays with a new character
--- still holds the stick, so the call is made for it too; a character that stays has the mode, so it is made on a
--- new controller. While the walk's own character is there it is the one asked, whatever the controller possesses
--- by then: the game's call reaches it. The engine lets the stick go only if it was this mode that held it.
+-- still holds the stick, so the call is made for it too. While the walk's own character is there it is the one
+-- asked, whatever the controller possesses by then: the game's call reaches it. If that leaves her in the mode, it is
+-- made on the controller that has her now: the walk's may be gone, or destroyed and not collected yet, when it
+-- still counts as valid and a call on it runs nothing. The engine lets the stick go only if it was this mode that
+-- held it.
 local function LeaveCinematicMode(W)
-    local Player = Kept(W.player) or Kept(W.pawn) and Controller()
-    if not Player then return "gone with its player controller" end
-    local Ok, Err = pcall(function() Player:SetCinematicMode(false, false, false, true, false) end)
-    local Pawn = Kept(W.pawn) or PawnOf(Player)
+    local Player, Own = Kept(W.player), Kept(W.pawn)
+    local Ok, Err = false, "her player controller is gone, and there is no new one yet"
+    local function Leave() Ok, Err = pcall(function() Player:SetCinematicMode(false, false, false, true, false) end) end
+    if Player then Leave() end
+    local Now = InCinematicMode(Own) and Attempt(function() return Own.Controller end)
+    if Valid(Now) then
+        Player = Now
+        Leave()
+    end
+    local Pawn = Own or PawnOf(Player)
     local On, Ignored = InCinematicMode(Pawn), StickIgnored(Player)
     if On then error(Ok and "SetCinematicMode(false) ran, but IsInCinematicMode is still true" or tostring(Err), 0) end
+    if not Player then return "gone with its player controller" end
     if not Ok and (On == nil or Ignored ~= false) then error(tostring(Err), 0) end
     return "off (" .. Holds(Player, Pawn) .. ")"
 end
@@ -337,8 +346,9 @@ local function Look(W)
     end
     if not Call("IsCinematicMoving", function() return AI:IsCinematicMoving() end) then
         -- It says the same whether she got there or was blocked, so the distance to the path's end decides, which
-        -- can lie beside the goal. She slides on a little while she brakes, and this looks ten times a second.
-        local To, Slack = W.to or W.goal, W.to and 25 or 100
+        -- can lie beside the goal. This looks ten times a second, and until then she slides on: a little while she
+        -- brakes, further with her stick left on.
+        local To, Slack = W.to or W.goal, W.to and not W.stick and 25 or 100
         local There = Flat(Here, To) <= W.radius + Slack and math.abs(Here.Z - To.Z) <= HALF_HEIGHT + Slack
         return (not There and "ended short, " or W.kind == 3 and "ended short where the path ends, " or "arrived, ")
             .. Gap(W.goal, Here) .. " from the goal"

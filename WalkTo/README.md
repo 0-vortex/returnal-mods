@@ -62,7 +62,7 @@ Every one of these undoes what the walk changed: cinematic mode off and the stic
 - WalkTo doesn't check for the game's own scenes. One that starts on the way stops her and so ends the walk, and with it goes cinematic mode, for the scene too: she can be hurt while it plays. The log then shows `IsCinematicRunning true`.
 - An open gate to the next biome blanks the screen when she walks into it, until the walk ends. `walkto_stop` ends it, and the gate takes her on.
 - The daily challenge, the Tower and co-op are checked when a walk starts, not on the way.
-- The time limit counts real time. It runs on while the game is paused (`pause` in the console), and in slow motion (`md_slow`) it can cut a long walk off.
+- The time limit and the second off the ground count real time. The limit runs on while the game is paused (`pause` in the console). In slow motion (`md_slow`) it can cut a long walk off, and a small drop can end one.
 
 ## The game functions it calls
 
