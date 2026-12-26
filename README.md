@@ -13,7 +13,7 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [AtropianBlade](AtropianBlade/) | An experiment: one melee press makes up to three fast slashes, in three versions to compare in the game (fan, hop and circle). Nothing else of the game's melee changes | F4 on or off, F3 the next version; `blade` in the console |
 | [DMJKey](DMJKey/) | Untested, and its key is off at every launch: type `dmj on` in the console. One key for the DMJ, dash, melee and jump at the community macro's timing, with a tag on screen while it is on | the mouse's back thumb button once on; `dmj`, `dmj on`, `dmj off`, `dmj reload` in the console |
 | [CrossoverTweaks](CrossoverTweaks/) | Untested, and it ships switched off: rename its `enabled.txt.off` to `enabled.txt` to try it. Sets twelve engine console variables for loading, streaming and garbage collection, to test against the hitches under CrossOver, and logs the game's and its own value of each | `crossover_tweaks`, `crossover_tweaks off` and `crossover_tweaks on` in the console |
-| [WalkTo](WalkTo/) | Untested. Walks Selene to a point you choose, with the tool the game itself uses at the co-op lobby device: to a mark you set, or to a position, straight or round what is in the way, at a pace you set. A cheat while it runs (no damage, unseen by enemies), so it refuses the daily challenge, the Tower and co-op | `walkto`, `walkto_mark`, `walkto_back`, `walkto_speed`, `walkto_stop` and `walkto_info` in the console |
+| [WalkTo](WalkTo/) | Untested. Walks Selene to a point you choose, with the tool the game itself uses at the Chronosis, the co-op machine: to a mark you set, or to a position, straight or round what is in the way, at a pace you set. A cheat while it runs (no damage, unseen by enemies), so it refuses the daily challenge, the Tower and co-op | `walkto`, `walkto_mark`, `walkto_back`, `walkto_speed`, `walkto_stop` and `walkto_info` in the console |
 
 [BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
 
@@ -34,7 +34,7 @@ Back up your save folder first (below). Then copy the mod's folder, e.g. `TheiaF
 
 ## The console
 
-UE4SS's bundled ConsoleEnablerMod adds Unreal's console; it is on by default in `ue4ss/Mods/mods.txt`. Open it with the key left of 1 (`~` on a US keyboard, `§`, `^` or `²` on others) or Insert. The first press gives a line to type in, the second the tall console, which also shows the mods' answers, and the third closes it. Avoid F10: it opens the console too, but can switch the game's debug keys on. The mods' own keys work without the console.
+UE4SS's bundled ConsoleEnablerMod adds Unreal's console; it is on by default in `ue4ss/Mods/mods.txt`. Open it with the key left of 1 (`~` on a US keyboard, `§`, `^` or `²` on others) or Insert. The first press gives one line to type in, which Enter closes; the second the tall console, which also shows the mods' answers; the third closes it. Avoid F10: it opens the console too, but can switch the game's debug keys on. The mods' own keys work without the console.
 
 ## When something doesn't work
 
@@ -48,6 +48,8 @@ UE4SS's bundled ConsoleEnablerMod adds Unreal's console; it is on by default in 
 - Windows: `%LOCALAPPDATA%\Returnal\Steam\Saved\SaveGames`
 - Steam Deck, Linux: `~/.local/share/Steam/steamapps/compatdata/1649240/pfx/drive_c/users/steamuser/AppData/Local/Returnal/Steam/Saved/SaveGames`
 - Mac (CrossOver): `~/Library/Application Support/Steam/steamapps/compatdata/1649240/pfx/drive_c/users/steamuser/AppData/Local/Returnal/Steam/Saved/SaveGames`
+
+To test without touching your save, add `-saveddirsuffix=Test` to Returnal's launch options in Steam. The game then makes a folder `Saved_Test` next to `Saved`, with saves and settings of its own, and starts in it as if new, with the first settings screens. Take the option out to play on with your own save. To test with your progress, copy `SaveGames` and `Config` from `Saved` into `Saved_Test` with the game closed.
 
 To share a save without your account details: [Anonymize and share](https://0-vortex.github.io/returnal-save-editor/#share).
 

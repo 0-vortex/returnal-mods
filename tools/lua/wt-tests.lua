@@ -32,13 +32,14 @@ local G -- the game of the test at hand, made by Fresh
 -- A call or a write, and how long the log was when it was made.
 local function Record(Text) G.calls[#G.calls + 1], G.logged[#G.logged + 1] = Text, #Fake.log end
 
--- Raises an error where the test has broken this function or property: always (true) or the next N times. The
--- error doesn't say which: WalkTo's own words have to.
+-- Raises an error where the test has broken this function or property: always (true) or the next N times. It is
+-- built as UE4SS builds its own (LuaMadeSimple.cpp 4.0.0, handle_error): the place, the text, which can begin with
+-- an empty line, and a stack traceback. It doesn't say which call it was: WalkTo's own words have to.
 local function MayRaise(Name)
     local Times = G.broken[Name]
     if not Times then return end
     if Times ~= true then G.broken[Name] = Times > 1 and Times - 1 or nil end
-    error("broken in this test", 0)
+    error("main.lua:1: \nbroken in this test\nstack traceback:\n\t[C]: in ?", 0)
 end
 
 local function Crash(Why)
@@ -48,11 +49,13 @@ end
 
 -- An object of the game: functions, called without self, and properties, whose writes are recorded. Every
 -- read of an object gives a new Lua value for it, as in UE4SS, so == doesn't tell that two are the same one.
+-- The functions are written with the game's own parameters: with another number of arguments UE4SS raises an
+-- error and makes no call (LuaUObject.cpp 4.0.0).
 -- Only IsValid may be asked of an object that is gone (alive is false, or it was destroyed before now):
 -- anything else reads freed memory. What the game destroys is not gone at once: until the garbage is collected,
--- a minute at most, it counts as valid, and a call on it runs nothing and answers zero (pendingKill). After
--- foreign is set, another object lives at its address, and only its name and address may be asked. G.stuck:
--- writing this property runs and changes nothing.
+-- a minute at most, it counts as valid, its properties can be read, and a call on it runs nothing and answers zero
+-- (pendingKill). After foreign is set, another object lives at its address, and only its name and address may be
+-- asked. G.stuck: writing this property runs and changes nothing.
 local Things = 0
 local function Again(Value)
     return type(Value) == "userdata" and Value.state and Value.state.wrap() or Value
@@ -71,12 +74,17 @@ local function Thing(Name, Functions, Properties)
         if State.foreign then Crash(Key .. " asked of another object, " .. State.name) end
         if Functions[Key] then
             return function(_, ...)
-                if State.pendingKill then return Key == "K2_GetActorLocation" and { X = 0, Y = 0, Z = 0 } or false end
+                local Takes, Given = debug.getinfo(Functions[Key], "u").nparams, select("#", ...)
+                if Given ~= Takes then error("UFunction expected " .. Takes .. " parameters, received " .. Given, 0) end
+                if State.pendingKill then
+                    return Key == "K2_GetActorLocation" and { X = 0, Y = 0, Z = 0 } or Key == "GetLifeSpan" and 0 or false
+                end
                 MayRaise(Key)
                 return Again(Functions[Key](...))
             end
         end
         MayRaise("get " .. Key)
+        if Key == "bActorIsBeingDestroyed" then return State.pendingKill == true or State.destroyed ~= nil end
         return Again(State.fields[Key])
     end
     Meta.__newindex = function(_, Key, Value)
@@ -139,17 +147,16 @@ end
 
 -- SetCinematicMode as the game's override and the engine's own do it: the mode of the character the controller
 -- keeps as its own, whatever it possesses at the time, then the stick, held and let go once by the engine's
--- flag. G.deaf: the call runs and reaches nothing.
+-- flag. G.deaf: the call reaches the stick, but no character.
 local function NewPlayer(Pawn)
     local Player
     Player = Thing("BP_PlayerController_C" .. LEVEL .. "BP_PlayerController_C_" .. Things, {
         SetCinematicMode = function(On, HidePlayer, Hud, Stick, Turning)
             Record(string.format("SetCinematicMode(%s, %s, %s, %s, %s)", tostring(On), tostring(HidePlayer),
                 tostring(Hud), tostring(Stick), tostring(Turning)))
-            if G.deaf then return end
             Advance()
             local State = Player.state
-            if State.character then State.character.state.cinematic = On end
+            if State.character and not G.deaf then State.character.state.cinematic = On end
             if Stick and State.cinemaHoldsStick ~= On then
                 State.cinemaHoldsStick = On
                 State.holds = State.holds + (On and 1 or -1)
@@ -163,10 +170,10 @@ local function NewPlayer(Pawn)
 end
 
 -- The Blueprint's walking controller. G.offMesh: no way to the goal. G.forgetful: SetPlayerController runs
--- and keeps nothing. G.ends: where she stands at the end of the path, if that is not the goal, and G.partial:
--- the game says that this path stops short. The game gives a path's end on the floor, 100 below the middle of
--- her body. Without a path, once the move is over or while it looks for the way anew (G.redoing), the end is
--- (0, 0, 0) and the kind 1 or 0.
+-- and keeps nothing. G.immortal: SetLifeSpan runs and sets nothing. G.ends: where she stands at the end of the
+-- path, if that is not the goal, and G.partial: the game says that this path stops short. The game gives a path's
+-- end on the floor, 100 below the middle of her body. Without a path, once the move is over or while it looks for
+-- the way anew (G.redoing), the end is (0, 0, 0) and the kind 1 or 0.
 local function NewAI()
     local AI
     local Follower = Thing("CinematicPlayerPathFollowingComponent" .. LEVEL .. "AI.PathFollowingComponent", {
@@ -201,10 +208,12 @@ local function NewAI()
             Advance()
             return AI.state.moving == true
         end,
-        K2_DestroyActor = function()
-            Record("K2_DestroyActor")
-            AI.state.destroyed, AI.state.moving = Fake.now, false
+        K2_DestroyActor = function() Record("K2_DestroyActor") end, -- AController's own is empty: it destroys nothing
+        SetLifeSpan = function(Seconds)
+            Record("SetLifeSpan(" .. Seconds .. ")")
+            if Seconds > 0 and not G.immortal then AI.state.life, AI.state.destroyed, AI.state.moving = Seconds, Fake.now, false end
         end,
+        GetLifeSpan = function() return AI.state.life or 0 end,
     }, { PathFollowingComponent = Follower })
     AI.state.follower = Follower
     G.ais[#G.ais + 1] = AI
@@ -225,14 +234,15 @@ local function Replace(Next)
 end
 
 -- UE4SS's own calls that the stand-in takes more loosely: the delay is a whole number of milliseconds, and
--- LoadAsset finds an asset by its object path, never by its package's.
+-- LoadAsset finds an asset by its object path, never by its package's. G.beforeLoad: the last line in the log
+-- before the first load.
 function ExecuteInGameThreadWithDelay(Ms, F)
     if math.type(Ms) ~= "integer" then error("ExecuteInGameThreadWithDelay takes an integer", 0) end
     MayRaise("ExecuteInGameThreadWithDelay")
     ExecuteWithDelay(Ms, F)
 end
 function LoadAsset(Path)
-    G.loads[#G.loads + 1] = Path
+    G.loads[#G.loads + 1], G.beforeLoad = Path, G.beforeLoad or Fake.log[#Fake.log]
     if G.loadable and (Path == ASSET or Path == CLASS) then Fake.paths[CLASS] = G.class end
 end
 
@@ -245,10 +255,12 @@ local FindStatic, FindFirst = StaticFindObject, FindFirstOf
 function StaticFindObject(Path) return FindStatic(Path) or Nothing end
 function FindFirstOf(Name) return FindFirst(Name) or Nothing end
 
--- G.fullDisk: no line can be written to the log, and UE4SS raises that as an error.
-local Print = print
+-- G.fullDisk: no line can be written to the log, and UE4SS raises that as an error. Its print doesn't end a line by
+-- itself (LuaLibrary.cpp 4.0.0): Unended is the first that came without an end.
+local Print, Unended = print, nil
 function print(...)
     if G and G.fullDisk then error("broken in this test", 0) end
+    if not (...):find("\n$") then Unended = Unended or (...) end
     Print(...)
 end
 
@@ -269,11 +281,11 @@ local function Fresh()
     }, { __classname = "SocialChallengeManager" })
     local Biomes = Thing("BiomeManager /Engine/Transient.BiomeManager_0", { GetCurrentBiome = function() return G.biome end })
     Fake.paths["/Script/Returnal.Default__TouristHelperLibrary"] =
-        Thing("TouristHelperLibrary /Script/Returnal.Default__TouristHelperLibrary", { GetBiomeManager = function() return Biomes end })
+        Thing("TouristHelperLibrary /Script/Returnal.Default__TouristHelperLibrary", { GetBiomeManager = function(World) return Biomes end })
     Fake.paths["/Script/Returnal.Default__TouristMultiplayerStatics"] =
-        Thing("TouristMultiplayerStatics /Script/Returnal.Default__TouristMultiplayerStatics", { IsMultiplayer = function() return G.coop end })
+        Thing("TouristMultiplayerStatics /Script/Returnal.Default__TouristMultiplayerStatics", { IsMultiplayer = function(World) return G.coop end })
     Fake.paths[TWEAKABLES] = Thing("HMQTweakableBlueprintLibrary " .. TWEAKABLES, {
-        GetTweakableValueBool = function(Name, Default)
+        GetTweakableValueBool = function(Name, Default, State)
             if Name:ToString() == "tourist__player__ai__enabled" then return G.bot end
             return Default
         end,
@@ -282,9 +294,8 @@ local function Fresh()
         IsCinematicRunning = function(Player) return G.scene and Player:GetAddress() == Fake.PC:GetAddress() end,
     })
     Fake.paths["/Script/Engine.Default__GameplayStatics"] = Thing("GameplayStatics /Script/Engine.Default__GameplayStatics", {
-        BeginDeferredActorSpawnFromClass = function(...)
-            local World, Class, At, Handling = ...
-            assert(select("#", ...) == 5 and World:GetAddress() == Fake.PC:GetAddress() and At.Scale3D.X == 1 and Handling == 1, "arguments")
+        BeginDeferredActorSpawnFromClass = function(World, Class, At, Handling, Owner)
+            assert(World:GetAddress() == Fake.PC:GetAddress() and At.Scale3D.X == 1 and Handling == 1, "arguments")
             Record("spawn " .. Class.state.name:match("([^%.]+)$"))
             if not G.barren then return NewAI() end
         end,
@@ -298,10 +309,13 @@ local function Fresh()
 end
 
 -- What a command answers on the console, as one text. UE4SS looks a text of one word up as it was typed, the
--- spaces after it included (LuaMod.cpp 4.0.0).
+-- spaces after it included (LuaMod.cpp 4.0.0). The console's device lives only while the command runs: a line
+-- written to it later can crash the game (LuaFOutputDevice.cpp 4.0.0).
 local function Say(Text)
     if Text:find("^%S+%s+$") and not Fake.commands[Text] then return "NO SUCH COMMAND" end
-    return table.concat(Fake.Command(Text) or { "NO SUCH COMMAND" }, "\n")
+    local Lines = Fake.Command(Text) or { "NO SUCH COMMAND" }
+    setmetatable(Lines, { __newindex = function() Crash("a line written to a console whose command is over") end })
+    return table.concat(Lines, "\n")
 end
 local function Logged(Text)
     for _, Line in ipairs(Fake.log) do
@@ -326,6 +340,7 @@ local function LeftBehind()
     local Pawn = Player.fields.Pawn and Player.fields.Pawn.state
     if G.crashed then Found[#Found + 1] = "THE GAME CRASHED: " .. G.crashed end
     if Logged("later: ") or Logged("TASK ERROR") then Found[#Found + 1] = "an error in a timer" .. Log() end
+    if Logged("\n") then Found[#Found + 1] = "a message of several lines" .. Log() end
     for _, Character in ipairs(G.pawns) do
         if Character.state.alive and not Character.state.pendingKill and Character.state.cinematic then Found[#Found + 1] = "still in cinematic mode" end
     end
@@ -347,10 +362,11 @@ end
 do
     local Ok, Err = Fresh()
     Check("main.lua loads", Ok, Err)
-    for _, Name in ipairs({ "walkto", "walkto_mark", "walkto_back", "walkto_speed", "walkto_stop", "walkto_info" }) do
-        Check(Name .. " is a command", Fake.commands[Name] ~= nil)
-    end
     Check("loading the mod changes nothing in the game", Ok and #G.calls == 0 and #G.loads == 0 and #Fake.queue == 0)
+    -- After any other answer than true the game says that it doesn't know the command (LuaMod.cpp 4.0.0).
+    for _, Name in ipairs({ "walkto", "walkto_mark", "walkto_back", "walkto_speed", "walkto_stop", "walkto_info" }) do
+        Check(Name .. " is a command, and answers true", Fake.commands[Name] and Fake.commands[Name](Name .. " ?", {}) == true)
+    end
 
     local Lines = Fake.Command("walkto 0 0 0") or {}
     local Order = table.concat(G.calls, " > ")
@@ -367,6 +383,10 @@ do
     Check("she gets to the goal", Flat(G.pos, { X = 0, Y = 0 }) < 51, G.pos.X)
     Check("the log says she arrived", Logged("arrived"), Log())
     Check("after arriving, nothing is left behind", #G.ais == 1 and LeftBehind() == nil, LeftBehind())
+    Order = table.concat(G.calls, " > ", 7)
+    Check("its undo comes in this order: cinematic mode, the turning, the walking controller", Has(Order,
+        "SetCinematicMode(false, false, false, true, false) > bOrientRotationToMovement = false > SetLifeSpan("), Order)
+    Check("the log says that the walking controller is destroyed", Logged("the walking controller: destroyed"), Log())
     Check("after arriving, no timer runs on", #G.ais == 1 and #Fake.queue == 0)
     Check("the console's device is not used after its command returned", Said > 0 and #Lines == Said)
 end
@@ -416,8 +436,9 @@ for _, Case in ipairs({
     end, "the player controller is gone" },
     { "a level change, the old objects not collected yet", function()
         for _, Old in ipairs({ Fake.PC.state.fields.Pawn, Fake.PC, G.ais[1] }) do Old.state.pendingKill = true end
+        Fake.PC.state.fields.Pawn = nil -- a character that is destroyed is let go in the same call
         Fake.PC = NewPlayer()
-    end, "cinematic mode was switched off" },
+    end, "the character is gone, or another one took its place" },
     { "a new character, the old one not collected yet", function()
         Fake.PC.state.fields.Pawn.state.pendingKill = true
         Possess(Fake.PC, NewPawn())
@@ -430,14 +451,21 @@ for _, Case in ipairs({
         Gone(Fake.PC)
         Fake.PC = NewPlayer(Pawn)
     end, "the player controller is gone" },
+    { "a new controller for the same character, and her mode can't be read at first", function()
+        local Pawn = Fake.PC.state.fields.Pawn
+        Gone(Fake.PC)
+        Fake.PC, G.broken.IsInCinematicMode = NewPlayer(Pawn), 2
+    end, "the player controller is gone" },
     { "a new controller for the same character, the old one not collected yet", function()
         local Old = Fake.PC
         Fake.PC = NewPlayer(Old.state.fields.Pawn)
         Old.state.pendingKill, Old.state.fields.Pawn = true, nil
+        Old.state.fields.__classname, Fake.live[2] = "BP_PlayerController_C", Old -- and a search still finds that one
     end, "the character is gone, or another one took its place" },
     { "cinematic mode switched off, but not the stick let go", function() Fake.PC:SetCinematicMode(false, false, false, false, false) end,
         "cinematic mode was switched off (by the game or another mod)" },
-    { "IsCinematicMoving failing", function() G.broken.IsCinematicMoving = true end, "IsCinematicMoving failed" },
+    { "IsCinematicMoving failing", function() G.broken.IsCinematicMoving = true end,
+        "ended: IsCinematicMoving failed: main.lua:1: broken in this test; " },
     { "her position unreadable", function() G.broken.K2_GetActorLocation = true end, "Selene's position could not be read" },
     { "the timer failing", function() G.broken.ExecuteInGameThreadWithDelay = true end, "ExecuteInGameThreadWithDelay failed" },
 }) do
@@ -449,8 +477,8 @@ for _, Case in ipairs({
     Fake.Run(Case[4] or 0.5)
     Check(Case[1] .. ": nothing is left behind", Walking and LeftBehind() == nil, LeftBehind())
     Check(Case[1] .. ": the log says how it ended", Logged(Case[3]) and not Logged("arrived"), Log())
-    Check(Case[1] .. ": no timer runs on", Walking and #Fake.queue == 0)
-    G.broken, G.wall, G.ground, G.pos = {}, nil, true, { X = 3000, Y = 0, Z = 0 }
+    Check(Case[1] .. ": every undo works, and no timer runs on", Walking and not Logged("NOT UNDONE") and #Fake.queue == 0, Log())
+    G.broken, G.wall, G.ground, G.pos, Fake.live[2] = {}, nil, true, { X = 3000, Y = 0, Z = 0 }, nil
     Possess(Fake.PC, Fake.PC.state.character or NewPawn())
     Say("walkto 0 0 0")
     Fake.Run(20)
@@ -539,7 +567,7 @@ do
     Check("and she arrives after them", Logged("arrived") and LeftBehind() == nil, LeftBehind() or Log())
 
     -- Where a pit has a kill volume that acts only as she enters it, the walk has to be over by then: 0.39 s after
-    -- she left the ground at the soonest.
+    -- she left the ground at the soonest. A long frame as she steps off can take 0.1 s of that before the next look.
     for _, Biome in ipairs({ 4, 7 }) do
         Fresh()
         G.biome = Biome
@@ -551,7 +579,7 @@ do
         Fake.Run(0.451)
         Check("biome " .. Biome .. ": a step down doesn't end the walk", #Moves() == 1 and G.ais[1].state.moving, Log())
         G.ground = false -- just after a look, so that the fall goes on as long as it can before it is seen
-        Fake.Run(0.38)
+        Fake.Run(0.29)
         Check("biome " .. Biome .. ": a fall ends it before she can be in a pit's kill volume",
             Logged("ended: not on the ground for 0.") and LeftBehind() == nil, LeftBehind() or Log())
     end
@@ -574,6 +602,24 @@ do
     Fake.Run(20)
     Check("the game standing still, in a drop and on the way, doesn't end the walk", #Moves() == 1 and Logged("arrived")
         and LeftBehind() == nil, LeftBehind() or Log())
+
+    -- Under Wine os.clock follows the computer's clock, which can be set back. UE4SS's timers don't.
+    Fresh()
+    Say("walkto 0 0 0")
+    Fake.Run(1)
+    G.ground = false
+    local Clock = os.clock
+    os.clock = function() return Clock() - 60 end
+    Fake.Run(1.2)
+    os.clock = Clock
+    Check("a clock set back doesn't let a fall go on", Logged("ended: not on the ground for 1.") and LeftBehind() == nil, LeftBehind() or Log())
+    Fresh()
+    Say("walkto 0 0 0")
+    Fake.Run(1)
+    os.clock = function() return Clock() - 60 end
+    Fake.Run(20)
+    os.clock = Clock
+    Check("nor does it spoil the times and speeds in the log", Logged("] 5 s: at (16") and Logged("270 units a second on average, 27"), Log())
 end
 
 -- A crash leaves only the log, so between two calls there is always a line: it shows which call was the last.
@@ -588,6 +634,7 @@ do
     end
     Check("every call of a walk has its line in the log before the next call", #G.calls == 10 and #Shared == 0,
         #G.calls .. " calls; no line between " .. table.concat(Shared, ", "))
+    Check("so has the loading of the class: from where to where", Has(G.beforeLoad, "from (3000, 0, 0) to (0, 0, 0)"), G.beforeLoad)
 end
 
 -- bOrientRotationToMovement goes back to what it was, whatever that was.
@@ -604,7 +651,7 @@ end
 for _, Case in ipairs({
     { "SetCinematicMode raising an error", "SetCinematicMode", function() G.broken.SetCinematicMode = 1 end, 0 },
     { "SetCinematicMode never working", "SetCinematicMode", function() G.broken.SetCinematicMode = true end, 0 },
-    { "SetCinematicMode reaching nothing", "SetCinematicMode", function() G.deaf = true end, 0 },
+    { "SetCinematicMode reaching no character", "SetCinematicMode ran", function() G.deaf = true end, 0 },
     { "the spawn raising an error", "BeginDeferredActorSpawnFromClass", function() G.broken.BeginDeferredActorSpawnFromClass = true end, 0 },
     { "the spawn giving nothing", "BeginDeferredActorSpawnFromClass", function() G.barren = true end, 0 },
     { "the spawn not finishing", "FinishSpawningActor", function() G.broken.FinishSpawningActor = true end, 0 },
@@ -612,7 +659,7 @@ for _, Case in ipairs({
     { "SetPlayerController keeping nothing", "GetPlayerController", function() G.forgetful = true end, 0 },
     { "GetPlayerController raising an error", "GetPlayerController", function() G.broken.GetPlayerController = true end, 0 },
     { "CinematicMoveToLocation raising an error", "CinematicMoveToLocation", function() G.broken.CinematicMoveToLocation = true end, 0 },
-    { "a goal off the navigation mesh", "CinematicMoveToLocation", function() G.offMesh = true end, 1 },
+    { "a goal off the navigation mesh", "CinematicMoveToLocation: 0, failed: the goal, or with pathfinding Selene herself, is off the navigation mesh", function() G.offMesh = true end, 1 },
     { "the first timer failing", "ExecuteInGameThreadWithDelay", function() G.broken.ExecuteInGameThreadWithDelay = true end, 1 },
 }) do
     Fresh()
@@ -647,18 +694,21 @@ do
     Fresh()
     Say("walkto 0 0 0")
     Fake.Run(1)
-    G.broken.SetCinematicMode, G.broken.K2_DestroyActor = 4, 1
+    G.broken.SetCinematicMode, G.broken.SetLifeSpan = 4, 1
     Say("walkto_stop")
     Check("an undo that fails is not taken as done", #Moves() == 1 and LeftBehind() ~= nil)
     local Text = Say("walkto 0 0 0")
     Check("no walk starts over an undo that failed", Has(Text, "refused") and #Moves() == 1, Text)
+    Text = Say("walkto_info")
+    Check("walkto_info still shows how the last walk ended, and why none can start", Has(Text, "last walk: stopped by walkto_stop")
+        and Has(Text, "refused now: the last walk is not fully undone"), Text)
     Fake.Run(10)
     Check("an undo that failed twice works at a later try", #Moves() == 1 and LeftBehind() == nil, LeftBehind())
     Check("no timer runs on once it worked", #Moves() == 1 and #Fake.queue == 0)
 
     Fresh()
     Say("walkto 0 0 0")
-    G.broken.K2_DestroyActor = 1
+    G.broken.SetLifeSpan = 1
     Say("walkto_stop")
     Text = Say("walkto 0 0 0")
     Check("no walk starts while only the walking controller is left", Has(Text, "refused") and #Moves() == 1, Text)
@@ -667,9 +717,18 @@ do
 
     Fresh()
     Say("walkto 0 0 0")
+    G.immortal = true
+    Text = Say("walkto_stop")
+    Check("a life span that did not take is not taken as destroyed", Has(Text, "the walking controller NOT UNDONE: SetLifeSpan ran"), Text)
+    G.immortal = nil
+    Fake.Run(2)
+    Check("and it is set again", #Moves() == 1 and LeftBehind() == nil, LeftBehind())
+
+    Fresh()
+    Say("walkto 0 0 0")
     G.deaf = true
     Text = Say("walkto_stop")
-    Check("SetCinematicMode(false) reaching nothing is not taken as done", Has(Text, "IsInCinematicMode is still true"), Text)
+    Check("SetCinematicMode(false) reaching no character is not taken as done", Has(Text, "IsInCinematicMode is still true"), Text)
     G.deaf = nil
     Fake.Run(2)
     Check("and it is called again", #Moves() == 1 and LeftBehind() == nil, LeftBehind())
@@ -725,6 +784,8 @@ do
     Say("walkto_stop")
     Fake.Run(60)
     Check("an undo that keeps failing is not tried for ever", #Moves() == 1 and #Fake.queue == 0 and LeftBehind() ~= nil)
+    local _, Tries = Log():gsub("cinematic mode NOT UNDONE", "")
+    Check("but five times more, and then the log says what to type", Tries == 6 and Has(Fake.log[#Fake.log], "walkto_stop"), Log())
     G.broken = {}
     Say("walkto_stop")
     Check("walkto_stop then tries it again", #Moves() == 1 and LeftBehind() == nil, LeftBehind())
@@ -732,7 +793,7 @@ do
     Fresh()
     Say("walkto 0 0 0")
     Fake.Run(1)
-    G.broken.K2_DestroyActor = 1
+    G.broken.SetLifeSpan = 1
     Say("walkto_stop")
     Say("walkto_stop")
     Say("walkto 0 0 0")
@@ -765,20 +826,20 @@ end
 
 -- Where a walk is refused: it says so, and nothing in the game is changed or loaded.
 for _, Case in ipairs({
-    { "the daily challenge", "daily challenge", function() G.challenge = true end },
-    { "a daily challenge that can't be ruled out", "daily challenge", function() G.broken.IsChallengeModeActive = true end },
+    { "the daily challenge", "refused: this is the daily challenge", function() G.challenge = true end },
+    { "a daily challenge that can't be ruled out", "could not read whether this is the daily challenge", function() G.broken.IsChallengeModeActive = true end },
     { "the Tower's first biome", "Tower", function() G.biome = 13 end },
     { "the Tower's open biome", "Tower", function() G.biome = 14 end },
-    { "a biome that can't be read", "biome", function() G.broken.GetCurrentBiome = true end },
+    { "a biome that can't be read", "the biome could not be read", function() G.broken.GetCurrentBiome = true end },
     { "no biome yet, as on the title screen", "start a cycle", function() G.biome = 0 end },
-    { "the game's own bot", "playerai off", function() G.bot = true end },
-    { "co-op", "co-op", function() G.coop = true end },
-    { "co-op that can't be ruled out", "co-op", function() G.broken.IsMultiplayer = true end },
-    { "no character", "character", function() Fake.PC.state.fields.Pawn = nil end },
-    { "a character without the game's cinematic mode", "IsInCinematicMode", function() G.broken.IsInCinematicMode = true end },
+    { "the game's own bot", "tourist__player__ai__enabled", function() G.bot = true end },
+    { "co-op", "refused: this is co-op", function() G.coop = true end },
+    { "co-op that can't be ruled out", "could not read whether this is co-op", function() G.broken.IsMultiplayer = true end },
+    { "no character", "no player character", function() Fake.PC.state.fields.Pawn = nil end },
+    { "a character without the game's cinematic mode", "does not answer IsInCinematicMode", function() G.broken.IsInCinematicMode = true end },
     { "a cinematic of the game's", "cinematic", function() Fake.PC.state.fields.Pawn.state.cinematic = true end },
     { "in the air", "ground", function() G.ground = false end },
-    { "a ground test that fails", "IsMovingOnGround", function() G.broken.IsMovingOnGround = true end },
+    { "a ground test that fails", "IsMovingOnGround did not answer", function() G.broken.IsMovingOnGround = true end },
     { "a position that can't be read", "position", function() G.broken.K2_GetActorLocation = true end },
 }) do
     Fresh()
@@ -787,14 +848,20 @@ for _, Case in ipairs({
     Check(Case[1] .. " is refused, with the reason", Has(Text, "refused") and Has(Text, Case[2]), Text)
     Check(Case[1] .. ": nothing is changed", Has(Text, "refused") and #G.calls == 0 and #G.loads == 0 and #Fake.queue == 0,
         table.concat(G.calls, " > "))
+    local Broken = next(G.broken)
+    if Broken and Broken ~= "K2_GetActorLocation" then
+        Check(Case[1] .. ": walkto and walkto_info show the error", Has(Text, "broken in this test")
+            and Has(Say("walkto_info"), "broken in this test"), Text)
+    end
 end
 for _, Case in ipairs({
-    { "a bot switch that isn't there", function() Fake.paths[TWEAKABLES] = nil end },
-    { "a bot switch that can't be read", function() G.broken.GetTweakableValueBool = true end },
+    { "a bot switch that isn't there", function() Fake.paths[TWEAKABLES] = nil end, "attempt to index a nil value" },
+    { "a bot switch that can't be read", function() G.broken.GetTweakableValueBool = true end, "broken in this test" },
 }) do
     Fresh()
     Case[2]()
-    Say("walkto 0 0 0")
+    local Text = Say("walkto 0 0 0")
+    Check(Case[1] .. " is shown, with the error", Text:find("the game's bot [^\n]*" .. Case[3]) ~= nil, Text)
     Fake.Run(20)
     Check(Case[1] .. " doesn't keep her from walking", Logged("arrived") and LeftBehind() == nil, LeftBehind() or Log())
 end
@@ -821,8 +888,10 @@ for _, Case in ipairs({
     { "walkto 100, -200, 300 20", "CinematicMoveToLocation((100, -200, 300), 20, true)", true },
 }) do
     Fresh()
-    Say(Case[1])
+    local Text, Path = Say(Case[1]), Case[2]:find("true)", 1, true)
     Check(Case[1] .. " asks for that move", Moves()[1] == Case[2], Moves()[1])
+    Check(Case[1] .. " says what was asked for, and which way she goes", Has(Text, Path and "with pathfinding" or ", straight")
+        and Has(Text, Case[3] and "stick ignored" or "stick left on") and Has(Text, Path and "4, a path to the goal" or "2, a straight line"), Text)
     Check(Case[1] .. (Case[3] and " holds the stick" or " leaves the stick alone"),
         #Moves() == 1 and (Fake.PC.state.holds == 1) == Case[3], G.calls[1])
     Say("walkto_stop")
@@ -862,17 +931,43 @@ do
 end
 
 do
-    Fresh()
-    Say("walkto 0 0 0")
-    Fake.Run(1)
-    local Text = Say("walkto_stop ")
-    Check("walkto_stop with a space after it stops the walk too", #Moves() == 1 and Logged("stopped by walkto_stop")
-        and LeftBehind() == nil, Text)
-    Check("walkto_stop says how far she was from the goal", Logged("stopped by walkto_stop, 27"), Log())
+    local Text
+    for Spaces = 1, 3 do
+        Fresh()
+        Say("walkto 0 0 0")
+        Fake.Run(1)
+        Text = Say("walkto_stop" .. (" "):rep(Spaces))
+        Check("walkto_stop with spaces after it stops the walk too: " .. Spaces, #Moves() == 1 and Logged("stopped by walkto_stop")
+            and LeftBehind() == nil, Text)
+    end
+    Check("walkto_stop says how far she was from the goal, and where", Logged("stopped by walkto_stop, 27")
+        and Logged(" units from the goal; she was at (27"), Log())
     G.pos.Z = 700
     Say("walkto 0 0 0")
     Text = Say("walkto_stop")
     Check("and that she was above it", Has(Text, "(and 700 up) from the goal"), Text)
+end
+
+-- What the README's test steps go by: where the mark is and how far, whether a walk can start, how far she went and
+-- how fast. The way is 1500 units in X and 2000 in Y, so 2500, and she stops 50 before its end.
+do
+    Fresh()
+    G.pos = { X = 500, Y = 1000, Z = 90 }
+    local Text = Say("walkto_mark")
+    Check("walkto_mark shows the mark", Has(Text, "(500, 1000, 90)"), Text)
+    G.pos = { X = 2000, Y = 3000, Z = 90 }
+    Text = Say("walkto_info")
+    Check("walkto_info shows how far the mark is, and that a walk can start", Has(Text, "(500, 1000, 90), 2500 units")
+        and Has(Text, "a walk can start here"), Text)
+    Text = Say("walkto_speed 1")
+    Check("walkto_speed 1 shows the pace it set", Has(Text, "1.00"), Text)
+    Text = Say("walkto_back direct")
+    Check("the start shows how far it is, and what the game answered", Has(Text, "2500 units") and Has(Text, "false -> true")
+        and Has(Text, "1.00 (from walkto_speed)") and Has(Text, "2, under way"), Text)
+    Fake.Run(5)
+    Text = Say("walkto_info")
+    Check("the end shows how far she went, and how fast: 900 units a second, and less on average, as she stopped before the last look",
+        Has(Text, "2450 units covered") and Text:find("8%d%d units a second") and Has(Text, "900 at most"), Text)
 end
 
 -- The pace.
@@ -939,7 +1034,7 @@ end
 do
     Fresh()
     local Text = Say("walkto_stop")
-    Check("walkto_stop without a walk says so and changes nothing", Has(Text, "no walk") and #G.calls == 0 and #Fake.queue == 0, Text)
+    Check("walkto_stop without a walk says so and changes nothing", Has(Text, "no walk is running") and #G.calls == 0 and #Fake.queue == 0, Text)
     Fake.PC.state.holds = 1
     Text = Say("walkto_stop")
     Check("walkto_stop without a walk shows that something else holds the stick, and leaves it",
@@ -948,8 +1043,15 @@ do
     Text = Say("walkto_info")
     Check("walkto_info shows where she is", Has(Text, "(3000, 0, 0)"), Text)
     Check("walkto_info changes nothing, and loads nothing", Has(Text, "(3000, 0, 0)") and #G.calls == 0 and #G.loads == 0, Text)
-    G.biome = 13
-    Check("walkto_info says why a walk would be refused", Has(Say("walkto_info"), "Tower"))
+    Check("walkto_info shows what every check read", Has(Text, "checks: daily challenge false, biome 1, co-op false, "
+        .. "the game's bot false, IsInCinematicMode false, IsMovingOnGround true\n"), Text)
+    G.biome, G.challenge = 13, true
+    Text = Say("walkto_info")
+    Check("walkto_info says why a walk would be refused, and still shows every check", Has(Text, "refused now: this is the daily challenge")
+        and Has(Text, "daily challenge true, biome 13, ") and Has(Text, "IsMovingOnGround true"), Text)
+    G.challenge = false
+    Text = Say("walkto_info")
+    Check("walkto_info says why a walk would be refused, and not that one can start", Has(Text, "Tower") and not Has(Text, "can start"), Text)
     G.biome = 1
     Say("walkto 0 0 0")
     Fake.Run(1)
@@ -958,6 +1060,11 @@ do
     Fake.Run(20)
     Text = Say("walkto_info")
     Check("walkto_info shows how the last walk ended", Has(Text, "arrived"), Text)
+    G.ground = false
+    Say("walkto 0 0 0")
+    Text = Say("walkto_info")
+    Check("after a refused walk it shows the refusal, not the walk before it", Has(Text, "last walk: refused: Selene is not standing on the ground")
+        and not Has(Text, "arrived"), Text)
 
     Fresh()
     Fake.PC = nil
@@ -968,6 +1075,8 @@ do
     Text = Say("walkto 0 0 0")
     Check("walkto without a player is refused", Has(Text, "refused") and #G.calls == 0, Text)
 end
+
+Check("every line printed in all of this has its end", not Unended, Unended)
 
 Fake.print(string.format("wt-tests: %d passed, %d failed", Passed, Failed))
 os.exit(Failed == 0 and 0 or 1)

@@ -9,8 +9,8 @@
 --   PlayerController:SetCinematicMode(true, false, false, true, false)   cinematic mode on, the stick ignored
 --   CharacterMovement.bOrientRotationToMovement = true                   she faces where she goes
 --   a BP_CinematicPlayerAIController spawned, and SetPlayerController    a move without it crashes the game
---   Controller:CinematicMoveToLocation(goal, radius, pathfinding), then IsCinematicMoving ten times a second
---   SetCinematicMode(false, false, false, true, false), bOrientRotationToMovement as it was, K2_DestroyActor
+--   Controller:CinematicMoveToLocation(goal, radius, pathfinding), then IsCinematicMoving some 20 times a second
+--   SetCinematicMode(false, false, false, true, false), bOrientRotationToMovement as it was, SetLifeSpan(0.01)
 -- In cinematic mode the game does not catch a fall, so a walk ends once she has been off the ground for a second,
 -- in two biomes for a quarter of one.
 --
@@ -22,7 +22,7 @@
 --   walkto X Y Z [RADIUS] [path|direct] [stick]   walk to a position
 --   walkto_mark                                   keep where you stand as the mark
 --   walkto_back [RADIUS] [path|direct] [stick]    walk to the mark
---   walkto_speed [0-1]                            the pace, as a share of her run; alone it shows it
+--   walkto_speed [PACE]                           the pace, a share of her run above 0 and up to 1; alone it shows it
 --   walkto_stop                                   end the walk, and undo what a walk left behind
 --   walkto_info                                   position, mark, state and the last result; changes nothing
 
@@ -39,7 +39,7 @@ local TWEAKABLES = "/Script/Returnal.Default__HMQTweakableBlueprintLibrary"
 local BOT = "tourist__player__ai__enabled" -- the switch of the game's own bot, which PlayerAI turns (RE-273)
 local TOWER_BIOMES = { [13] = true, [14] = true } -- TimelessTower and TimelessTower_Open (RE-076)
 
-local RADIUS = 50       -- units from the goal at which a walk stops; the game's own walk uses 20
+local RADIUS = 50       -- how near the path's end counts as there, in units; the game's own walk uses 20
 local OWN_PACE = 0.3    -- the Blueprint's PathMoveInputScale
 local RUN_SPEED = 900   -- her speed limit in cinematic mode, units a second
 local FARTHEST = 1000000 -- the engine's world ends a little past this
@@ -48,7 +48,7 @@ local FALL_S = 1        -- off the ground this long ends a walk: 16 m down, by t
 -- In the Crimson Wastes (4) and the Fractured Wastes (7) a pit's own kill volume acts once, as she enters it, and
 -- not in cinematic mode. By the shipped rooms she can be in one after 0.39 s, so there a walk ends before that.
 local PIT_FALL_S = { [4] = 0.25, [7] = 0.25 }
-local POLL_MS = 100
+local POLL_MS = 33      -- the game's own walk asks as often (RE-274); with the wait for the next frame, some 20 looks a second
 local MOST_S = 0.2      -- the most that passes for the walk between two looks, however long the game stood still
 local RETRY_MS, RETRIES = 1000, 5
 
@@ -71,6 +71,11 @@ local function Out(Ar, Message)
         if type(Ar) == "userdata" and Ar:type() == "FOutputDevice" then Ar:Log(Line) end
     end)
 end
+
+-- An error as one line. UE4SS puts a stack traceback behind each one it raises, which goes; the text before it stays
+-- whole, because its first line can be empty or say nothing yet. From here on pcall gives its errors like that.
+local function OneLine(Err) return (tostring(Err):gsub("\nstack traceback:.*", ""):gsub("%s+", " ")) end
+local function pcall(F, ...) return xpcall(F, OneLine, ...) end
 
 -- What F returns, or nil when it raises an error.
 local function Attempt(F)
@@ -181,44 +186,47 @@ end
 
 -- Where a walk is refused --------------------------------------------------------------------
 
-local function CurrentBiome(Player)
-    local Biome = Attempt(function() return tonumber(Find(HELPERS):GetBiomeManager(Player):GetCurrentBiome()) end)
-    return Biome or Attempt(function() return tonumber(FindFirstOf("BiomeManager"):GetCurrentBiome()) end)
-end
-
--- Why no walk can start now, or nil. It only reads. What can't be read is refused too, but for the bot's switch:
--- the daily challenge and the Tower feed online leaderboards, and what cinematic mode does to a co-op partner's
--- game isn't read.
-local function Refusal(Player, Pawn)
+-- Why no walk can start now, or nil and the biome. It only reads, and prints what each check gave, or the error in its
+-- place. What can't be read is refused too, but for the bot's switch: the daily challenge and the Tower feed online
+-- leaderboards, and what cinematic mode does to a co-op partner's game isn't read.
+local function Refusal(Ar, Player, Pawn)
     if Walk then return "a walk is already running (walkto_stop ends it)" end
     if #Undo > 0 then return "the last walk is not fully undone (walkto_stop tries again)" end
     if not Pawn then return "there is no player character yet: start a cycle first" end
-    local Challenge = Attempt(function() return FindFirstOf("SocialChallengeManager"):IsChallengeModeActive() end)
+    local Gave = {}
+    local function Ask(Name, F)
+        local Ok, Result = pcall(F)
+        Gave[#Gave + 1] = Name .. " " .. tostring(Result)
+        if Ok then return Result end
+        return nil
+    end
+    local Challenge = Ask("daily challenge", function() return FindFirstOf("SocialChallengeManager"):IsChallengeModeActive() end)
+    local Biome = Ask("biome", function() return tonumber(Find(HELPERS):GetBiomeManager(Player):GetCurrentBiome()) end)
+        or Ask("biome", function() return tonumber(FindFirstOf("BiomeManager"):GetCurrentBiome()) end)
+    local Coop = Ask("co-op", function() return Find(MULTIPLAYER):IsMultiplayer(Player) end)
+    local Bot = Ask("the game's bot", function() return Find(TWEAKABLES):GetTweakableValueBool(FName(BOT), false, {}) end)
+    local Cinematic = Ask("IsInCinematicMode", function() return Pawn:IsInCinematicMode() end)
+    local Grounded = Ask("IsMovingOnGround", function() return Pawn.CharacterMovement:IsMovingOnGround() end)
+    Out(Ar, "checks: " .. table.concat(Gave, ", "))
     if Challenge ~= false then
         return Challenge and "this is the daily challenge" or "could not read whether this is the daily challenge"
     end
-    local Biome = CurrentBiome(Player)
     if Biome == nil then return "the biome could not be read (are you in a cycle?)" end
     if Biome == 0 then return "there is no biome yet: start a cycle first" end
     if TOWER_BIOMES[Biome] then return "this is the Tower of Sisyphus" end
-    local Coop = Attempt(function() return Find(MULTIPLAYER):IsMultiplayer(Player) end)
     if Coop ~= false then return Coop and "this is co-op" or "could not read whether this is co-op" end
     -- With the bot on, the game hands the path to the bot's input, which it drops while the stick is ignored: she
     -- would stand still.
-    if Attempt(function() return Find(TWEAKABLES):GetTweakableValueBool(FName(BOT), false, {}) end) then
-        return "the game's own bot is on (playerai off turns it off)"
-    end
-    local Cinematic = InCinematicMode(Pawn)
+    if Bot then return "the game's own bot is on: " .. BOT .. " (with the mod PlayerAI, playerai off turns it off)" end
     if Cinematic ~= false then
         return Cinematic and "the game already has Selene in cinematic mode"
             or "this character does not answer IsInCinematicMode, so it can't be walked"
     end
-    local Grounded = OnGround(Pawn)
     if Grounded ~= true then
         return Grounded == false and "Selene is not standing on the ground" or "IsMovingOnGround did not answer"
     end
     if not Location(Pawn) then return "Selene's position could not be read" end
-    return nil
+    return nil, Biome
 end
 
 -- Undoing a walk -----------------------------------------------------------------------------
@@ -234,7 +242,7 @@ local function LeaveCinematicMode(W)
     local Ok, Err = false, "her player controller is gone, and there is no new one yet"
     local function Leave() Ok, Err = pcall(function() Player:SetCinematicMode(false, false, false, true, false) end) end
     if Player then Leave() end
-    local Now = InCinematicMode(Own) and Attempt(function() return Own.Controller end)
+    local Now = InCinematicMode(Own) ~= false and Attempt(function() return Own.Controller end)
     if Valid(Now) then
         Player = Now
         Leave()
@@ -256,10 +264,15 @@ local function TurnAsBefore(W)
     return "back to " .. tostring(W.turning)
 end
 
+-- K2_DestroyActor does nothing on a controller: AController's own is empty. One that stays with its move under way goes
+-- on pushing her, outside cinematic mode into the same input as the stick. By its life span the game destroys it in the
+-- next frames, and GetLifeSpan shows that it will. One the game destroyed itself, as when the biome changes, can still
+-- count as valid, and calls on it run nothing.
 local function DestroyWalker(W)
     local AI = Kept(W.ai)
-    if not AI then return "already gone" end
-    AI:K2_DestroyActor()
+    if not AI or AI.bActorIsBeingDestroyed == true then return "already gone" end
+    AI:SetLifeSpan(0.01)
+    if AI:GetLifeSpan() <= 0 then error("SetLifeSpan ran, but GetLifeSpan is still 0", 0) end
     return "destroyed"
 end
 
@@ -283,11 +296,11 @@ end
 local function End(Ar, Why)
     local W = Walk
     Walk = nil
-    if W.started then
-        local Seconds = math.max(os.clock() - W.started, 0.001)
+    if W.time then
+        local Seconds = math.max(W.time, 0.001)
         local Average = W.covered / Seconds
-        Why = string.format("%s; %.1f s, %.0f units covered, %.0f units a second on average, %.0f at most", Why, Seconds,
-            W.covered, Average, math.max(W.top, Average))
+        Why = string.format("%s; she was at %s, %.1f s, %.0f units covered, %.0f units a second on average, %.0f at most", Why,
+            Fmt(W.at), Seconds, W.covered, Average, math.max(W.top, Average))
     end
     Last = Why
     Out(Ar, Why)
@@ -332,9 +345,10 @@ local function Look(W)
     if not Here then return "ended: Selene's position could not be read" end
     W.covered, W.at = W.covered + Flat(W.at, Here), Here
     if InCinematicMode(Pawn) == false then return "ended: cinematic mode was switched off (by the game or another mod)" end
-    -- The game standing still, as when it loads, is no time she had, neither to land nor to walk.
+    -- The walk's own time. The game standing still, as when it loads, is no time she had, neither to land nor to walk,
+    -- and under Wine os.clock follows the computer's clock, which can be set back.
     local Clock = os.clock()
-    W.time, W.looked = W.time + math.min(Clock - W.looked, MOST_S), Clock
+    W.time, W.looked = W.time + math.max(0, math.min(Clock - W.looked, MOST_S)), Clock
     -- In cinematic mode the game's kill plane lets her fall on (RE-274). Once the walk has ended, it puts her back
     -- where the walk began: in that mode it keeps no newer spot.
     local Grounded = OnGround(Pawn)
@@ -346,8 +360,8 @@ local function Look(W)
     end
     if not Call("IsCinematicMoving", function() return AI:IsCinematicMoving() end) then
         -- It says the same whether she got there or was blocked, so the distance to the path's end decides, which
-        -- can lie beside the goal. This looks ten times a second, and until then she slides on: a little while she
-        -- brakes, further with her stick left on.
+        -- can lie beside the goal. Until the next look she slides on: a little while she brakes, further with her stick
+        -- left on.
         local To, Slack = W.to or W.goal, W.to and not W.stick and 25 or 100
         local There = Flat(Here, To) <= W.radius + Slack and math.abs(Here.Z - To.Z) <= HALF_HEIGHT + Slack
         return (not There and "ended short, " or W.kind == 3 and "ended short where the path ends, " or "arrived, ")
@@ -355,11 +369,11 @@ local function Look(W)
     end
     ReadPath(W, AI)
     if W.time >= W.limit then return "ended: the time limit, " .. Gap(W.goal, Here) .. " from the goal" end
-    local Seconds = Clock - W.told
+    local Seconds = W.time - W.told
     if Seconds >= 1 then
         local Speed = (W.covered - W.toldCovered) / Seconds
-        W.told, W.toldCovered, W.top = Clock, W.covered, math.max(W.top, Speed)
-        Out(nil, string.format("%.0f s: at %s, %s to go, %.0f units a second", Clock - W.started, Fmt(Here), Gap(Here, W.goal), Speed))
+        W.told, W.toldCovered, W.top = W.time, W.covered, math.max(W.top, Speed)
+        Out(nil, string.format("%.0f s: at %s, %s to go, %.0f units a second", W.time, Fmt(Here), Gap(Here, W.goal), Speed))
     end
     return nil
 end
@@ -375,7 +389,7 @@ local function Tick(W)
     if Ended then End(nil, Ended) end
 end
 
-local RESULTS = { [0] = "failed: no way there: the goal or Selene is off the navigation mesh, which the game keeps only near her",
+local RESULTS = { [0] = "failed: the goal, or with pathfinding Selene herself, is off the navigation mesh, which the game keeps only near her",
     [1] = "already at the goal", [2] = "under way" } -- EPathFollowingRequestResult
 local PATHS = { [0] = "an error", [1] = "no move", [2] = "a straight line", [3] = "a path that ends short of the goal",
     [4] = "a path to the goal" } -- EPathFollowingAction
@@ -443,19 +457,19 @@ local function Begin(Ar, W, Class)
     Out(Ar, string.format("GetPathActionType: %s, %s; it ends %s", tostring(Kind), PATHS[Kind] or "not known",
         W.to and ("at " .. Fmt(W.to) .. ", " .. Gap(W.goal, W.to) .. " from the goal") or "at a place that could not be read"))
 
-    local Clock = os.clock()
-    local Limit = TimeFor(Far(W.at, W.goal), type(Share) == "number" and Share or Pace or OWN_PACE)
-    W.started, W.told, W.looked, W.time, W.grounded, W.limit = Clock, Clock, Clock, 0, 0, Limit
+    W.limit = TimeFor(Far(W.at, W.goal), type(Share) == "number" and Share or Pace or OWN_PACE)
+    W.looked, W.time, W.told, W.grounded = os.clock(), 0, 0, 0
     Call("ExecuteInGameThreadWithDelay", function() Later(POLL_MS, function() Tick(W) end) end)
-    Out(Ar, string.format("walking, %.0f s at most; the rest is in UE4SS.log, and walkto_info shows how it ended", Limit))
+    Out(Ar, string.format("walking, %.0f s at most; the rest is in UE4SS.log, and walkto_info shows how it ended", W.limit))
     return nil
 end
 
 local function Start(Ar, Goal, Radius, Direct, Stick)
     local Player = Controller()
     local Pawn = PawnOf(Player)
-    local Why = Refusal(Player, Pawn)
+    local Why, Biome = Refusal(Ar, Player, Pawn)
     if Why then
+        if not Walk and #Undo == 0 then Last = "refused: " .. Why end -- else a walk's own end is still to be shown
         Out(Ar, "refused: " .. Why)
         return
     end
@@ -469,7 +483,7 @@ local function Start(Ar, Goal, Radius, Direct, Stick)
         return
     end
     Walk = { player = Keep(Player), pawn = Keep(Pawn), goal = Goal, radius = Radius, direct = Direct, stick = Stick, at = Here,
-        fall = PIT_FALL_S[CurrentBiome(Player)] or FALL_S, covered = 0, toldCovered = 0, top = 0 }
+        fall = PIT_FALL_S[Biome] or FALL_S, covered = 0, toldCovered = 0, top = 0 }
     local Ok, Ended = pcall(Begin, Ar, Walk, Class)
     if not Ok then Ended = "not started: " .. tostring(Ended) end
     if Ended then End(Ar, Ended) end
@@ -479,7 +493,7 @@ end
 
 local OPTIONS = "[RADIUS] [path|direct] [stick]"
 local OPTIONS_HELP = string.format("RADIUS: 1 to 1000 units, %d if left out; path: round what is in the way (the default); direct: "
-    .. "straight at it; stick: your stick stays on", RADIUS)
+    .. "straight at the goal; stick: your stick stays on", RADIUS)
 
 -- What follows walkto (Count 3: a position first) or walkto_back (Count 0): the position's numbers, the
 -- radius, and whether direct and stick were given. Nil for anything else. Brackets are passed over, and commas
@@ -505,14 +519,13 @@ local function Parse(Rest, Count)
     return Numbers, Radius, Direct, Stick
 end
 
--- UE4SS looks a line of one word up as it was typed: with a space after it, it is another name.
+-- UE4SS looks a line of one word up as it was typed: with spaces after it, it is another name.
 local function Command(Name, F)
     local function Handle(FullCommand, Parameters, Ar)
         F(Ar, tostring(FullCommand):match("^%S+%s+(.-)%s*$") or "")
         return true
     end
-    RegisterConsoleCommandHandler(Name, Handle)
-    RegisterConsoleCommandHandler(Name .. " ", Handle)
+    for Spaces = 0, 3 do RegisterConsoleCommandHandler(Name .. (" "):rep(Spaces), Handle) end
 end
 
 Command("walkto", function(Ar, Rest)
@@ -593,7 +606,7 @@ Command("walkto_info", function(Ar)
         .. tostring(Attempt(function() return Pawn.CharacterMovement.bOrientRotationToMovement end)))
     Out(Ar, "BP_CinematicPlayerAIController_C: " .. (Find(AI_CLASS) and "in memory" or "not in memory (a walk loads it)"))
     Out(Ar, "pace: " .. PaceText())
-    local Why = Refusal(Player, Pawn)
+    local Why = Refusal(Ar, Player, Pawn)
     Out(Ar, Why and "a walk would be refused now: " .. Why or "a walk can start here")
     Out(Ar, "last walk: " .. (Last or "none yet"))
 end)
