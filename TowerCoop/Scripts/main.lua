@@ -2496,9 +2496,11 @@ end
 -- The host's PC, in the Tower with a partner (0.10.0, RE-P081): an item pedestal draws a new item at every begin
 -- overlap of a player with its Box_Trigger, 40 m wide and 2 m high, so a jump's landing re-rolls it. Once its item
 -- is there, that trigger's overlap events go off. Never before: with two players the overlap is its only way to
--- spawn one. It needs nothing of the partner's mod, so it stays on while the versions differ.
+-- spawn one, and ItemSpawned is set even when the loot draw gave nothing, so only a pedestal with a live item is
+-- switched off (an empty one can keep a reward room's exit shut). It needs nothing of the partner's mod, so it
+-- stays on while the versions differ. pedestal_log alone changes nothing: it shows what the game does.
 function Lifts.PedestalTick(Now, Other)
-    if not (G.role == "host" and G.inTower and Valid(Other) and Set.pedestal_fix) then return end
+    if not (G.role == "host" and G.inTower and Valid(Other) and (Set.pedestal_fix or Set.pedestal_log)) then return end
     local Say = Set.pedestal_log and Now - (Lifts.pedestalLogAt or -1e9) >= 1
     if Say then Lifts.pedestalLogAt = Now end
     Found.Each("pedestal", function(P, Rec)
@@ -2508,11 +2510,19 @@ function Lifts.PedestalTick(Now, Other)
                 tostring(Attempt(function() return P.ItemCollected end)),
                 tostring(NameOf(Attempt(function() return P.SpawnedItem end)))))
         end
-        if Spawned ~= true or Rec.off then return end
+        if not Set.pedestal_fix or Spawned ~= true or Rec.off then return end
+        local Item = Attempt(function() return P.SpawnedItem end)
+        if not Valid(Item) then
+            if not Rec.empty then
+                Rec.empty = true
+                Event("pedestal: " .. Rec.name .. " spawned no item: its trigger is left on")
+            end
+            return
+        end
         if pcall(function() P.Box_Trigger:SetGenerateOverlapEvents(false) end) then
             Rec.off = true
             Event(string.format("pedestal: %s keeps its item (%s): its trigger no longer re-rolls on a landing", Rec.name,
-                tostring(TextOf(Attempt(function() return P.SpawnedItem:GetClass():GetFName() end)))))
+                tostring(TextOf(Attempt(function() return Item:GetClass():GetFName() end)))))
         else
             Once("pedestal-off", "pedestal: " .. Rec.name .. "'s trigger could not be switched off: a landing on it still re-rolls its item")
         end

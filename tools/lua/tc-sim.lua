@@ -1195,6 +1195,28 @@ elseif Scenario == "host" then
     Check("pedestal_log: each noted pedestal once a second", Lines >= 4 and Lines <= 8, Lines)
     EditSettings("pedestal_log = true", "pedestal_log = false")
     Fake.Command("redux_coop reload")
+    -- The log alone, to see what the game does with a pedestal left as it is.
+    EditSettings("pedestal_fix = true", "pedestal_fix = false")
+    EditSettings("pedestal_log = false", "pedestal_log = true")
+    Fake.Command("redux_coop reload")
+    local Watched = Pedestal(true)
+    local Own = Watched:GetFullName() .. " spawned true"
+    Fake.Run(3)
+    Check("pedestal_log with pedestal_fix off: a line a second", Count(Own) >= 2 and Count(Own) <= 4, Count(Own))
+    Check("and the trigger is untouched", Watched.Box_Trigger.__overlaps == nil)
+    EditSettings("pedestal_fix = false", "pedestal_fix = true")
+    EditSettings("pedestal_log = true", "pedestal_log = false")
+    Fake.Command("redux_coop reload")
+    -- A loot draw that gave nothing: ItemSpawned is set all the same (RE-P081), and the overlap must stay.
+    local Empty = Pedestal(false)
+    Empty.ItemSpawned = true
+    Fake.Run(2)
+    Check("a pedestal that spawned no item keeps its trigger", Empty.Box_Trigger.__overlaps == nil)
+    Check("and says so once", Count(Empty:GetFullName() .. " spawned no item: its trigger is left on") == 1,
+        Count("spawned no item"))
+    Empty.SpawnedItem = Obj("BP_Col_Parasite_C")
+    Fake.Run(0.5)
+    Check("once it has one, its trigger stops re-rolling", Empty.Box_Trigger.__overlaps == false)
     -- One-sided testing (0.6.0): the guest's lines come with the relay, a different version pointed out.
     local function FromGuest(Seq, Kind, Text)
         Fire("/Script/Returnal.ServerRelay:ServerSendGenericSignalFromClient", Param(Relay), Param(nil),
