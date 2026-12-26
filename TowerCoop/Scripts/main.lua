@@ -307,6 +307,9 @@ local function LoadSettings(Ar)
         end
     end
     Set, SetWarnings = Core.Settings(Raw)
+    if G.mismatch then
+        for Key, Value in pairs(Core.MismatchOverrides()) do Set[Key] = Value end
+    end
     if Problem then Out(Ar, Problem .. "; the defaults are used") end
     for _, W in ipairs(SetWarnings) do Out(Ar, "settings.lua: " .. W) end
 end
@@ -2262,26 +2265,27 @@ function Lifts.Restart(E, Why)
 end
 
 -- The guest's PC, at each poll: no Tower elevator prompts while a guest in the Tower, each switched off as soon
--- as it is noted and again every 2 s; given back after.
+-- as it is noted and again every 2 s; given back after, and while the versions differ.
 function Lifts.GuestTick(Now)
     local Fresh = Found.new.elevator
     Found.new.elevator = nil
-    if not (G.role == "guest" and G.inTower) then
+    local Here = G.role == "guest" and G.inTower
+    if not Here or G.mismatch then
         local Back = 0
         for Name, E in pairs(Lifts.off) do
             if StillIs(E, Name) and pcall(function() E.Interactable:SetLocalInteractionsEnabled(true) end) then Back = Back + 1 end
             Lifts.off[Name] = nil
         end
         if Back > 0 then Out(nil, "lift: " .. Back .. " elevator prompt(s) given back on this PC") end
-        return
     end
+    if not Here then return end
     if Now - Lifts.checked >= 2 then
         Lifts.checked = Now
         Fresh = true
         Lifts.GuestCleanup(Now)
         Lifts.BossTick(Now)
     end
-    if not Fresh then return end
+    if G.mismatch or not Fresh then return end
     Found.Each("elevator", function(E, Entry)
         local I = Attempt(function() return E.Interactable end)
         if Valid(I) and pcall(function() I:SetLocalInteractionsEnabled(false) end) then
@@ -2468,6 +2472,10 @@ function Lifts.HostTick(Now, Pawn, Other)
                 Event("boss: Algos is dead on the host's PC (DeathTime " .. tostring(Attempt(function() return tonumber(B.DeathTime) end)) .. ")")
             end
         end)
+    end
+    if G.mismatch then
+        Lifts.watch = {} -- a ride seen before the versions differed is restarted neither now nor later
+        return
     end
     local HostHeld = Lifts.Held(Pawn)
     local GuestHeld = not HostHeld and Lifts.Held(Other)
@@ -2889,6 +2897,18 @@ local function FlushShared(PC, Other)
     end
 end
 
+-- The partner on another version, or with a hello that can't be read ("?"): the co-op parts go off
+-- (LoadSettings), a move already waiting included (0.10.0).
+function Hello.Mismatch(Their, PC)
+    if G.mismatch == Their then return end
+    G.mismatch = Their
+    LoadSettings(nil)
+    Follow.armed, Follow.verify, Down.rescue.key = nil, nil, nil
+    Event("the partner runs TowerCoop " .. Their .. ", this PC " .. Core.VERSION
+        .. ": the co-op parts are off until both run the same version")
+    Notify(PC, "TowerCoop versions differ (yours " .. Core.VERSION .. ", partner's " .. Their .. "): co-op parts off")
+end
+
 -- The hello goes before anything else queued for the partner, and is queued again until it went out.
 local function SendHello(Now, Kind)
     Share(Kind, Core.HelloText(Core.VERSION, G.role, Core.SettingsDigest(Set)), true)
@@ -2917,8 +2937,12 @@ local function FlushInbox(Now, PC)
             local H = Core.ParseHello(D.text)
             Hello.got = H or { version = "?", role = "?", digest = D.text }
             Out(nil, string.format("partner hello %s: TowerCoop %s as %s; %s", D.time, Hello.got.version, Hello.got.role, Hello.got.digest))
-            if H and H.version ~= Core.VERSION then
-                Event("the partner runs TowerCoop " .. H.version .. ", this PC " .. Core.VERSION .. ": the two may not agree")
+            if Hello.got.version ~= Core.VERSION then
+                Hello.Mismatch(Hello.got.version, PC)
+            elseif G.mismatch then
+                G.mismatch = nil
+                LoadSettings(nil)
+                Event("the partner runs TowerCoop " .. Core.VERSION .. " too: the co-op parts are on again")
             end
             -- Their side saw a new partner and this one did not (a level load on one PC only): answered once.
             if D.kind == "hello" and Set.share_log and (Hello.sentAt == nil or Now - Hello.sentAt > HELLO_ANSWER_SECONDS) then
@@ -2948,6 +2972,8 @@ local function HelloTick(Now, PC, Other)
     elseif Set.share_log and Hello.pending and not Hello.queued then
         SendHello(Now, Hello.pending) -- its queue was emptied while the partner was away a moment
     end
+    -- The same partner back after a moment away says no new hello: the one heard from them still counts.
+    if Hello.got and Hello.got.version ~= Core.VERSION then Hello.Mismatch(Hello.got.version, PC) end
     if Set.share_log and not Hello.heard and not Hello.warned and Now - Hello.since >= Core.HELLO_WAIT_SECONDS then
         Hello.warned = true
         local Host = G.role == "guest"
@@ -2962,7 +2988,14 @@ end
 -- What this PC sees of the partner, whatever their PC sends.
 local function SeenTick(Now, Other)
     if not ((G.role == "host" or G.role == "guest") and Valid(Other)) then
-        if Seen.addr then Out(nil, "seen: the partner is gone") end
+        if Seen.addr then
+            Out(nil, "seen: the partner is gone")
+            if G.mismatch then
+                G.mismatch = nil
+                LoadSettings(nil)
+                Event("the partner on another version is gone: the co-op parts are on again")
+            end
+        end
         Seen.addr = nil
         return
     end
@@ -3319,6 +3352,12 @@ if not OkRestart then Out(nil, "hook ClientRestart failed, so nothing will start
 local function GoNow(Ar)
     local PC = G.pc
     local Other = G.other
+    if G.mismatch then
+        local Why = "the versions differ (yours " .. Core.VERSION .. ", partner's " .. G.mismatch .. "): the co-op parts are off"
+        Out(Ar, "go: " .. Why)
+        if Valid(PC) then Notify(PC, Why) end
+        return
+    end
     if G.inTower and (G.role == "host" or G.role == "guest") and Valid(Other)
         and (Attempt(function() return tonumber(Other.DownedState) end) or 0) ~= 0 then
         Core.RescueKey(Down.rescue, os.clock(), Set)
@@ -3342,6 +3381,8 @@ local function Status(Ar)
     Out(Ar, string.format("found at begin play: %d elevators, %d doors, %d enter and %d load triggers, %d bosses; the hook: %s",
         Found.Count("elevator"), Found.Count("door"), Found.Count("enter"), Found.Count("load"), Found.Count("boss"), Found.HookText()))
     Out(Ar, "activity, the last minute: " .. G.act.last)
+    Out(Ar, string.format("versions: this PC %s, partner %s; co-op parts %s", Core.VERSION,
+        G.mismatch or (Hello.got and Hello.got.version) or "not heard yet", G.mismatch and "off" or "on"))
     Out(Ar, "tether: " .. Tether.last .. (Tether.override and (" (redux_coop tether " .. Tether.override .. ")") or "")
         .. "; your tether state: " .. tostring(G.tetherState))
     local Armed = Follow.armed

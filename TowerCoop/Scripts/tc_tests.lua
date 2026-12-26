@@ -114,6 +114,12 @@ return function(Core, Print)
     local Hello = Core.ParseHello(Core.HelloText("0.6.0", "guest", Core.SettingsDigest(Core.Settings(nil))))
     Check("log: the hello", Hello and Hello.version == "0.6.0" and Hello.role == "guest" and Hello.digest:find("scoring=none", 1, true))
     Check("log: not a hello", Core.ParseHello("hello there") == nil)
+    local O = Core.MismatchOverrides()
+    Check("mismatch: the follow, rescue, riding, holds, gate tethers, door and client triggers go off",
+        O.follow == false and O.down_rescue_m == 0 and O.ride_along == false and O.hold_rooms == false
+        and O.gate_tether == false and O.door == false and O.client_triggers == "off")
+    Check("mismatch: the game's own tether comes back", O.tether_off == false)
+    Check("mismatch: the leaderboard stop and the loadout are not touched", O.coop_scoring == nil and O.keep_loadout == nil)
     local Snap = Core.SnapshotText({ biome = 13, state = 2, role = "guest",
         me = { room = 3, mode = 1, health = 2.5, maxHealth = 3, downed = 0, tether = "Normal" },
         partner = { room = 4, mode = 5, health = 3, maxHealth = 3, downed = 5 }, distance = 12345, follow = "waiting (room)", holds = 0, coop = true })

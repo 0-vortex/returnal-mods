@@ -346,6 +346,13 @@ function Core.ParseHello(Text)
     return { version = Version, role = Role, digest = Digest }
 end
 
+-- The settings forced while the partner runs another version (0.10.0): the co-op parts off, and the game's own
+-- tether and door rule back. The leaderboard stop and the loadout are not among them.
+function Core.MismatchOverrides()
+    return { follow = false, down_rescue_m = 0, ride_along = false, hold_rooms = false, gate_tether = false,
+        door = false, client_triggers = "off", tether_off = false }
+end
+
 local function OnOff(B) return B and "on" or "off" end
 
 -- The settings that matter for reading a log, on one line. held= is the hold as it applies: only with ride_along.
