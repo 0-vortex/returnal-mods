@@ -9,8 +9,7 @@ Put aside on 26 Dec 2026, because other mods come first. The mod works; one test
 **Where it stands:**
 
 - **0.1.0 ran once.** Five walks arrived, and every walk was undone. Her legs didn't match her speed.
-- **0.1.1 is to fix her legs.** It has loaded in the game without an error, but nobody has typed a walk with it.
-- **0.1.2 can be switched off in `mods.txt`.** It hasn't been in a launch yet.
+- **0.1.1 is to fix her legs, and 0.1.2 can be switched off in `mods.txt`.** Both loaded in the game on 26 Dec without an error, but nobody has typed a walk with either, and the switch hasn't been used on WalkTo there.
 - **Outside the game** all 547 checks pass.
 
 **What it takes:** Task 1 needs no Claude: one launch, five walks. The first launch had six and took five minutes. Task 2 is one log to read, and Task 4 a few lines to write. Task 3 is only for what went wrong.
