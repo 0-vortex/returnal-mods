@@ -9,15 +9,17 @@ One line per folder of REPO (this repository when not given) that has Scripts/ma
     NO CHECK FIRST <Mod>  the copy is there, but GATE is not the first statement
     NO COPY <Mod>         GATE is first, but there is no copy
     not yet <Mod>         neither
-and after it, for a mod that has Scripts/mods_core.lua:
+and after it, for a mod that has Scripts/mods_core.lua or whose main.lua loads it:
     core ok <Mod>         the copy equals common/mods_core.lua
     core DIFF <Mod>       the copy differs from it
     core NO MASTER <Mod>  there is no common/mods_core.lua
-Exit code: 2 without the mods_switch master; 1 on a DIFF, NO CHECK FIRST, NO COPY, core DIFF or
-core NO MASTER line; else 0.
+    core NO COPY <Mod>    main.lua loads mods_core, but there is no copy
+Exit code: 2 without the mods_switch master; 1 on a DIFF, NO CHECK FIRST, NO COPY, core DIFF,
+core NO MASTER or core NO COPY line; else 0.
 """
 
 import pathlib
+import re
 import sys
 
 GATE = (
@@ -25,6 +27,13 @@ GATE = (
     'print("mods_switch.lua could not be loaded, so mods.txt can\'t switch this mod off: " .. tostring(Switch) .. "\\n") '
     "elseif Switch.Off() then return end end"
 )
+# The module's name as a whole string, as require("mods_core") and pcall(require, "mods_core") give it.
+CORE_NAME = re.compile(rb"""["']mods_core["']""")
+
+
+def loads_core(data: bytes) -> bool:
+    """Whether a main.lua names the module "mods_core" in its code, outside -- comments."""
+    return any(CORE_NAME.search(line.split(b"--", 1)[0]) for line in data.split(b"\n"))
 
 
 def first_statement(data: bytes) -> bytes:
@@ -50,7 +59,8 @@ def check(repo: pathlib.Path) -> tuple[int, list[str]]:
             continue
         copy_path = folder / "Scripts" / "mods_switch.lua"
         has_copy = copy_path.is_file()
-        gated = first_statement(main_path.read_bytes()) == GATE.encode()
+        main = main_path.read_bytes()
+        gated = first_statement(main) == GATE.encode()
         if has_copy and copy_path.read_bytes() != master:
             word, code = "DIFF", 1
         elif has_copy and not gated:
@@ -62,6 +72,9 @@ def check(repo: pathlib.Path) -> tuple[int, list[str]]:
         lines.append(f"{word} {folder.name}")
         core_copy_path = folder / "Scripts" / "mods_core.lua"
         if not core_copy_path.is_file():
+            if loads_core(main):
+                lines.append(f"core NO COPY {folder.name}")
+                code = 1
             continue
         if core is None:
             word, code = "NO MASTER", 1

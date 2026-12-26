@@ -98,6 +98,18 @@ class CheckTests(unittest.TestCase):
         _, lines = self.core()
         self.assertEqual([line for line in lines if line.startswith("core")], [])
 
+    def test_core_loaded_without_copy(self):
+        self.mod(self.checker.GATE + '\nlocal M = require("mods_core").Mod("Mod", "1.0")\n', MASTER)
+        self.write("common/mods_core.lua", MASTER)
+        code, lines = self.checker.check(self.repo)
+        self.assertEqual(code, 1)
+        self.assertIn("core NO COPY Mod", lines)
+
+    def test_core_named_only_in_a_comment_adds_nothing(self):
+        self.mod(self.checker.GATE + '\n-- local M = require("mods_core").Mod("Mod", "1.0")\n', MASTER)
+        self.write("common/mods_core.lua", MASTER)
+        self.assertEqual(self.checker.check(self.repo), (0, ["ok Mod"]))
+
 
 if __name__ == "__main__":
     unittest.main()
