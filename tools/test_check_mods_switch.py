@@ -71,6 +71,33 @@ class CheckTests(unittest.TestCase):
         self.mod("-- a mod\r\n\r\n" + self.checker.GATE + "\r\nlocal A = 1\r\n", MASTER)
         self.assertEqual(self.checker.check(self.repo), (0, ["ok Mod"]))
 
+    def core(self, copy=None, master=MASTER):
+        self.mod(self.checker.GATE + "\n", MASTER)
+        if master is not None:
+            self.write("common/mods_core.lua", master)
+        if copy is not None:
+            self.write("Mod/Scripts/mods_core.lua", copy)
+        return self.checker.check(self.repo)
+
+    def test_core_copy_ok(self):
+        code, lines = self.core(MASTER)
+        self.assertEqual(code, 0)
+        self.assertIn("core ok Mod", lines)
+
+    def test_core_copy_diff(self):
+        code, lines = self.core(MASTER.replace(b"{}", b"{]"))  # one byte differs
+        self.assertEqual(code, 1)
+        self.assertIn("core DIFF Mod", lines)
+
+    def test_core_copy_without_master(self):
+        code, lines = self.core(MASTER, master=None)
+        self.assertEqual(code, 1)
+        self.assertIn("core NO MASTER Mod", lines)
+
+    def test_no_core_copy_adds_nothing(self):
+        _, lines = self.core()
+        self.assertEqual([line for line in lines if line.startswith("core")], [])
+
 
 if __name__ == "__main__":
     unittest.main()
