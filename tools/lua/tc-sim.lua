@@ -158,6 +158,8 @@ local PawnMethods = {
     K2_SetActorLocationAndRotation = function(Self, Spot) Self.__pos = { X = Spot.X, Y = Spot.Y, Z = Spot.Z } end,
     -- The game keeps it on every PC from the replicated index (RE-P050); here it follows the map.
     GetCurrentRoomIndex = function(Self) return W.RoomAt(Self.__pos) end,
+    -- The engine's own getter of the Controller property.
+    GetController = function(Self) return Self.Controller end,
 }
 local function Pawn(Name, Pos, Role)
     local P = Fake.Class("BP_PlayerCharacter_C", nil, PawnMethods).Make(nil, Name)
@@ -1375,6 +1377,12 @@ elseif Scenario == "host" then
     -- The partner drops (the engine destroys their character), and comes back as a new one with the
     -- client loadout.
     W.multi, W.other = false, nil
+    -- As in game (the fourth run): the leaving character's modifiers are removed one by one while it is being
+    -- destroyed and still answers as itself (0.10.0).
+    rawset(Again, "IsActorBeingDestroyed", function() return true end)
+    for _, Name in ipairs({ "Artefact_A", "Artefact_B", "Artefact_B", "Parasite_1", "Parasite_2", "Parasite_3", "Parasite_4", "Parasite_5" }) do
+        Fire("/Script/Returnal.Inventory:HandleMetaModifierRemoved", Param(Again.Inventory), Param(nil), Param(FName(Name)))
+    end
     rawset(Again, "__alive", false)
     rawset(GuestPC, "__alive", false) -- the connection ends: the engine destroys the guest's controller
     Fake.Run(2.5)
@@ -1414,6 +1422,8 @@ elseif Scenario == "host" then
     for Name, N in pairs(Times) do if Name:find("^Parasite") then Parasites = Parasites + N end end
     Check("its modifiers come back", Times.Artefact_A == 1 and Times.Artefact_B == 2 and Times.Curse_X == nil
         and Times.Artefact_Mine == nil, table.concat(Given, ","))
+    Check("the removals during the leave are logged as not counted (0.10.0)",
+        Logged("loadout: 8 removals from a character that is leaving, not counted") ~= nil)
     Check("at most four parasites (a fifth reports a trophy)", Parasites == 4, Parasites)
     Check("its maximum health comes back", Back.HealthComponent.__set == 4.5)
     Check("its proficiency comes back one level under the maximum", Back.ProficiencyComponent.__set == 14)

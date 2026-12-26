@@ -1965,6 +1965,14 @@ local function MoneyTick(Now, Other)
             or (In and "" or " (their save data hadn't come in 30 s; if it comes now, it may take them again)")))
 end
 
+-- The partner's character is going (0.10.0). The game removes its modifiers one by one while it still answers as
+-- itself (the fourth run: 9 kept, 0 given back), so those removals are not the player's.
+function Keep.Leaving(S, Owner)
+    return Attempt(function() return Owner:IsActorBeingDestroyed() end) == true
+        or not Valid(Attempt(function() return Owner:GetController() end))
+        or not StillIs(S.controllerObj, S.controllerName)
+end
+
 -- A modifier added to or removed from a character's inventory: counted for the partner on the host.
 local function NoteModifier(Context, NameParam, Delta)
     if not (Set.keep_loadout and G.role == "host" and Keep.current) then return end
@@ -1975,12 +1983,29 @@ local function NoteModifier(Context, NameParam, Delta)
     if not Same(Owner, S.pawnObj) then return end
     local Name = TextOf(NameParam)
     if not Name then return end
+    if Delta < 0 and Keep.Leaving(S, Owner) then
+        S.leaveRemovals = (S.leaveRemovals or 0) + 1
+        return
+    end
     local N = (S.mods[Name] or 0) + Delta
     S.mods[Name] = N > 0 and N or nil
 end
 
 local function GiveBack(Other, S, Name, Now)
     local Old, Given, Skipped, Parasites = S.mods, 0, {}, 0
+    if S.leaveRemovals then
+        Event("loadout: " .. S.leaveRemovals .. " removals from a character that is leaving, not counted")
+    end
+    -- For the next test's log only: nothing of this is given back.
+    local Gone = {}
+    for Mod in pairs(S.modsAtTick or {}) do
+        if not Old[Mod] then Gone[#Gone + 1] = Mod end
+    end
+    if #Gone > 0 then
+        table.sort(Gone)
+        Event("loadout: " .. table.concat(Gone, ", ") .. " counted as removed since the last check")
+    end
+    S.leaveRemovals, S.modsAtTick = nil, nil
     S.mods = {} -- the inventory's handlers count the given-back ones in again
     local Statics = Cdo(PATH.statics)
     for Mod, Count in pairs(Old) do
@@ -2104,7 +2129,7 @@ local function KeepTick(Now, Pawn, Other)
             GiveBack(Other, S, Name, Now)
             return
         end
-        if S.newWorld then S.mods = {} end
+        if S.newWorld then S.mods, S.modsAtTick, S.leaveRemovals = {}, nil, nil end
         Keep.last = Name .. " has a new character " .. (S.newWorld
             and "in a new world (a new cycle or a reload): the game's loadout stands, the count starts again"
             or "on the same connection (a respawn or a level load): nothing given back")
@@ -2122,6 +2147,11 @@ local function KeepTick(Now, Pawn, Other)
         return
     end
     S.settle = nil
+    if not Keep.Leaving(S, Other) then
+        local Mods = {}
+        for Mod, Count in pairs(S.mods) do Mods[Mod] = Count end
+        S.modsAtTick = Mods
+    end
     S.maxHealth = MaxHealthOf(Other) or S.maxHealth
     S.level = Attempt(function() return tonumber(Other.ProficiencyComponent:GetLevel()) end) or S.level
     if Set.keep_weapon then
