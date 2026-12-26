@@ -341,6 +341,9 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         local N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 30, 40 }, others = "default" }, L)
         Check("seeds: normalize a list", N ~= nil and N.set.AlienForest["00"] == 30 and N.set.AlienForest["10"] == 40
             and N.others == "default" and #W == 0, W and W[1])
+        N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 30, nil, 40 } }, L)
+        Check("seeds: a hole in a list", N ~= nil and N.set.AlienForest["00"] == 30 and N.set.AlienForest["10"] == 40 and #W == 1
+            and W[1]:find("entry 2 is empty", 1, true) ~= nil, W and W[1])
         -- Each ignored with a warning: a seed given twice, a seed in no folder, another biome's seed, a
         -- fraction, two out of range, a key that is no biome, and a bad others. 10 and 30 share a folder,
         -- so one of them is drawn (here the first).
@@ -435,6 +438,10 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
             and AnyWarning(TW, "phase1: 99 is not a layout of Tower phase 1; ignored") and AnyWarning(TW, "1.5 is not a whole number")
             and AnyWarning(TW, "-1 is not between 1") and AnyWarning(TW, "phase3: 5 is not a layout of Tower phase 3+ (it is one of Tower phase 1)")
             and AnyWarning(TW, "unknown key \"phase4\"") and AnyWarning(TW, "phase2 must be a seed or a list of seeds"), table.concat(TW, " | "))
+        -- A nil in a list (an undefined name) is warned of, and the seeds after it are kept (the review, 25 Dec 2026).
+        TN, TW = Seeds.TowerNormalize({ phase1 = { 10, nil, 20 } }, TL)
+        Check("tower: a hole in a list", TN ~= nil and table.concat(TN.lists.phase1["10"], ",") == "10,20" and #TW == 1
+            and AnyWarning(TW, "phase1: entry 2 is empty"), table.concat(TW, " | "))
         TN, TW = Seeds.TowerNormalize({ enabled = false, phase1 = 10 }, TL)
         Check("tower: layouts off", TN ~= nil and TN.on == false and #TW == 0 and table.concat(TN.lists.phase1["10"], ",") == "10")
         TN, TW = Seeds.TowerNormalize({ enabled = "no" }, TL)
@@ -532,6 +539,42 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         local Nothing = Overlay.Compose("minimal", {})
         Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
         Check("overlay: none", Overlay.Compose("none", Full) == "")
+        -- Room versions (0.10.0): the set's rooms, and the weights set to 0 before a pick.
+        local Tower5 = Seeds.FindRoom("SW_Boss_Tower_05")
+        Check("rooms: by level name and by name", Tower5 ~= nil and Seeds.FindRoom("Echoing Ruins' boss tower") == Tower5
+            and Seeds.FindRoom("sw boss tower 05") == Tower5 and Seeds.FindRoom("Nemesis") == nil and Seeds.FindRoom(nil) == nil)
+        Check("rooms: by selector class", Seeds.RoomOfSelector("SW_Boss_Tower_05_Selector_C") == Tower5
+            and Seeds.RoomOfSelector("SW_Boss_Tower_05") == nil)
+        local RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = "H" })
+        Check("rooms: one version", RN ~= nil and RN.on and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "H" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ ["Echoing Ruins' boss tower"] = { "h", "E", "E" } })
+        Check("rooms: a list in the room's order", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "E,H" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = true })
+        Check("rooms: true names no version", RN ~= nil and RN.rooms.SW_Boss_Tower_05 == nil and #RW == 1
+            and AnyWarning(RW, "name its versions by letter (A, C, E, F, G, H)"), RW[1])
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "fastest", nil, "E", "B" }, Nemesis = "A" })
+        Check("rooms: what they ignore", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "E" and #RW == 4
+            and AnyWarning(RW, "fastest is not one of its versions") and AnyWarning(RW, "B is not one of its versions")
+            and AnyWarning(RW, "entry 2 is empty") and AnyWarning(RW, "\"Nemesis\" is not a room"), table.concat(RW, " | "))
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "Q" } })
+        Check("rooms: no version left is the game's own", RN ~= nil and RN.rooms.SW_Boss_Tower_05 == nil and AnyWarning(RW, "names none of its versions"))
+        RN = Seeds.RoomsNormalize({ enabled = false, SW_Boss_Tower_05 = "H" })
+        Check("rooms: off", RN ~= nil and RN.on == false and RN.rooms.SW_Boss_Tower_05 ~= nil)
+        Check("rooms: none, false and a wrong type", Seeds.RoomsNormalize(nil) == nil and Seeds.RoomsNormalize(5) == nil
+            and Seeds.RoomsNormalize({ SW_Boss_Tower_05 = false }).rooms.SW_Boss_Tower_05 == nil)
+        Check("rooms: pieces by class", Seeds.PieceName("BP_ProtoHookShot_C") == "ledge hook" and Seeds.PieceName("BP_HookShotFloater_C") == "floater"
+            and Seeds.PieceName("BP_SwampBlocker_Cube_C") == "BP_SwampBlocker_Cube" and Seeds.PieceName(nil) == "?")
+        local Dress = {}
+        for i, L in ipairs({ "A", "B", "C", "D", "E", "F", "G", "H", "I" }) do
+            Dress[i] = { name = "SW_Boss_Tower_05_Path_" .. L, weight = (L == "B" or L == "D" or L == "I") and 0 or 1 }
+        end
+        Check("rooms: the others are zeroed", table.concat(Seeds.RoomZeros(Tower5, Dress, { "F" }), ",") == "1,3,5,7,8")
+        Check("rooms: two kept", table.concat(Seeds.RoomZeros(Tower5, Dress, { "C", "F" }), ",") == "1,5,7,8")
+        local NoZero, NoWhy = Seeds.RoomZeros(Tower5, Dress, { "B" })
+        Check("rooms: never every version", NoZero == nil and type(NoWhy) == "string", NoWhy)
+        Dress[6].weight = 0.004 -- below one ticket
+        Check("rooms: a weight under one ticket is none", Seeds.RoomZeros(Tower5, Dress, { "F" }) == nil)
+
         local Plain = "-17833:4c0ebd"
         Check("overlay: s1", Overlay.Encode(Plain, "greek") == "ωβθιδδ·εναομξ", Overlay.Encode(Plain, "greek"))
         Check("overlay: s2", Overlay.Encode(Plain, "cyrillic") == "югпфжж·зщбышъ", Overlay.Encode(Plain, "cyrillic"))

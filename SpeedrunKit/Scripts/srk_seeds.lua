@@ -29,6 +29,22 @@ local function SortedKeys(T)
     return Keys
 end
 
+-- A seed list as written: its entries from 1 to its highest whole key, and the places of the holes among them.
+-- A hole is a nil in the list, such as an undefined name, where ipairs would stop and drop the seeds after it
+-- (the review, 25 Dec 2026). A value that is no table is a list of one.
+local function Entries(V)
+    if type(V) ~= "table" then return { V }, 1, {} end
+    local N = 0
+    for K in pairs(V) do
+        if math.type(K) == "integer" and K > N then N = K end
+    end
+    local Holes = {}
+    for i = 1, N do
+        if V[i] == nil then Holes[#Holes + 1] = i end
+    end
+    return V, N, Holes
+end
+
 local function BiomeNames()
     local Names = {}
     for i, B in ipairs(Seeds.BIOMES) do Names[i] = B.name end
@@ -155,14 +171,20 @@ function Seeds.Normalize(Raw, Layouts, Random)
             local B = Seeds.FindBiome(K)
             if not B then
                 Warn("seeds: %q is not a biome (biomes: %s); ignored", tostring(K), BiomeNames())
-            elseif type(V) == "table" and #V == 0 then
+            elseif select(2, Entries(V)) == 0 then
                 Warn("seeds[%q] must be a seed or a list of seeds; ignored", B.name)
             else
-                local List = type(V) == "table" and V or { V }
+                local List, Count, Holes = Entries(V)
                 local Set = Candidates[B.generator] or {}
                 Candidates[B.generator] = Set
-                for _, Seed in ipairs(List) do
-                    if math.type(Seed) ~= "integer" then
+                for _, At in ipairs(Holes) do
+                    Warn("seeds[%q]: entry %d is empty (an undefined name?); ignored", B.name, At)
+                end
+                for i = 1, Count do
+                    local Seed = List[i]
+                    if Seed == nil then
+                        -- a hole, warned above
+                    elseif math.type(Seed) ~= "integer" then
                         Warn("seeds[%q]: %s is not a whole number; ignored", B.name, tostring(Seed))
                     elseif Seed < 1 or Seed > Seeds.MAX_SEED then
                         Warn("seeds[%q]: %d is not between 1 and %d; ignored", B.name, Seed, Seeds.MAX_SEED)
@@ -341,15 +363,22 @@ function Seeds.TowerNormalize(Raw, Layouts)
             Warn("tower.layouts: unknown key %q (keys: %s); ignored", tostring(K), table.concat(Keys, ", "))
         elseif Seen[List.key] then
             Warn("tower.layouts: %s is given twice; one of them is used", List.key)
-        elseif type(V) == "table" and #V == 0 then
+        elseif select(2, Entries(V)) == 0 then
             Seen[List.key] = true
             Warn("tower.layouts.%s must be a seed or a list of seeds; ignored", List.key)
         else
             Seen[List.key] = true
             local Pools = Norm.lists[List.key] or {}
             Norm.lists[List.key] = Pools
-            for _, Seed in ipairs(type(V) == "table" and V or { V }) do
-                if math.type(Seed) ~= "integer" then
+            local Entered, Count, Holes = Entries(V)
+            for _, At in ipairs(Holes) do
+                Warn("tower.layouts.%s: entry %d is empty (an undefined name?); ignored", List.key, At)
+            end
+            for i = 1, Count do
+                local Seed = Entered[i]
+                if Seed == nil then
+                    -- a hole, warned above
+                elseif math.type(Seed) ~= "integer" then
                     Warn("tower.layouts.%s: %s is not a whole number; ignored", List.key, tostring(Seed))
                 elseif Seed < 1 or Seed > Seeds.MAX_SEED then
                     Warn("tower.layouts.%s: %d is not between 1 and %d; ignored", List.key, Seed, Seeds.MAX_SEED)
@@ -423,6 +452,127 @@ function Seeds.TowerDraw(Pool, Bag, Random, Avoid)
     local Seed = Left[Index]
     if Left == Bag then table.remove(Bag, Index) end
     return Seed
+end
+
+-- Room versions (0.10.0) ---------------------------------------------------------------------------------
+-- A room whose version the game draws with rand() as the room first loads (RE-082), so no seed or layout fixes
+-- it. A set can name the versions it may load: just before the room's pick the other versions get weight 0 on
+-- the room's own copy of its selector, and just after they get their weights back (RE-P063). Which version
+-- to load is the runner's choice, by letter, as the layout viewer names them: SpeedrunKit knows no route.
+Seeds.ROOMS = {
+    -- The versions the game draws; B, D and I are in its files but have no weight, so they never load (RE-P063).
+    { room = "SW_Boss_Tower_05", name = "Echoing Ruins' boss tower", selector = "SW_Boss_Tower_05_Selector_C",
+        prefix = "SW_Boss_Tower_05_Path_", versions = { "A", "C", "E", "F", "G", "H" } },
+}
+
+-- What a room version's pieces are called in the log, by their actor's class (RE-P062): every hook point has a
+-- HookShotTargetComponent; these two are the kinds the boss tower's versions place. Any other class by its name.
+Seeds.ROOM_PIECES = { BP_ProtoHookShot_C = "ledge hook", BP_HookShotFloater_C = "floater", BP_MistElevatorRoute_C = "mist elevator" }
+
+function Seeds.PieceName(ClassName)
+    if type(ClassName) ~= "string" then return "?" end
+    return Seeds.ROOM_PIECES[ClassName] or (ClassName:gsub("_C$", ""))
+end
+
+-- A room by its level name or its name here, the way the rules spell keys; nil for another.
+function Seeds.FindRoom(Given)
+    if type(Given) ~= "string" then return nil end
+    local K = Key(Given)
+    for _, R in ipairs(Seeds.ROOMS) do
+        if Key(R.room) == K or Key(R.name) == K then return R end
+    end
+    return nil
+end
+
+-- A room by its selector's class name, exactly; nil for every other selector.
+function Seeds.RoomOfSelector(ClassName)
+    for _, R in ipairs(Seeds.ROOMS) do
+        if R.selector == ClassName then return R end
+    end
+    return nil
+end
+
+-- A set's rooms: { on = true or false, rooms = { [room] = { versions, in the room's order } } }, and the warnings.
+-- A room takes a version letter or a list of them; false is the game's own.
+-- enabled = false keeps them in the file and leaves every room to the game. No rooms gives nil.
+function Seeds.RoomsNormalize(Raw)
+    local Warnings = {}
+    local function Warn(Format, ...) Warnings[#Warnings + 1] = string.format(Format, ...) end
+    if Raw == nil then return nil, Warnings end
+    if type(Raw) ~= "table" then
+        Warn("rooms must be a table, not %s; every room is left to the game", type(Raw))
+        return nil, Warnings
+    end
+    local Norm = { on = true, rooms = {} }
+    local Names = {}
+    for i, R in ipairs(Seeds.ROOMS) do Names[i] = R.room .. " (" .. R.name .. ")" end
+    for _, K in ipairs(SortedKeys(Raw)) do
+        local V = Raw[K]
+        local R = Seeds.FindRoom(K)
+        if type(K) == "string" and Key(K) == "enabled" then
+            if type(V) == "boolean" then
+                Norm.on = V
+            else
+                Norm.on = false
+                Warn("rooms.enabled must be true or false, not %s; every room is left to the game", tostring(V))
+            end
+        elseif not R then
+            Warn("rooms: %q is not a room SpeedrunKit knows (rooms: %s); ignored", tostring(K), table.concat(Names, ", "))
+        elseif Norm.rooms[R.room] then
+            Warn("rooms: %s is given twice; one of them is used", R.room)
+        elseif V == true then
+            Warn("rooms.%s = true: name its versions by letter (%s); the game's own", R.room, table.concat(R.versions, ", "))
+        elseif V ~= false then
+            local Want = {}
+            local List, Count, Holes = Entries(V)
+            for _, At in ipairs(Holes) do
+                Warn("rooms.%s: entry %d is empty (an undefined name?); ignored", R.room, At)
+            end
+            for i = 1, Count do
+                local L = List[i]
+                local Letter = type(L) == "string" and L:upper() or nil
+                local Known = false
+                for _, X in ipairs(R.versions) do Known = Known or X == Letter end
+                if L == nil then
+                    -- a hole, warned above
+                elseif not Known then
+                    Warn("rooms.%s: %s is not one of its versions (%s); ignored", R.room, tostring(L), table.concat(R.versions, ", "))
+                else
+                    Want[Letter] = true
+                end
+            end
+            local Versions = {}
+            for _, X in ipairs(R.versions) do
+                if Want[X] then Versions[#Versions + 1] = X end
+            end
+            if #Versions == 0 then
+                Warn("rooms.%s names none of its versions; the game's own", R.room)
+            else
+                Norm.rooms[R.room] = Versions
+            end
+        end
+    end
+    return Norm, Warnings
+end
+
+-- Which of a room's dressings get weight 0 so that its pick can only be one of Versions. Dressings is a list of
+-- { name = its LevelName, weight = its OccurrenceWeight }; a dressing gets int(weight x 100) tickets (RE-P063).
+-- Returns the places to zero, or nil and why when none of Versions has a ticket there: the room is never left
+-- with no version at all.
+function Seeds.RoomZeros(Room, Dressings, Versions)
+    local Want = {}
+    for _, X in ipairs(Versions or {}) do Want[Room.prefix .. X] = true end
+    local Kept, Zero = 0, {}
+    for i, D in ipairs(Dressings or {}) do
+        local Tickets = math.floor((tonumber(D.weight) or 0) * 100 + 1e-6)
+        if Want[D.name] then
+            if Tickets >= 1 then Kept = Kept + 1 end
+        elseif Tickets >= 1 then
+            Zero[#Zero + 1] = i
+        end
+    end
+    if Kept == 0 then return nil, "none of " .. table.concat(Versions or {}, ", ") .. " can be drawn there" end
+    return Zero
 end
 
 -- The layout cache's last load status (what LayoutCheck's biome_cache prints), such as

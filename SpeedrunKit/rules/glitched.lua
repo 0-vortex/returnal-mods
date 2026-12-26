@@ -115,4 +115,11 @@ return {
         -- ["Abyssal Scar"]     = 2947551009, -- the Delphic Visor, the key, its altar, the boss: 7,073 m
         others = "random",
     },
+
+    -- Room versions: the rooms whose version the game draws as they first load, by the letters the layout
+    -- viewer gives. Echoing Ruins' boss tower, the room before Hyperion, loads version H only, the runners'
+    -- pick (the user, 25 Dec 2026); a list would let the game draw one of several.
+    rooms = {
+        SW_Boss_Tower_05 = "H",
+    },
 }

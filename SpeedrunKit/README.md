@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.9.0 does five things: a rules set decides which weapon traits and alt-fires can roll and at which level, can fix the layouts of biomes 1 to 6, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls, its Disgorgers and fixed layouts, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own, in a file or on SpeedrunKit's page in the game's own Settings menu.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.10.0 does five things: a rules set decides which weapon traits and alt-fires can roll and at which level, can fix the layouts of biomes 1 to 6 and the version of a room the game draws as it loads, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls, its Disgorgers and fixed layouts, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own, in a file or on SpeedrunKit's page in the game's own Settings menu.
+
+**Status of 0.10.0, 26 Dec 2026:** 0.9.0, plus room versions: a set's `rooms` names the versions a room may load, by the letters the layout viewer gives, and `glitched` makes Echoing Ruins' boss tower, the room before Hyperion, load version H (below, [Room versions](#room-versions)); the overlay hides behind the game's menus, the co-op pause menu and Settings from the title screen included; F6's notice stays 3 seconds; the Settings page has rows for the Tower's layouts and for the boss tower's version; and the fixes of two code reviews, among them the Tower's layout line from phase 3 on, a repeated seed's load, the daily challenge's latch for the Tower, the climb's kills, the overlay after a window resize, a nil in a seed list, and state files saved whole. Seen in game on 26 Dec (UE4SS.log): with `glitched`, six fresh loads of Echoing Ruins each loaded version H of the boss tower, with H's own pieces (three ledge hooks and a floater); the pieces' heights read 0 then and were fixed after. Not seen yet: the Tower from phase 2 on, the overlay under the co-op pause menu and the title screen's Settings, and the other review fixes.
 
 **Status of 0.9.0, 25 Dec 2026:** 0.8.1, plus fixed Tower layouts: a set's Tower part can give each phase of the climb its own seeds, and the set `tower` fixes phases 1 to 3 and draws every later phase from one layout of each of phase 3's 48 kinds (below, [Fixed Tower layouts](#fixed-tower-layouts)); and the overlay follows a climb from the game itself: the phase and room as the HUD counts them, the section's time, splits with your kills, and the game's own counters, read only (below, [The Tower's climb](#the-towers-climb)). Seen in game on 25 Dec, in the user's tests on a completed profile (UE4SS.log): phase 1 got its forced seed, 4183399820 in folder 10, at every start and restart, with no hang; the overlay read the phase, room, time, score and the difficulty manager's counters, with the game's kills matching SpeedrunKit's; each section's and room's seed popped up. Not seen yet: phases 2 and up, since no climb went past phase 1.
 
@@ -72,7 +74,7 @@ They are files in `rules/`. `settings.lua` picks the one used from start-up, and
 | Set | What it changes |
 |---|---|
 | `default` | Nothing: every weapon rolls as in the shipped game, with every trait and alt-fire possible, and the layouts are the game's own. This is the set used from start-up. |
-| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Derelict Citadel's first visit is one of its 103 fast-tower layouts, drawn at random at each read of the rules; every other layout is the game's own (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). |
+| `glitched` | Every weapon's tier 1 is fixed to its best trait (listed in the file). The Spitmaw Blaster's tier 2 is always Rapid Spitter, and its alt-fire is always Trackerswarm; the Electropylon Driver's alt-fire is always Tendrilpod. Shockstream, Trackerswarm, Horizontal Barrage, Shieldbreaker and Killsight never roll on the other weapons. Locked traits and trait levels are the game's own. Derelict Citadel's first visit is one of its 103 fast-tower layouts, drawn at random at each read of the rules; every other layout is the game's own (see [Fixed layouts](#fixed-layouts)). Random lockdowns are off: only the lockdowns that come every time close the doors (see [Forced lockdowns only](#forced-lockdowns-only)). Since 0.10.0 Echoing Ruins' boss tower, the room before Hyperion, loads version H only (below, [Room versions](#room-versions)). |
 | `glitchless` | The same, except that the Spitmaw Blaster's tier 2 is always Explosive Spit. |
 | `tower` | The Tower of Sisyphus only, and only while the game is offline: the Tower's door hands out the Modified Sidearm as in the game (the runners set no start weapon), its Disgorgers are only Absolution and Dire-Beam, and the Tower's weapons roll with the runners' picks from their `phase3` file: the sidearm Homing Missile, Piercing, Shrapnel and Voidbeam, Dreadbound Fourth Shard, Expanding Shards, Explosive Shards, Damage Steal and Shieldbreaker, the others as in `glitchless`. Since 0.7.0 no trait comes locked, and every trait and alt-fire has the level speedrun.com's table gives for the weapon's level. The main game is left to the game (below, "The Tower of Sisyphus"). |
 | `template` | Nothing, as it is. It lists every weapon's options per tier, by in-game name, ready to copy into a set of your own. |
@@ -131,6 +133,26 @@ A rules set can fix a biome's layout: which rooms there are and how they connect
 - **What you see.** After each biome load, `UE4SS.log` has a line such as `layout Overgrown Ruins: 100100000000/x1x/3273257192 (forced)`. A second load of the same layout says `(forced, the same layout as the last load)`. `srk_status` lists the seed each biome will get in your current story state.
 - **Left alone:** the daily challenge and the Tower. A resumed cycle keeps the layout it was suspended with.
 - **Don't also put `HMQ.LevelGenCacheForcedSeed` in your `Engine.ini`.** A seed left there applies at every load. With the fallback on, a load whose story state lacks that seed strips that biome's story flags from your profile (RE-083).
+
+### Room versions
+
+New in 0.10.0. Some rooms come in versions, and the game draws one with `rand()` as the room first loads, so no seed or fixed layout decides it (RE-082). A set's `rooms` names the versions a room may load:
+
+```lua
+seeds = { ["Echoing Ruins"] = { 2570108076 } },
+rooms = {
+    SW_Boss_Tower_05 = "H",              -- Echoing Ruins' boss tower, the room before Hyperion: version H
+    -- SW_Boss_Tower_05 = { "E", "H" },  -- or one of a list, drawn as the game would, half each here
+},
+```
+
+- **Which version is the runner's choice:** SpeedrunKit knows no route. The layout viewer names each room's versions by letter, and its "Copy SpeedrunKit line" gives a layout's seed for `seeds` and its rooms' letters for `rooms`.
+- **The room so far:** `SW_Boss_Tower_05`, Echoing Ruins' boss tower. Its live versions are A, C, E, F, G and H; B, D and I are in the game's files but never drawn. C, E, F and H have been seen in game (RE-P062).
+- **How:** just before the room's pick, the other versions get weight 0 on the room's own copy of its selector, and just after they get their weights back (RE-P063). A suspend then saves what a natural pick of that version saves, and nothing is written to your profile. The draw makes the same calls whatever the weights, so other rooms' draws are not shifted.
+- **When:** once per biome load, as the player nears the room. A set changed after the room has loaded counts from the next biome load. A resumed cycle keeps the version it was suspended with. In co-op the host's pick counts.
+- **Left to the game:** with the rules off, with a Tower-only set (`only = true`), with `enabled = false` in `rooms`, and after a daily challenge in the same game session, whose draw is seeded the same for every player.
+- **The log:** at each pick, `rooms: Echoing Ruins' boss tower: H (the set's H)`, with the versions and their weights; `srk_status` has the same. Once the version's level is in, a second line says what it holds, its hook points by kind and its mist elevator with their heights, lowest first, such as `rooms: Echoing Ruins' boss tower H holds: ledge hook at z 7998, ledge hook at z 10668, floater at z 19000, ledge hook at z 21570` (the heights are the game's, and may be shifted by the room's place). Both lines go to `UE4SS.log`, not to the game's console; `srk_status` in the console shows them for the biome you are in. The Settings page has a row for the room, in its Layouts section: the game's own, or one version by letter; a list shows as `custom`.
+- **Not tried in game yet:** whether UE4SS's hook sees the pick, and whether the weights can be written in place. The log line says what happened.
 
 ## Forced lockdowns only
 
@@ -195,7 +217,7 @@ New in 0.9.0. Each section of a climb is a biome load of its own, drawn when its
 - **The folder:** phase 1 loads folder `10` once the SuperWeapon room's first orb was shot, and `00` before; phases 2 and up go by the room's second orb (RE-P043). A completed profile loads `10`. SpeedrunKit reads both flags at each section, from the profile's list and from the game's own `GetPersistentGameplayFlag`, and forces only a seed of that phase and folder: a seed outside it would fail the load. If the two readings differ, the section gets the game's own draw. A list can name seeds of both folders; a section with none for its folder gets the game's own draw.
 - **Several seeds:** a list hands out each of its seeds once before any comes again, and never the section before's seed twice in a row while it has another; a fresh round starts at each read of the rules. That is unlike the biomes' seeds, which keep one drawn seed until the next read.
 - **The set `tower`:** phases 1 to 3 get the layout with the most rewards on the climb that has the Elite midpoint, for each folder. Silphium, resin, calibrators, consumables and chests count 1 each, a pickup of Obolites 1/4. The Elite midpoint is the one sign of an elite a layout has, since the Tower rolls its enemies in play. The file lists each kind's best layout under its phase, to put in instead. Phase 4 and up draw from one layout of each of phase 3's 48 kinds for each folder: the one with the fewest reward and puzzle rooms (Platforming, Thinkfast) on its climb. Those are SpeedrunKit's own picks, made from the viewer's counts, for the runners to change.
-- **Off:** `enabled = false` in `layouts` keeps the seeds in the file and leaves the Tower's layouts to the game; so does an online game, or a Tower part that is off.
+- **Off:** `enabled = false` in `layouts` keeps the seeds in the file and leaves the Tower's layouts to the game; so does an online game, a Tower part that is off, or a daily challenge started earlier in the same game session (until a restart, as for rolls; the start weapon too).
 - **The log:** each section says its phase, folder and seed, and the game's `TTPhaseCount` when it can be read; then `layout Tower phase 3: 10/000/3907283739 (forced)` once the section has loaded. `srk_status` says what each list holds for your profile's folders now. The overlay's layout line names the phase.
 - **Co-op:** the host makes the map (RE-P042), and the Tower part works offline only, so it is for solo climbs.
 
@@ -207,7 +229,7 @@ Not in it: artifacts and parasites; consumables other than the Disgorgers; which
 
 ## Overlay
 
-F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, left-justified and outlined in black, on the right edge a fifth of the way down by default, where the game's own Performance HUD sits: the game's own HUD fills the four corners. It takes no input, and hides while the game is paused, so the pause menu is never covered. Only a few light hooks run while it is off, each keeping a line or a number for when it is shown.
+F6 cycles the overlay through **none**, **minimal** and **extended**. The game's own text widget draws it over the game, left-justified and outlined in black, on the right edge a fifth of the way down by default, where the game's own Performance HUD sits: the game's own HUD fills the four corners. It takes no input, and hides while the game is paused or one of its menus is up, so a menu is never covered: the pause menu, in online co-op too, where the game doesn't pause, and Settings, opened from the title screen too (read in the game's code, RE-P061; not tried in game yet). Screens that show during play without pausing it, such as the tutorial's frame and the Xenoglyph overlay, don't hide it. Only a few light hooks run while it is off, each keeping a line or a number for when it is shown.
 
 - **Minimal**, a few lines for a recording, and two more in the Tower: the climb's phase, room and section time (0.9.0), and your kills and kills per minute (0.6.0):
   - the version, the rules set and the rules file's fingerprint;
@@ -232,7 +254,7 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
 
   A line longer than 60 characters wraps, indented.
 - **The fingerprint** is the start of an FNV-1a hash of the rules file in effect, taken when it is loaded, so a moderator can check a recording against the shipped sets:
-  - `glitched`: `086580` (`d74165` in 0.4.3 to 0.4.5, `ad9d91` in 0.4.0);
+  - `glitched`: `0cbbef` (`086580` in 0.5.0 to 0.9.0, `d74165` in 0.4.3 to 0.4.5, `ad9d91` in 0.4.0);
   - `glitchless`: `869cab` (`5ae6ec` in 0.4.3 to 0.4.5, `fc966b` in 0.4.0);
   - `tower`: `0824cc` (`a7025c` in 0.7.0 to 0.8.1, `b56783` in 0.6.1, `d1e4dd` in 0.6.0);
   - `default`: `65c862`.
@@ -251,7 +273,7 @@ New in 0.9.0, for the runners who race on kills rather than score (24 Dec). Ever
 - **Phase:** the scored run's own phase counter plus 1, which is what the HUD shows (RE-P026); without a scored run, the game's `TTPhaseCount` plus 1; without either, SpeedrunKit's own count of the climb's sections.
 - **Room:** the rooms explored in this section, as the HUD counts them: the game state's `ProgressManager.GetBiomeExploredRooms()`, which the HUD's number copies as it is (RE-P044). It starts again at each section, as the HUD's does (the user, from play). The section's start room, its optional reward rooms, the murals room and one more room on the climb don't count. It needs no scored run; without one, the scored run's `DisplayRoomCounter` is used if there is one.
 - **Section and splits:** SpeedrunKit's own, in real time: a section starts when its layout's load starts, and a phase 1 starts a new climb. A split keeps the section's time and your kills in it. Leaving the Tower ends the climb.
-- **Kills:** yours, as everywhere: each enemy your own hit kills (RE-P028). Since 0.9.0 they count over the whole climb; before, a section from phase 2 on could start them again. The game's own count, the difficulty manager's `EnemyKillCounter`, counts every actor you kill while it is active, so it can be higher.
+- **Kills:** yours, as everywhere: each enemy your own hit kills (RE-P028). Since 0.9.0 they count over the whole climb; before, a section from phase 2 on could start them again. In the Tower a climb's phase 1 starts them again, not a cycle start. The game's own count, the difficulty manager's `EnemyKillCounter`, counts every actor you kill while it is active, so it can be higher.
 - **The game's counters** (`game` on the extended view, and `srk_status`): the scored run's time and score, read only (RE-P029); your kills by the difficulty manager's count, the rooms explored in the whole climb (`GetTotalExploredRooms()`, RE-P044) and the difficulty manager's `Step`. The difficulty manager's `ActiveTime` is left out: it gains only frames that last a second or more, so it is no clock (RE-P044). Not known yet: whether the scored run's time stops in a pause; one pause in a scored climb tells.
 - **Credit:** the idea of tracking a Tower run's numbers is marcinjakubowski's [returnal-stream-reader](https://github.com/marcinjakubowski/returnal-stream-reader), which reads the HUD's numbers from a stream. SpeedrunKit reads the game instead and uses none of its code.
 
@@ -274,8 +296,8 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
   - each alt-fire: allowed, or never on any weapon (`disabled_altfires`);
   - each Disgorger: allowed, or replaced by an allowed one (`disabled_consumables`);
   - a weapon, then its alt-fire, its four tiers and one trait it never rolls: the game's own, or one of the pool by name;
-  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` show as "103 seeds"), and the other story states;
-  - the Tower part, Tower only, and the Tower's start weapon.
+  - fixed layouts on or off, each biome's seed (the game's own, SpeedrunKit 0.2.0's pick, or the seed or list the set had: Derelict Citadel's 103 fast-tower layouts in `glitched` show as "103 seeds"), the other story states, and since 0.10.0 each room's version (the game's own, or one by letter);
+  - the Tower part, Tower only, the Tower's start weapon, and its fixed layouts on or off (0.9.0: the seeds stay as the set has them; "Fixed layouts" above covers the six biomes only).
 
   A rule the page can't show by itself, such as a pool with chances (`{ ["Leech Rounds"] = 1, ["Payload Rounds"] = 0.5 }`), shows as `custom: ...` and stays as it is until you pick another value.
 
@@ -287,8 +309,8 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
 - The file is written whole, in one fixed form, 0.4 s after the last change on the page. Its header names the set it was copied from and the fingerprint of the rules as copied: the same rules always give the same file, whatever order the changes came in. You can edit it by hand like any set; `srk_apply` reads it again, and the page keeps your edit.
 
 **Checking a run's rules.** The overlay's first line shows `ui:glitched` for a `ui` that is `glitched` as copied, and `ui:glitched*` once any rule differs, with the fingerprint of `state/ui.lua` after it. A runner shares that file; anyone can load it, or hash it (FNV-1a, Windows line endings read as Unix ones), and compare the first six hex digits with the recording. An unchanged copy of a shipped set always has the same fingerprint, so a moderator doesn't even need the file. In 0.9.0 the overlay shows:
-- `ui:default` `6e4109`, `ui:glitched` `5eb215`, `ui:glitchless` `be51fe` and `ui:tower` `d08ac6` (`e454ac` in 0.8.0 and 0.8.1: since 0.9.0 the copy keeps the Tower layouts);
-- the shipped sets used as themselves keep theirs (`default` `65c862`, `glitched` `086580`, `glitchless` `869cab`, below under Overlay).
+- `ui:default` `6e4109`, `ui:glitched` `4444c2` (`5eb215` in 0.8.0 to 0.9.0: since 0.10.0 `glitched` has the boss tower's version), `ui:glitchless` `be51fe` and `ui:tower` `3cb16e` (`d08ac6` in 0.9.0 and `e454ac` in 0.8.0 and 0.8.1: since 0.9.0 the copy keeps the Tower layouts, and since 0.10.0 their switch only when it is off);
+- the shipped sets used as themselves keep theirs (`default` `65c862`, `glitched` `0cbbef`, `glitchless` `869cab`, below under Overlay).
 
   `srk_page prints` lists them in game for the sets in your `rules` folder, and `srk_status` gives the whole fingerprint and that of the rules as copied. A shipped set changed in a later version gives its copy a new fingerprint.
 
