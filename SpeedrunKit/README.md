@@ -1,6 +1,8 @@
 # SpeedrunKit
 
-Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.10.0 does five things: a rules set decides which weapon traits and alt-fires can roll and at which level, can fix the layouts of biomes 1 to 6 and the version of a room the game draws as it loads, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls, its Disgorgers and fixed layouts, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own, in a file or on SpeedrunKit's page in the game's own Settings menu.
+Speedrun tools for Returnal on PC, as one UE4SS mod. Version 0.11.0 does five things: a rules set decides which weapon traits and alt-fires can roll and at which level, can fix the layouts of biomes 1 to 6 and the version of a room the game draws as it loads, can keep only the lockdowns that come every time, and can give the Tower of Sisyphus a start weapon, its rolls, its Disgorgers and fixed layouts, offline only; and an on-screen overlay shows what you would otherwise check in the console. For practice, `srk_proficiency` starts cycles at the proficiency you choose. It ships with sets for the glitched and glitchless variants of a Modded category, and you can write your own, in a file or on SpeedrunKit's page in the game's own Settings menu.
+
+**Status of 0.11.0, 26 Dec 2026:** 0.10.0, plus: `SpeedrunKit : 0` in `mods.txt` switches the mod off, and your settings go in `Mods/mods-settings.lua`, which an update of the mod doesn't touch (below, [Install](#install)); `settings.lua` holds the shipped settings; `srk_status` says which files the settings come from. Not run in game yet.
 
 **Status of 0.10.0, 26 Dec 2026:** 0.9.0, plus room versions: a set's `rooms` names the versions a room may load, by the letters the layout viewer gives, and `glitched` makes Echoing Ruins' boss tower, the room before Hyperion, load version H (below, [Room versions](#room-versions)); the overlay hides behind the game's menus, the co-op pause menu and Settings from the title screen included; F6's notice stays 3 seconds; the Settings page has rows for the Tower's layouts and for the boss tower's version; and the fixes of two code reviews, among them the Tower's layout line from phase 3 on, a repeated seed's load, the daily challenge's latch for the Tower, the climb's kills, the overlay after a window resize, a nil in a seed list, and state files saved whole. Seen in game on 26 Dec (UE4SS.log): with `glitched`, six fresh loads of Echoing Ruins each loaded version H of the boss tower, with H's own pieces (three ledge hooks and a floater); the pieces' heights read 0 then and were fixed after. Not seen yet: the Tower from phase 2 on, the overlay under the co-op pause menu and the title screen's Settings, and the other review fixes.
 
@@ -65,11 +67,11 @@ See [RESEARCH.md](RESEARCH.md). Nothing here is called working until it has been
   - one level for every trait and the alt-fire: a fixed one, or the one for the weapon's level (since 0.7.0);
   - locked traits that unlock after one kill.
 - **The daily challenge and the Tower.** The table is never left edited. The daily challenge builds its loadout from the same table at moments of its own, so it never sees your rules. Rolls in a daily challenge are left alone, and so are rolls in the Tower, unless the set has a Tower part and the game is offline (below, "The Tower of Sisyphus"). So is every roll after a daily challenge has been started in that game session, until you restart the game.
-- **What it leaves alone.** It writes no saves or story flags. It writes files only in `state/`, which an update keeps: the overlay's run timer, and since 0.8.0 the Settings page's set `ui` and its choices (below, [The Settings page](#the-settings-page)). It never writes `settings.lua`.
+- **What it leaves alone.** It writes no saves or story flags. It writes files only in `state/`, which an update keeps: the overlay's run timer, and since 0.8.0 the Settings page's set `ui` and its choices (below, [The Settings page](#the-settings-page)). It never writes `settings.lua` or `mods-settings.lua`.
 
 ## The rules sets
 
-They are files in `rules/`. `settings.lua` picks the one used from start-up, and `srk_use NAME` switches to another in game.
+They are files in `rules/`. The `rules` setting picks the one used from start-up (`SpeedrunKit = { rules = "glitched" }` in `Mods/mods-settings.lua`; see [Install](#install)), and `srk_use NAME` switches to another in game.
 
 | Set | What it changes |
 |---|---|
@@ -199,7 +201,7 @@ The cause, read in the game's code: an unseen holder carries each third of the p
 
 ## The Tower of Sisyphus
 
-New in 0.6.0, for the runners' Tower practice: a set can have a Tower part, and the set `tower` (`rules = "tower"` in `settings.lua`, or `srk_use tower`) has one and changes nothing else. The Tower part works only while the game says it is offline:
+New in 0.6.0, for the runners' Tower practice: a set can have a Tower part, and the set `tower` (`rules = "tower"` in your `SpeedrunKit` section of `mods-settings.lua`, or `srk_use tower`) has one and changes nothing else. The Tower part works only while the game says it is offline:
 
 - **A start weapon.** The Tower's door takes your gear and hands out the default gun (RE-168). Just before it does, SpeedrunKit puts the set's `start_weapon` there, in the player and in the class defaults a restart's new player copies, so every restart inside the Tower starts with it too. Entering any biome outside the Tower puts the game's own back. The "just before" comes from a hook on `RemoveGear`, a native function, whose callback runs before it. Only if that hook isn't in, the door Blueprint's own `Interact` is hooked instead (since 0.8.1; before, it was hooked too and failed on some starts while its Blueprint was still loading, with a long error in the log). A Blueprint hook's callback runs after the function, so on its own it covers only the restarts. The technique is yakuzadeso's, from [Custom Starting Weapons](https://www.nexusmods.com/returnal/mods/54), in SpeedrunKit's own code.
 - **The set's rolls.** That gun, and every weapon you pick up in the Tower, rolls with the set's weapon picks; in `tower`, the runners' picks from their `phase3` file, at the [levels of speedrun.com's table](#trait-levels-by-the-weapons-level). Tower weapons roll from the same table as any other (RE-076).
@@ -260,9 +262,9 @@ F6 cycles the overlay through **none**, **minimal** and **extended**. The game's
   - `default`: `65c862`.
 
   Any edit to the file changes it once the file is loaded again (`srk_apply`, `srk_use` or a restart); line endings don't count. With the rules off it shows `-`.
-- **The seed popup** (0.9.0): while a rules set is on, each biome and each Tower section shows its layout's seed for 4 seconds in the game's own notification as it starts, whatever the overlay's mode: `1951375291`, or with `seed_prefix = "speedrun.com "` in settings.lua's overlay table `speedrun.com 1951375291`. The prefix is shown as written, so it carries its own separator. Each room you enter shows it too, for 3 seconds, with the room's name after a colon, without its biome's prefix and underscores: `1951375291:Combat25` for `TT_Combat_25`. So the seed is in every recording without a line of its own on screen, however a section began.
+- **The seed popup** (0.9.0): while a rules set is on, each biome and each Tower section shows its layout's seed for 4 seconds in the game's own notification as it starts, whatever the overlay's mode: `1951375291`, or with `seed_prefix = "speedrun.com "` in the `overlay` table of your settings `speedrun.com 1951375291`. The prefix is shown as written, so it carries its own separator. Each room you enter shows it too, for 3 seconds, with the room's name after a colon, without its biome's prefix and underscores: `1951375291:Combat25` for `TT_Combat_25`. So the seed is in every recording without a line of its own on screen, however a section began.
 - **The run timer** is SpeedrunKit's own clock, not an official one. It starts at each fresh cycle, except the restart that leaves the tutorial: a run from a new save is timed from its start. It splits at each of the six biomes, and keeps counting across Suspend Cycle and a relaunch, the time the game was closed included. For that it saves `state/timer.lua` at a fresh cycle and at each split. After a relaunch, the saved timer shows once the resumed cycle's time fits it; otherwise the timer shows `-` until the next fresh cycle. If you restore a profile backup or play without SpeedrunKit, delete the file: a cycle whose time happens to fit could take the old timer.
-- **Settings,** in `settings.lua`'s `overlay` table: the key, the mode at start-up, the place (`upper-right` or `upper-left` for that edge a fifth of the way down, `right` or `left` for its middle, or a corner), the font size (10 by default), the refresh rate, and since 0.9.0 `seed_prefix`, the text before the seed in its popup (one line, up to 40 characters); `under-map` centres the overlay under the game's map. A wrong value gets its default, with a warning in `srk_status`. `srk_status` also says whether the text came out left-justified and outlined.
+- **Settings,** in the `overlay` table of your `SpeedrunKit` section of `mods-settings.lua`, such as `SpeedrunKit = { overlay = { size = 12 } }`: the key, the mode at start-up, the place (`upper-right` or `upper-left` for that edge a fifth of the way down, `right` or `left` for its middle, or a corner), the font size (10 by default), the refresh rate, and since 0.9.0 `seed_prefix`, the text before the seed in its popup (one line, up to 40 characters); `under-map` centres the overlay under the game's map. A wrong value gets its default, with a warning in `srk_status`. `srk_status` also says whether the text came out left-justified and outlined.
 - **The FPS and timings at the top right** are not SpeedrunKit's. They are either the game's own Performance HUD, a game setting (`PerformanceHUDSettings` in `GameUserSettings.ini`), or the engine's `stat fps` and `stat unit` displays, which Space toggles while UE4SS's CheatManagerEnablerMod is on (RE-163). Since 0.4.5 SpeedrunKit switches that key off; to clear a display already on, type `stat fps` and `stat unit` in the console.
 - `srk_overlay [none|minimal|extended]` does the same from the console.
 
@@ -314,11 +316,11 @@ SpeedrunKit adds a category to the game's own Settings menu: **Settings, Gamepla
 
   `srk_page prints` lists them in game for the sets in your `rules` folder, and `srk_status` gives the whole fingerprint and that of the rules as copied. A shipped set changed in a later version gives its copy a new fingerprint.
 
-**What it writes,** all in `state/`, which an update keeps (it replaces the rest of the folder, `settings.lua` and `state/` aside):
+**What it writes,** all in `state/`, which an update keeps (it replaces the rest of the folder):
 - `state/ui.lua`, the set `ui`, and `state/ui-backup.lua` when a copy replaces a changed `ui`;
-- `state/page.lua`, the page's own choices: the rules set it chose last and the overlay settings changed on it. At start-up they apply over `settings.lua`, unless you edited `settings.lua` after them: then `settings.lua`'s own values are used, and `srk_status` says so. Delete `state/page.lua` to go back to `settings.lua` alone.
+- `state/page.lua`, the page's own choices: the rules set it chose last and the overlay settings changed on it. At start-up they apply over `settings.lua` and your `SpeedrunKit` section of `mods-settings.lua`, unless you changed that section after them: then the values of the two files are used, and `srk_status` says so. Delete `state/page.lua` to go back to the two files alone.
 
-The page never writes `settings.lua`, so your edits and comments there stay as they are. Each file is written to a `.tmp` file first, then moved over the old one. Nothing of the game's own settings is read or written: the game saves a Gameplay setting only from the rows its tab ties to the save game when it is made, and SpeedrunKit's rows are tied to nothing (RE-P038: no native code applies, saves or resets a row).
+The page never writes `settings.lua` or `mods-settings.lua`, so your edits and comments in `mods-settings.lua` stay as they are. Each file is written to a `.tmp` file first, then moved over the old one. Nothing of the game's own settings is read or written: the game saves a Gameplay setting only from the rows its tab ties to the save game when it is made, and SpeedrunKit's rows are tied to nothing (RE-P038: no native code applies, saves or resets a row).
 
 **Not seen in game yet:** whether the menu moves to the added category with the keyboard, a controller and the mouse. In the game's code the menu ties a category to its page by child index only and counts them anew at each move, so an added last category is moved through like the game's own (RE-P038, read in code). The game's **Restore Defaults** prompt resets the Gameplay settings only while the tab's category index is 0, GAMEPLAY's: should the index stay 0 while SpeedrunKit's page is shown, the page sets it to its own, and `srk_page` counts how often it had to. After a pop-up such as that prompt, the menu may put the focus back on a Gameplay row. To turn the page off, set `page = false` in `settings.lua`.
 
@@ -334,7 +336,13 @@ The page never writes `settings.lua`, so your edits and comments there stay as t
 1. Back up your save folder ([where it is](https://github.com/0-vortex/returnal-mods#save-folders)).
 2. Copy the `SpeedrunKit` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, the folder that holds `mods.txt`. The `enabled.txt` file inside makes UE4SS start it with the game.
 3. Put Steam in offline mode, as for every mod here.
-4. Pick the set in `Mods/SpeedrunKit/settings.lua` (`rules = "glitched"`, for example), or use `srk_use` in game.
+4. Pick the set in `Mods/mods-settings.lua`, beside `mods.txt` (create it if it isn't there), or use `srk_use` in game:
+
+   ```lua
+   SpeedrunKit = { rules = "glitched" }
+   ```
+
+   `SpeedrunKit/settings.lua` holds the shipped settings, with every name you can use; leave it as it is.
 5. Launch the game. **Wait at the title screen** until `ue4ss/UE4SS.log`, or UE4SS's own console window, shows `[SpeedrunKit] SpeedrunKit 0.2.0 loaded, rules set "…"` and `[SpeedrunKit] rules ready for the next rolls`.
    - With a set that fixes layouts, it also shows `NotifyOnNewObject /Script/Returnal.LevelGenBaseActor: true`, `hook /Script/Returnal.TouristGameState:OnBiomeChanged: true` and `layouts fixed by the set "…": 0 warnings`.
    - UE4SS takes about 2 minutes.
@@ -342,11 +350,13 @@ The page never writes `settings.lua`, so your edits and comments there stay as t
    - In the game's console, `srk_status` tells you all of it.
    - Pickups roll as soon as they appear, so weapons that appeared before the hook was in rolled with the game's own chances.
 
-To update, replace the folder but keep your `settings.lua` and the `state` folder: `state/` holds the run timer and, since 0.8.0, the Settings page's set `ui` and its choices. To uninstall, delete the folder.
+**Off.** Add the line `SpeedrunKit : 0` to `ue4ss/Mods/mods.txt`; the mod then registers nothing. Keep notes off that line: UE4SS skips a line that has a `;` anywhere in it.
+
+To update, replace the folder but keep the `state` folder: `state/` holds the run timer and, since 0.8.0, the Settings page's set `ui` and its choices. `mods.txt` and `mods-settings.lua` are outside the folder. If you changed `settings.lua` before 0.11.0, copy your values into `mods-settings.lua` first. To uninstall, delete the folder.
 
 ## Your own rules set
 
-Copy `rules/template.lua` to a new name in `rules/`, such as `rules/mine.lua`, and uncomment what you want. Then type `srk_use mine` in the console, or put `rules = "mine"` in `settings.lua`. After an edit, `srk_apply` reads the file again, and the new rules apply from the next roll. In short:
+Copy `rules/template.lua` to a new name in `rules/`, such as `rules/mine.lua`, and uncomment what you want. Then type `srk_use mine` in the console, or put `SpeedrunKit = { rules = "mine" }` in `Mods/mods-settings.lua`. After an edit, `srk_apply` reads the file again, and the new rules apply from the next roll. In short:
 
 ```lua
 weapons = {

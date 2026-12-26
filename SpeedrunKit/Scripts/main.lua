@@ -19,8 +19,8 @@
 -- Settings page's set ui and choices (state/ui.lua, state/ui-backup.lua, state/page.lua; 0.8.0).
 --
 --   srk_status     rules set, switches, what each weapon's roll will use, and what the last rolls did
---   srk_use NAME   use the rules set rules/NAME.lua until the game is restarted (settings.lua picks
---                  the set at start-up: "default", "glitched", "glitchless", or one of your own)
+--   srk_use NAME   use the rules set rules/NAME.lua until the game is restarted (at start-up the
+--                  set is mods-settings.lua's or settings.lua's: "default", "glitched", "glitchless", or yours)
 --   srk_apply      read the rules set's file again
 --   srk_off        the game's own rolls until srk_apply, srk_use or a restart
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
@@ -35,6 +35,7 @@
 -- game's code (RE-101 to RE-104, RE-143 to RE-147) and UE4SS's docs.
 -- Research: returnal-mods/SpeedrunKit/RESEARCH.md; returnal-save-editor research/reverse-engineering.
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
 local UEHelpers = require("UEHelpers")
 
 local TAG = "[SpeedrunKit]"
@@ -172,7 +173,8 @@ local Menu = (function()
                 if Name == "ui" or Name == "ui-backup" then return "state/" .. Name .. ".lua" end
                 return "rules/" .. tostring(Name) .. ".lua"
             end,
-            Effective = function(S) return type(S) == "table" and S or {}, false end },
+            Effective = function(S) return type(S) == "table" and S or {}, false end,
+            SectionText = function() return "" end },
         Start = function() end, StatusLines = function(Line) Line("Settings page: not loaded: " .. tostring(Err)) end,
     }
 end)()
@@ -258,29 +260,37 @@ function Actions.Write(Relative, Text)
         .. ((Had and not Back) and ("; the old file is kept as " .. Aside) or "")
 end
 
--- The set named in settings.lua, or "default"; the Settings page's choice (state/page.lua) wins, unless
--- settings.lua was changed by hand after it (srk_ui's Effective).
+-- settings.lua, the shipped settings, with the SpeedrunKit section of Mods/mods-settings.lua over them
+-- (mods_switch); LoadTable's error and path for settings.lua; the section's text, for srk_ui's Effective;
+-- mods_switch's warnings; and the section (nil when none is in effect).
+function Actions.Settings()
+    local Shipped, Err, SettingsPath = LoadTable("settings.lua")
+    local Settings, Warnings, Section = Load("mods_switch").Settings(Shipped)
+    return Settings, Err, SettingsPath, Menu.UI.SectionText(Section), Warnings, Section
+end
+
+-- The set named in the settings (Actions.Settings), or "default"; the Settings page's choice (state/page.lua)
+-- wins, unless mods-settings.lua's SpeedrunKit section was changed after it (srk_ui's Effective).
 local function StartSet()
-    local Settings, Err, SettingsPath = LoadTable("settings.lua")
-    if not Settings then
-        Out(nil, tostring(Err) .. "; using the rules set \"default\"")
-        return "default"
-    end
+    local Settings, Err, _, SectionText, Warnings = Actions.Settings()
+    for _, Warning in ipairs(Warnings) do Out(nil, Warning) end
+    if Err then Out(nil, tostring(Err) .. (Settings and "" or "; using the rules set \"default\"")) end
+    if not Settings then return "default" end
     local Page = LoadTable(Menu.UI.PAGE)
-    local OkPage, Effective, FromPage = pcall(Menu.UI.Effective, Settings, FileText(SettingsPath), Page)
+    local OkPage, Effective, FromPage = pcall(Menu.UI.Effective, Settings, SectionText, Page)
     if OkPage then
         Menu.fromPage = Page ~= nil and FromPage or nil
         if FromPage and Effective.rules ~= Settings.rules then
             Out(nil, "the rules set \"" .. tostring(Effective.rules) .. "\" from the Settings page (" .. Menu.UI.PAGE .. ")")
         elseif Page and not FromPage then
-            Out(nil, "settings.lua was changed after the Settings page's last change, so its own rules set and overlay are used ("
+            Out(nil, "mods-settings.lua's SpeedrunKit section was changed after the Settings page's last change, so it is used ("
                 .. Menu.UI.PAGE .. " is left as it was)")
         end
         Settings = Effective
     end
     if Settings.rules == nil then return "default" end
     if not ValidSetName(Settings.rules) then
-        Out(nil, "settings.lua: rules must be the name of a file in the rules folder, not " .. tostring(Settings.rules)
+        Out(nil, "the rules setting must be the name of a file in the rules folder, not " .. tostring(Settings.rules)
             .. "; using the rules set \"default\"")
         return "default"
     end
@@ -2368,11 +2378,11 @@ local function AtTick(F)
     ExecuteInGameThread(F)
 end
 
--- settings.lua's overlay table; the key is checked against UE4SS's Key table.
+-- The settings' overlay table; the key is checked against UE4SS's Key table.
 local function ReadOverlaySettings()
-    local Settings, _, SettingsPath = LoadTable("settings.lua")
-    local OkPage, Effective = pcall(Menu.UI.Effective, Settings, FileText(SettingsPath), (LoadTable(Menu.UI.PAGE)))
-    if OkPage then Settings = Effective end -- the Settings page's overlay settings (state/page.lua) over settings.lua's
+    local Settings, _, _, SectionText = Actions.Settings()
+    local OkPage, Effective = pcall(Menu.UI.Effective, Settings, SectionText, (LoadTable(Menu.UI.PAGE)))
+    if OkPage then Settings = Effective end -- the Settings page's overlay settings (state/page.lua) over those
     local S, W = Overlay.Settings(type(Settings) == "table" and Settings.overlay or nil)
     if Key[S.key] == nil then
         W[#W + 1] = string.format("overlay.key %q is not a key name; F6 is used", tostring(S.key))
@@ -3180,7 +3190,7 @@ function Layout.Notify(Text, Seconds)
     end)
 end
 
--- A layout's seed in that notification, after settings.lua's overlay.seed_prefix (the user, 25 Dec 2026:
+-- A layout's seed in that notification, after the settings' overlay.seed_prefix (the user, 25 Dec 2026:
 -- "{prefix}{seed}", such as "speedrun.com 1951375291"; nothing before it by default).
 function Layout.NotifySeed(Seed)
     Layout.Notify((View.settings.seed_prefix or "") .. tostring(Seed))
@@ -3633,6 +3643,24 @@ local function Status(Ar)
             and (", shown as " .. State.label .. (State.uiMeta and State.uiMeta.copy and ("; its copy's rules print "
                 .. State.uiMeta.copy) or "")) or "")
         .. (State.rulesError and (" (" .. State.rulesError .. ")") or ""))
+    -- Which files the settings come from, as they are read now.
+    local function Keys(Table)
+        local List = {}
+        for K in pairs(Table) do List[#List + 1] = tostring(K) end
+        table.sort(List)
+        return table.concat(List, ", ")
+    end
+    local From = "settings: from settings.lua"
+    local _, _, _, _, _, Section = Actions.Settings()
+    if Section and next(Section) ~= nil then From = From .. ", mods-settings.lua (" .. Keys(Section) .. ")" end
+    local _, FromPage, Page = Actions.Saved()
+    if FromPage then
+        local Chosen = {}
+        if type(Page.rules) == "string" then Chosen.rules = true end
+        if type(Page.overlay) == "table" and next(Page.overlay) ~= nil then Chosen.overlay = true end
+        if next(Chosen) ~= nil then From = From .. ", the Settings page (" .. Keys(Chosen) .. ")" end
+    end
+    Out(Ar, From)
     Menu.StatusLines(function(Line) Out(Ar, Line) end)
     Out(Ar, "practice start: " .. (Practice.level and ("proficiency " .. Practice.level .. " (srk_proficiency off ends it)") or "off"))
     Out(Ar, "roll hook: " .. (HookDone and "registered" or "not registered yet (it registers when you spawn)")
@@ -3740,10 +3768,12 @@ local function SelfTest(Ar)
         Out(Ar, "self-test: the Tower's layout table could not be loaded: " .. tostring(TowerLayoutTable))
         TowerLayoutTable = nil
     end
+    local OkSwitch, Switch = pcall(Load, "mods_switch")
+    if not OkSwitch then Out(Ar, "self-test: mods_switch could not be loaded: " .. tostring(Switch)) end
     local Folder, Sep = ModFolder()
     local EpochText = Folder and FileText(Folder .. Sep .. "Scripts" .. Sep .. "~srk_tz.dat.bak") or nil
     local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis,
-        TowerLayoutTable, EpochText)
+        TowerLayoutTable, EpochText, OkSwitch and Switch or nil)
     -- srk_ui's: the rules set "ui" and the Settings page's rows (0.8.0).
     local OkUi, UiPassed, UiFailed = pcall(function()
         return Load("srk_ui_tests")(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Overlay, Menu.UI)
@@ -3820,19 +3850,19 @@ end
 function Actions.Mode(Mode) SetMode(Mode) end
 
 
--- The settings in effect for the next start: settings.lua's with the Settings page's choices over them
--- (srk_ui's Effective), and whether they are; state/page.lua's table; settings.lua's text.
+-- The settings in effect for the next start: Actions.Settings' with the Settings page's choices over them
+-- (srk_ui's Effective), and whether they are; state/page.lua's table; the section's text.
 function Actions.Saved()
-    local Settings, _, SettingsPath = LoadTable("settings.lua")
-    local Text = FileText(SettingsPath)
+    local Settings, _, _, Text = Actions.Settings()
     local Page = LoadTable(Menu.UI.PAGE)
     local Effective, FromPage = Menu.UI.Effective(Settings, Text, Page)
     return Effective, FromPage, Page, Text
 end
 
 -- The page's choices kept in state/page.lua, with Changes: { rules = name } or { overlay = { name = value } }.
--- settings.lua is not written. When it was changed by hand since the page's last change, the page's older
--- choices go and its own values stand, but for these Changes.
+-- settings.lua and mods-settings.lua are not written. When the SpeedrunKit section of mods-settings.lua was
+-- changed since the page's last change, the page's older choices go and the files' values stand, but for these
+-- Changes.
 function Actions.Save(Changes)
     local _, FromPage, Page, Text = Actions.Saved()
     local New = (FromPage and type(Page) == "table") and Page or {}
@@ -4127,7 +4157,7 @@ end)
 Out(nil, "NotifyOnNewObject " .. GENERATOR_CLASS .. ": " .. tostring(OkNotify) .. (OkNotify and "" or (" " .. tostring(ErrNotify))))
 NotifyDone = OkNotify
 
--- The overlay's key (settings.lua; F6 by default) cycles none, minimal, extended. The overlay's steps
+-- The overlay's key (the settings' overlay.key; F6 by default) cycles none, minimal, extended. The overlay's steps
 -- here are in pcall, so none of them can stop the rules and layouts below from starting.
 local OkSettings, ErrSettings = pcall(ReadOverlaySettings)
 if not OkSettings then Out(nil, "overlay settings: " .. tostring(ErrSettings) .. "; the defaults are used") end

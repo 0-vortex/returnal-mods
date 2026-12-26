@@ -15,7 +15,8 @@ local EpochFile = io.open("Scripts/~srk_tz.dat.bak", "rb")
 local EpochText = EpochFile and EpochFile:read("a") or nil
 if EpochFile then EpochFile:close() end
 local Passed, Failed = require("srk_tests")(Core, print, Sets, Seeds, require("srk_layouts"), Overlay,
-    require("srk_lockdowns"), require("srk_nemesis"), require("srk_tower_layouts"), EpochText)
+    require("srk_lockdowns"), require("srk_nemesis"), require("srk_tower_layouts"), EpochText,
+    require("mods_switch"))
 print(string.format("srk_tests: %d passed, %d failed", Passed, Failed))
 
 local HasUi = pcall(require, "srk_ui")

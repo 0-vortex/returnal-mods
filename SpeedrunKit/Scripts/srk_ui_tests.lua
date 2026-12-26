@@ -244,6 +244,19 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     -- Where the page keeps things: state/, which updates keep.
     Check("ui in state/", UI.SetPath("ui") == "state/ui.lua" and UI.SetPath("ui-backup") == "state/ui-backup.lua")
     Check("the shipped sets in rules/", UI.SetPath("glitched") == "rules/glitched.lua")
+    -- mods-settings.lua's SpeedrunKit section (0.11.0): its text stands where settings.lua's did.
+    do
+    Check("the section's text", UI.SectionText(nil) == ""
+        and UI.SectionText({ rules = "glitched" }) ~= UI.SectionText({ rules = "tower" })
+        and UI.SectionText({ rules = "glitched", overlay = { key = "F7", size = 12 } })
+            == UI.SectionText({ overlay = { size = 12, key = "F7" }, rules = "glitched" }))
+    local Seen = UI.SectionText({ rules = "glitched" })
+    local Chosen = { rules = "tower", settings = Overlay.RulesFingerprint(Seen) }
+    local E4, Applies4 = UI.Effective({ rules = "glitched" }, Seen, Chosen)
+    Check("the page over the section it saw", Applies4 and E4.rules == "tower", E4.rules)
+    local E5, Applies5 = UI.Effective({ rules = "glitchless" }, UI.SectionText({ rules = "glitchless" }), Chosen)
+    Check("a section changed after the page wins", not Applies5 and E5.rules == "glitchless", E5.rules)
+    end
     local SettingsText = "return { rules = \"glitchless\" }\n"
     local Mine = { rules = "glitchless" }
     local Page = Load(UI.PageText({ rules = "ui", overlay = { size = 14 }, settings = Overlay.RulesFingerprint(SettingsText) }))

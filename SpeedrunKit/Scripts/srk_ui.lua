@@ -426,10 +426,11 @@ function UI.CopyOf(Rules, Name, Text)
 end
 
 -- Where the page keeps things --------------------------------------------------------------------
--- An update of SpeedrunKit replaces its folder but keeps settings.lua and state/, so the page writes only
--- into state/: the set ui (state/ui.lua), the ui a template copy replaced (state/ui-backup.lua), and its own
+-- An update of SpeedrunKit replaces its folder but keeps state/, and Mods/mods-settings.lua is outside it,
+-- so the page writes only into state/: the set ui (state/ui.lua), the ui a template copy replaced
+-- (state/ui-backup.lua), and its own
 -- choices (state/page.lua): the rules set it chose last and the overlay settings changed on it. It never
--- writes settings.lua, the file you edit.
+-- writes settings.lua (the shipped settings) or mods-settings.lua (yours).
 
 UI.PAGE = "state/page.lua"
 
@@ -445,11 +446,18 @@ local function Plain(Settings)
     return (Settings.rules == nil or Settings.rules == "default") and Settings.overlay == nil
 end
 
--- The settings SpeedrunKit starts with: settings.lua's (Settings, read from SettingsText) with the page's
--- choices (Page, state/page.lua's table) over them, unless settings.lua was changed by hand after the
--- page's last change: the page keeps settings.lua's fingerprint as it was then. A settings.lua at its plain
--- values, as an update may ship it, takes the page's choices too. Returns the table and whether the page's
--- choices are in it.
+-- The text of mods-settings.lua's SpeedrunKit section, "" for none: its keys sorted, so the same section
+-- always gives the same text, whatever the file's order, comments and spacing.
+function UI.SectionText(Section)
+    if Section == nil then return "" end
+    return Inline(Section)
+end
+
+-- The settings SpeedrunKit starts with: Settings (settings.lua's with mods-settings.lua's SpeedrunKit
+-- section over them) with the page's choices (Page, state/page.lua's table) over them, unless the section
+-- (SettingsText, UI.SectionText's) was changed after the page's last change: the page keeps the section's
+-- fingerprint as it was then. Settings at their plain values, as they are shipped, take the page's choices
+-- too. Returns the table and whether the page's choices are in it.
 function UI.Effective(Settings, SettingsText, Page)
     local S = Copy(type(Settings) == "table" and Settings or {})
     if type(Page) ~= "table" then return S, false end
@@ -462,15 +470,17 @@ function UI.Effective(Settings, SettingsText, Page)
     return S, true
 end
 
--- state/page.lua's text: the page's choices, with settings.lua's fingerprint when they were made.
+-- state/page.lua's text: the page's choices, with the fingerprint of mods-settings.lua's SpeedrunKit section
+-- when they were made.
 function UI.PageText(Page)
     local Parts = {}
     if Page.rules ~= nil then Parts[#Parts + 1] = "rules = " .. Inline(Page.rules) end
     if type(Page.overlay) == "table" and next(Page.overlay) ~= nil then Parts[#Parts + 1] = "overlay = " .. Inline(Page.overlay) end
     if Page.settings ~= nil then Parts[#Parts + 1] = "settings = " .. Inline(Page.settings) end
     return "-- SpeedrunKit's Settings page: the rules set it chose last and the overlay settings changed on it. They\n"
-        .. "-- apply over settings.lua at start-up, unless settings.lua was changed by hand after this was written\n"
-        .. "-- (settings is its fingerprint then). Delete this file to go back to settings.lua alone.\n"
+        .. "-- apply at start-up over settings.lua and mods-settings.lua, unless the SpeedrunKit section of\n"
+        .. "-- mods-settings.lua was changed after this was written (settings is its fingerprint then). Delete this\n"
+        .. "-- file to go back to those two alone.\n"
         .. "return { " .. table.concat(Parts, ", ") .. " }\n"
 end
 
