@@ -1120,6 +1120,31 @@ if Scenario == "guest" then
     Fake.Run(2.5)
     Check("a hello that can't be read counts as another version", Game()
         and Logged("the partner runs TowerCoop ?, this PC " .. Version) ~= nil)
+    -- share_log off keeps the log lines back, never the hello or its answer: the versions are checked either way.
+    FromHost(9, "hello", CoreSim.HelloText(Version, "host", "follow=on scoring=none"))
+    Fake.Run(2.5)
+    EditSettings("share_log = true", "share_log = false")
+    Fake.Command("redux_coop reload")
+    local SentBefore = #LogLines(W.signals)
+    local function SentSince(Kind)
+        local Now = LogLines(W.signals)
+        for i = SentBefore + 1, #Now do
+            if Now[i].kind == Kind then return Now[i] end
+        end
+        return nil
+    end
+    Other.PlayerState = Fake.Class("TouristPlayerState", nil, { GetPlayerName = function() return "Partner" end }).Make(Other)
+    Fake.Command("redux_coop mark not for the partner")
+    Fake.Run(2.5)
+    Check("share_log off: this PC's hello still goes to the partner", SentSince("hello") ~= nil)
+    Check("and no log line does", SentSince("mark") == nil and SentSince("snap") == nil and SentSince("event") == nil)
+    Fake.Run(6)
+    FromHost(1, "hello", CoreSim.HelloText("0.0.1", "host", "follow=on"))
+    Fake.Run(2.5)
+    Check("share_log off: a mismatched hello still switches the co-op parts off", Game() and EM.Interactable.__local == true)
+    Check("and is answered", SentSince("helloback") ~= nil)
+    EditSettings("share_log = false", "share_log = true")
+    Fake.Command("redux_coop reload")
 elseif Scenario == "host" then
     Check("the local controller, not the guest's", Logged("this PC is host") ~= nil)
     -- One-sided testing (0.6.0): the guest's lines come with the relay, a different version pointed out.

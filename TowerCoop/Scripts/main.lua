@@ -2814,9 +2814,10 @@ local Marks = { n = 0 }
 
 local function IsHello(Kind) return Kind == "hello" or Kind == "helloback" end
 
--- Queued for the partner, the oldest line dropped past 50 (never a hello).
+-- Queued for the partner, the oldest line dropped past 50 (never a hello). share_log off keeps the log lines
+-- back, not the hellos: the versions are checked either way (0.10.0).
 Share = function(Kind, Text, First)
-    if not Set.share_log then return end
+    if not (Set.share_log or IsHello(Kind)) then return end
     if #Shared.out >= 50 then
         local Drop = 1
         while Shared.out[Drop] and IsHello(Shared.out[Drop].kind) do Drop = Drop + 1 end
@@ -2945,7 +2946,7 @@ local function FlushInbox(Now, PC)
                 Event("the partner runs TowerCoop " .. Core.VERSION .. " too: the co-op parts are on again")
             end
             -- Their side saw a new partner and this one did not (a level load on one PC only): answered once.
-            if D.kind == "hello" and Set.share_log and (Hello.sentAt == nil or Now - Hello.sentAt > HELLO_ANSWER_SECONDS) then
+            if D.kind == "hello" and (Hello.sentAt == nil or Now - Hello.sentAt > HELLO_ANSWER_SECONDS) then
                 SendHello(Now, "helloback")
             end
         else
@@ -2968,8 +2969,8 @@ local function HelloTick(Now, PC, Other)
         Hello.key, Hello.psObj, Hello.psName, Hello.since, Hello.got, Hello.heard, Hello.sentAt, Hello.warned =
             Key, PS, NameOf(PS), Now, nil, false, nil, false
         Shared.lastSeq = nil
-        if Set.share_log then SendHello(Now, "hello") end
-    elseif Set.share_log and Hello.pending and not Hello.queued then
+        SendHello(Now, "hello")
+    elseif Hello.pending and not Hello.queued then
         SendHello(Now, Hello.pending) -- its queue was emptied while the partner was away a moment
     end
     -- The same partner back after a moment away says no new hello: the one heard from them still counts.
