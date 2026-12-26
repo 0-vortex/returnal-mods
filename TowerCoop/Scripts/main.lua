@@ -2943,7 +2943,9 @@ end
 --   a partner at any point has its PlayMode emptied. The end then skips the play mode's end: no final
 --   score, no submit, nothing half-sent, no record;
 -- * with coop_scoring "none", a climb that begins in co-op has its PlayMode emptied right after the begin.
---   It never ticks either: no score on the HUD, no local best, none of the tick's flags.
+--   It never ticks either: no score on the HUD, no local best, none of the tick's flags;
+-- * while the end's hook is not in (the game refused it), nothing would empty it at the end, so a co-op climb loses
+--   its PlayMode as with "none", whatever coop_scoring says (0.10.0, the poll).
 -- An emptied play mode is still bound to its handlers until it is collected (RE-P054), so a garbage
 -- collection follows at once and the log says whether it is gone.
 
@@ -3450,11 +3452,19 @@ local function Poll()
     if G.inTower and InCoopNow() and not Board.ended then
         if not Board.coop and Valid(PlayMode(PC)) then Event("leaderboard: a partner in this climb: it will send nothing when it ends") end
         Board.coop = true
-        -- No score at all in co-op: a climb a partner joins half-way loses its play mode from then on too.
-        if NoScoreHere() and Valid(PlayMode(PC)) then
-            EmptyPlayMode(TowerManager(PC), NoScoreWhy("a partner in this climb: no score from here"))
+        -- No score at all in co-op: a climb a partner joins half-way loses its play mode from then on too. Without the
+        -- end's hook nothing would empty it at the climb's end, so then it goes at once whatever coop_scoring says
+        -- (0.10.0): the stop holds in every case.
+        local NoHook = not Board.hooked["end"]
+        if (NoScoreHere() or NoHook) and Valid(PlayMode(PC)) then
+            EmptyPlayMode(TowerManager(PC), NoScoreHere() and NoScoreWhy("a partner in this climb: no score from here")
+                or "the leaderboard stop's hook is not in: no score in co-op")
         end
-        if not (Board.hooked["end"]) then Once("board-hooks", "the leaderboard stop is NOT in (its hook failed): this co-op climb may send its score") end
+        if NoHook and not G.once["board-hooks"] then
+            Once("board-hooks", "the leaderboard stop's hook is NOT in (its hook failed): a co-op climb loses its play mode while the "
+                .. "partner is here, so it has no score to send; the hook is tried again at each pawn restart")
+            Notify(PC, "the leaderboard stop's hook is not in: no score in co-op")
+        end
     end
     if G.inTower then StatsTick(Now, PC, Other) end
     PanelTick(Now, PC)

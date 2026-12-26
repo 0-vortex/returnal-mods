@@ -544,13 +544,15 @@ end
 W.refuse = {}
 W.hookTakes = {} -- path -> the seconds a RegisterHook of it takes here: UE4SS looks the function up by its path
 local ENTER_HOOK = GAME .. "Blueprints/BP_BiomeEnterTrigger.BP_BiomeEnterTrigger_C:FinalizeBiomeTransition_Internal"
+local END_HOOK = "/Script/Returnal.TimelessTowerManager:EndTimelessTower" -- the leaderboard stop's end
 local FakeRegisterHook = RegisterHook
 rawset(_G, "RegisterHook", function(Path, ...)
     if W.refuse[Path] then error("UFunction::Func: 0x0, the class is still loading", 0) end
     if W.hookTakes[Path] then Fake.now = Fake.now + W.hookTakes[Path] end
     return FakeRegisterHook(Path, ...)
 end)
-if Scenario == "gates" then W.refuse[ENTER_HOOK] = true end
+-- In the gates scenario the leaderboard stop's end hook is refused too, until a pawn restart late in it (0.10.0).
+if Scenario == "gates" then W.refuse[ENTER_HOOK], W.refuse[END_HOOK] = true, true end
 local Chunk, Err = loadfile(Root .. "/Scripts/main.lua")
 Check("main.lua loads", Chunk ~= nil, Err)
 local Ok, RunErr = pcall(Chunk)
@@ -2169,6 +2171,28 @@ elseif Scenario == "gates" then
     rawset(Gate2b, "__alive", false)
     Fake.Run(2.5)
     Check("and its tether trigger goes with it", T2b ~= nil and rawget(T2b, "__alive") == false)
+    -- The leaderboard stop's end hook refused since the start (0.10.0, the final review's I4): nothing would empty a
+    -- co-op climb's play mode at its end, so under "display" too it goes at once, and a notice says so once.
+    local Unhooked = BeginClimb()
+    Fake.Run(2.5)
+    local function Noticed(Text)
+        local N = 0
+        for _, Notice in ipairs(W.notices) do if Notice:find(Text, 1, true) then N = N + 1 end end
+        return N
+    end
+    Check("its end hook refused: a co-op climb under \"display\" loses its play mode at once (0.10.0)",
+        rawget(TowerManager, "PlayMode") == nil and rawget(Unhooked, "__alive") == false
+        and Logged("leaderboard: the leaderboard stop's hook is not in: no score in co-op; the play mode is gone") ~= nil,
+        Logged("leaderboard:"))
+    Check("and a notice says so, once", Noticed("the leaderboard stop's hook is not in") == 1, Noticed("the leaderboard stop's hook is not in"))
+    -- The hook goes in at the next pawn restart; that climb's end has no play mode to send.
+    W.refuse[END_HOOK] = nil
+    Fire("/Script/Engine.PlayerController:ClientRestart", Param(PC))
+    Fake.Run(0.1)
+    Check("the end hook goes in at the next pawn restart", Logged("hook " .. END_HOOK .. ": true") ~= nil)
+    EndClimb()
+    Check("and that climb's end sends nothing", W.submitted == false)
+    Fake.Run(1)
     -- Off the leaderboard, coop_scoring "display": the play mode stays through the climb, and goes at its end.
     local Shown = BeginClimb()
     Fake.Run(1)
