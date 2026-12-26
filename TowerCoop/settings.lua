@@ -117,7 +117,7 @@ return {
     partner_suit = 2,
 
     -- 0.6.0, both PCs: testing from one side (README, "Reading the logs").
-    share_log = true,       -- send this PC's events, marks, snapshots and activity to the partner's log (the hello always goes)
+    share_log = true,       -- send this PC's events, marks, snapshots and activity to the partner's log (the hello always goes, and a partner showing no TowerCoop is warned of either way)
     log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder
     snapshot_s = 15,        -- a snapshot of both players every this many seconds, in co-op or in the Tower
     mark_key = "F8",        -- press to put "MARK n" in both PCs' logs; `redux_coop mark <note>` adds a note

@@ -3211,7 +3211,8 @@ local function FlushInbox(Now, PC)
 end
 
 -- The hello: once per partner, and a warning when nothing comes from their TowerCoop. A partner whose
--- player state isn't here yet is waited for.
+-- player state isn't here yet is waited for. Both go whatever share_log says: the warning, like the hello, is a
+-- safety part (a host without TowerCoop sends its climb's score), not a log preference (0.10.0).
 local function HelloTick(Now, PC, Other)
     -- The partner's player state gone is a new partner next time, even at the same address.
     if Hello.psObj ~= nil and not StillIs(Hello.psObj, Hello.psName) then Hello.key, Hello.psObj, Hello.psName = nil, nil, nil end
@@ -3229,7 +3230,7 @@ local function HelloTick(Now, PC, Other)
     end
     -- The same partner back after a moment away says no new hello: the one heard from them still counts.
     if Hello.got and Hello.got.version ~= Core.VERSION then Hello.Mismatch(Hello.got.version, PC) end
-    if Set.share_log and not Hello.heard and not Hello.warned and Now - Hello.since >= Core.HELLO_WAIT_SECONDS then
+    if not Hello.heard and not Hello.warned and Now - Hello.since >= Core.HELLO_WAIT_SECONDS then
         Hello.warned = true
         local Host = G.role == "guest"
         Event("the partner shows no TowerCoop (no line from it in " .. Core.HELLO_WAIT_SECONDS .. " s: none, a version before "

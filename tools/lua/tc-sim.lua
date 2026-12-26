@@ -1316,6 +1316,15 @@ if Scenario == "guest" then
     Fake.Run(2.5)
     Check("share_log off: this PC's hello still goes to the partner", SentSince("hello") ~= nil)
     Check("and no log line does", SentSince("mark") == nil and SentSince("snap") == nil and SentSince("event") == nil)
+    -- Nothing from this new partner's TowerCoop: the warning comes with share_log off too, a safety part as the hello
+    -- is (0.10.0, the final review's I3).
+    local Warned = Count("the partner shows no TowerCoop") -- this partner was seen at the 2.5 s above's first poll
+    Fake.Run(40)
+    Check("share_log off: the warning waits its 45 s", Count("the partner shows no TowerCoop") == Warned)
+    Fake.Run(4)
+    Check("share_log off: a partner who shows no TowerCoop is still warned of, with the leaderboard",
+        Count("the partner shows no TowerCoop") == Warned + 1 and Count("their climb is NOT kept off the leaderboard") == Warned + 1,
+        Count("the partner shows no TowerCoop") - Warned)
     Fake.Run(6)
     FromHost(1, "hello", CoreSim.HelloText(Later, "host", "follow=on"))
     Fake.Run(2.5)
