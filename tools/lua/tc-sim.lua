@@ -165,6 +165,10 @@ local function Pawn(Name, Pos, Role)
     P.SafeLocationComponent = Fake.Class("SafeLocationComponent", nil, {
         GetSafeLocation = function(Self) return Self.__safe end,
         SetSafeLocationAndRotationWithoutAuthority = function(Self, L) Self.__safe = { X = L.X, Y = L.Y, Z = L.Z } end,
+        -- The host's own setter, on the host's copy (RE-P073).
+        SetSafeLocationAndRotation = function(Self, L)
+            Self.__safe, Self.__hostSet = { X = L.X, Y = L.Y, Z = L.Z }, (Self.__hostSet or 0) + 1
+        end,
     }).Make(P)
     P.SafeLocationComponent.__safe = { X = Pos.X, Y = Pos.Y, Z = Pos.Z }
     P.CapsuleComponent = Fake.Class("CapsuleComponent", nil, { GetScaledCapsuleHalfHeight = function() return 90 end }).Make(P)
@@ -736,20 +740,31 @@ if Scenario == "guest" then
     BeginPlay(Stuck)
     Fake.Run(0.3)
     Check("a portal still there after its removal can't be entered or seen", Stuck.__collision == false and Stuck.__hidden == true
-        and Logged("is still there after its removal was asked on this PC (it may be going); its collision and look are off") ~= nil)
+        and Logged("a Pylioid portal still there after its removal on this PC (role nil); its collision and look are off") ~= nil,
+        Logged("a Pylioid portal still"))
     Fake.Run(2)
-    Check("and is not tried again", Count("a Pylioid portal is still there") == 1)
-    -- The host's portal, sent to this PC (a role other than authority here): the engine lets only the host remove it,
-    -- so it is not asked, and made harmless (0.9.7: every portal of the fourth two-player run).
+    Check("and is not tried again", Count("a Pylioid portal still there") == 1)
+    -- A role the engine refuses a removal for (1 or 2; RE-P072 expects 3 on the guest's own portal): not asked, made
+    -- harmless, and the role logged.
     rawget(Stuck, "__methods").K2_DestroyActor = function(Self) Self.__destroyAsked = true end
-    local Theirs = PortalClass.Make(nil)
-    Theirs.Role = 1
-    BeginPlay(Theirs)
+    local Refused = PortalClass.Make(nil)
+    Refused.Role = 1
+    BeginPlay(Refused)
     Fake.Run(0.3)
-    Check("the host's portal on the guest's PC: not removed (only the host's PC may), its collision and look off",
-        Theirs.__destroyAsked == nil and Theirs.__collision == false and Theirs.__hidden == true
-        and Logged("a Pylioid portal is the host's (role 1 here): only the host's PC may remove it; its collision and look are off") ~= nil,
-        Logged("a Pylioid portal is the host's"))
+    Check("a portal with role 1: no removal asked, its collision and look off, its role logged",
+        Refused.__destroyAsked == nil and Refused.__collision == false and Refused.__hidden == true
+        and Logged("a Pylioid portal with role 1 here, which the engine does not let this PC remove; its collision and look are off") ~= nil,
+        Logged("a Pylioid portal with role"))
+    -- The guest's own portal (role 3) being destroyed, which UE4SS's IsValid still calls valid: removed, by the engine's
+    -- own IsActorBeingDestroyed (0.9.8; 0.9.6's check misreported every removal of the fourth run).
+    rawget(Stuck, "__methods").K2_DestroyActor = function(Self) Self.__going = true end
+    rawget(Stuck, "__methods").IsActorBeingDestroyed = function(Self) return Self.__going == true end
+    local Going = PortalClass.Make(nil)
+    Going.Role = 3
+    BeginPlay(Going)
+    Fake.Run(0.3)
+    Check("the guest's own portal being destroyed counts as removed", Going.__going == true and Going.__collision == nil
+        and Logged("a Pylioid portal removed on this PC (role 3)") ~= nil, Logged("a Pylioid portal removed"))
     -- A screen left black by an instant transition whose end was skipped, and the ride's hold left on (ride_held
     -- is on here): lifted 8 s after nothing runs any more (0.9.6).
     W.screenIn = 0
@@ -806,7 +821,8 @@ if Scenario == "guest" then
         Logged("boss: Algos is dead on this PC (health 400 of 1000, WasBossEverFullyAlive false, DeathTime -1)") ~= nil)
     Fake.Run(4.5)
     Check("then open on the guest's PC: his copy is not ticked (DeathTime -1)", RoomScript.__opened == 1
-        and Logged("boss: the room's doors opened on this PC, 5 s after the death (his copy is not ticked: DeathTime -1)") ~= nil)
+        and Logged("boss: the room's doors opened on this PC, 5 s after the death (DeathTime -1: his copy does not tick)") ~= nil,
+        Logged("boss: the room's doors"))
     Fake.Run(4)
     Check("and only once", RoomScript.__opened == 1)
     -- His room shown again (a later section's fight): a fresh begin play, shown and opened again (0.9.6).
@@ -830,8 +846,8 @@ if Scenario == "guest" then
     Fake.Run(2)
     RoomScript.__tick = true -- the game's own OpenLevelDoor
     Fake.Run(8)
-    Check("a ticked copy whose doors the game opened: not opened twice", RoomScript.__opened == 2
-        and Logged("boss: the room's doors were opened by the game itself on this PC (his copy is ticked)") ~= nil)
+    Check("doors open already (the room script ticks): not opened twice", RoomScript.__opened == 2
+        and Logged("boss: the room's doors were open already on this PC (its room script ticks)") ~= nil)
     -- Ticked, but the doors still shut 5 s after the death, as all five fights of the fourth two-player run had them
     -- at 9 s: opened then (0.9.7).
     Boss.BossState, BossHealth.bIsAlive, RoomScript.__tick, Boss.DeathTime = 0, true, false, -1
@@ -844,7 +860,7 @@ if Scenario == "guest" then
     Check("a ticked copy's shut doors: not before 5 s", RoomScript.__opened == 2, RoomScript.__opened)
     Fake.Run(5)
     Check("then opened", RoomScript.__opened == 3
-        and Logged("5 s after the death (his copy is ticked, but they were still shut)") ~= nil, RoomScript.__opened)
+        and Logged("5 s after the death (DeathTime 912.5: his copy ticks)") ~= nil, RoomScript.__opened)
     Check("no search of the game's objects through all of it (0.9.6)", #Fake.searches == SearchesAtStart, SearchNames(SearchesAtStart))
     Check("once a minute, what the mod ran, in this log and the host's (0.9.6)", Logged("activity: ") ~= nil
         and Logged("ms each on average") ~= nil and AnyLine(LogLines(W.signals), "activity", "hook calls") ~= nil, Logged("activity: "))
@@ -1085,6 +1101,17 @@ elseif Scenario == "host" then
     Other.__pos = { X = 95000, Y = 0, Z = 0 }
     Fake.Run(5)
     Check("the host's PC moves nobody", (Me.__teleports or 0) == 0 and (Other.__teleports or 0) == 0 and #W.tethers == 0)
+    -- The guest lands beside the host by a jump (a follow): the host's PC sets the guest's safe spot on its own copy,
+    -- the one the game uses (0.9.8, RE-P073). A jump that ends far from the host sets nothing.
+    Check("a jump far from the host sets no safe spot", (Other.SafeLocationComponent.__hostSet or 0) == 0)
+    Other.__pos = { X = 650, Y = 0, Z = 50 }
+    Fake.Run(0.5)
+    Check("a partner who lands beside the host gets their safe spot there, on the host's PC (0.9.8)",
+        (Other.SafeLocationComponent.__hostSet or 0) == 1 and Distance(Other.SafeLocationComponent.__safe, Other.__pos) < 1
+        and Logged("safe spot: the partner landed 2 m from you; their safe spot on this PC, the game's, set to") ~= nil, Logged("safe spot:"))
+    Other.__pos = { X = 95000, Y = 0, Z = 0 }
+    Fake.Run(0.5)
+    Check("and only then", (Other.SafeLocationComponent.__hostSet or 0) == 1)
     -- The host's numbers go to the guest's controller; the guest's kills are counted here.
     local Adrenaline = Obj("AdrenalineComponent", nil, { GetOwner = function() return Me end })
     local GuestAdrenaline = Obj("AdrenalineComponent", nil, { GetOwner = function() return Other end })

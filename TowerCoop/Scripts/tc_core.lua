@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.7"
+Core.VERSION = "0.9.8"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -906,11 +906,11 @@ function Core.BusyStale(Since, Now)
     return Since ~= nil and Now - Since >= Core.BUSY_STALE_SECONDS
 end
 
--- When the guest's PC opens the boss room's doors after Algos's death (RE-P068), and whether his copy there is
--- ticked: a DeathTime still at -1 says it is not, and then neither its death animation nor its own fallback
--- opens them, so they open BOSS_DOORS_SECONDS after the death, about when the host's do. A ticked copy should open
--- them itself, but in the fourth two-player run all five ticked copies still had them shut at 9 s (0.9.6's wait
--- for them): since 0.9.7 the doors are looked at 5 s after the death either way, and opened if still shut.
+-- When the guest's PC opens the boss room's doors after Algos's death, and whether his copy there is ticked (a
+-- DeathTime still at -1 says it is not), for the log. Ticked or not, nothing opens them on a guest's PC: its room
+-- script is bound to the level's own Algos, which the engine removes there (RE-P071), so in the fourth two-player
+-- run all five ticked copies still had them shut at 9 s. They open BOSS_DOORS_SECONDS after the death, about when
+-- the host's do (0.9.7).
 Core.BOSS_DOORS_SECONDS = 5
 
 function Core.DoorWait(DeathTime)
