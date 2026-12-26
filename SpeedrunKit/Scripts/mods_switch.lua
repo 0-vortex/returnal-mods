@@ -77,8 +77,8 @@ function Switch.Off()
 end
 
 -- The table a mods-settings.lua holds (the one it returns, or else its globals), or nil and the error.
--- It runs with an empty environment, so it can't call anything. A leading UTF-8 byte-order mark is dropped, since
--- load would not skip it.
+-- It runs with an empty environment, so it can't reach the game, the file system or any library (string methods on
+-- literals and loops still run). A leading UTF-8 byte-order mark is dropped, since load would not skip it.
 function Switch.Parse(Text)
     Text = Text:gsub("^\239\187\191", "")
     local Env = {}
@@ -116,6 +116,20 @@ function Switch.Merge(Shipped, Section)
     return Out
 end
 
+-- A mod's Section of mods-settings.lua over its Shipped settings, and a list of warnings. A section that can't be
+-- used gives a copy of Shipped and one warning.
+function Switch.Apply(Shipped, Section, Name)
+    if Section == nil then return Copy(Shipped), {} end
+    local Where = "mods-settings.lua: " .. Name
+    if type(Section) ~= "table" then return Copy(Shipped), { Where .. " must be a table" } end
+    if IsList(Section) and type(Shipped) == "table" and next(Shipped) ~= nil and not IsList(Shipped) then
+        return Copy(Shipped), { Where .. " is a list, but its settings have names, so it is ignored" }
+    end
+    local Ok, Result = pcall(Switch.Merge, Shipped, Section)
+    if not Ok then return Copy(Shipped), { Where .. ": " .. tostring(Result) } end
+    return Result, {}
+end
+
 -- The calling mod's settings in effect (its section of mods-settings.lua over Shipped), a list of warnings,
 -- and the section (nil when none is in effect). A load error that already starts with "mods-settings.lua" is the
 -- warning as it is; any other gets "mods-settings.lua: " before it.
@@ -131,10 +145,9 @@ function Switch.Settings(Shipped)
         return Switch.Merge(Shipped, nil), { Warning }, nil
     end
     local Section = All[Name]
-    if Section ~= nil and type(Section) ~= "table" then
-        return Switch.Merge(Shipped, nil), { "mods-settings.lua: " .. Name .. " must be a table" }, nil
-    end
-    return Switch.Merge(Shipped, Section), {}, Section
+    local Settings, Warnings = Switch.Apply(Shipped, Section, Name)
+    if #Warnings > 0 then Section = nil end
+    return Settings, Warnings, Section
 end
 
 return Switch

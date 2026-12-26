@@ -262,10 +262,13 @@ end
 
 -- settings.lua, the shipped settings, with the SpeedrunKit section of Mods/mods-settings.lua over them
 -- (mods_switch); LoadTable's error and path for settings.lua; the section's text, for srk_ui's Effective;
--- mods_switch's warnings; and the section (nil when none is in effect).
+-- mods_switch's warnings; and the section (nil when none is in effect). Without mods_switch, the shipped settings
+-- and a warning.
 function Actions.Settings()
     local Shipped, Err, SettingsPath = LoadTable("settings.lua")
-    local Settings, Warnings, Section = Load("mods_switch").Settings(Shipped)
+    local Ok, Switch = pcall(Load, "mods_switch")
+    if not Ok then return Shipped, Err, SettingsPath, "", { "mods-settings.lua not read: " .. tostring(Switch) }, nil end
+    local Settings, Warnings, Section = Switch.Settings(Shipped)
     return Settings, Err, SettingsPath, Menu.UI.SectionText(Section), Warnings, Section
 end
 

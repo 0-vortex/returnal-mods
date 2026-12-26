@@ -1187,6 +1187,17 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("switch: no section copies the shipped settings", C ~= Shipped and C.overlay ~= Shipped.overlay and C.overlay.size == 12)
         local L = S.Merge({ { "a", 1 }, { "b", 2 } }, { { "c", 3 } })
         Check("switch: a list section replaces a list file", #L == 1 and L[1][1] == "c")
+        local Loop = {} Loop.self = Loop
+        local A, AW = S.Apply({ rules = "default" }, Loop, "SpeedrunKit")
+        Check("switch: a section that refers to itself gives the shipped settings and a warning", A.rules == "default" and #AW == 1, AW[1])
+        A, AW = S.Apply({ rules = "default" }, { "glitched" }, "SpeedrunKit")
+        Check("switch: a list section for named settings is ignored with a warning", A.rules == "default" and A[1] == nil and #AW == 1, AW[1])
+        A, AW = S.Apply({ rules = "default" }, 5, "SpeedrunKit")
+        Check("switch: a section that isn't a table gives a warning", A.rules == "default" and #AW == 1, AW[1])
+        A, AW = S.Apply({ { "a", 1 } }, { { "b", 2 } }, "CrossoverTweaks")
+        Check("switch: a list section for list settings replaces them", A[1][1] == "b" and #AW == 0)
+        A, AW = S.Apply({ rules = "default" }, { rules = "glitched" }, "SpeedrunKit")
+        Check("switch: a section merges with no warning", A.rules == "glitched" and #AW == 0)
     end
     return Passed, Failed
 end

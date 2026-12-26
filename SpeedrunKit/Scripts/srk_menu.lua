@@ -660,7 +660,7 @@ function Menu.StatusLines(Line)
         Page.pending and ", a change waits to be written" or "", Page.message and ("; last change: " .. Page.message) or ""))
     if #Page.steps > 0 then Line("Settings page, last build: " .. table.concat(Page.steps, "; ")) end
     if Menu.fromPage ~= nil then
-        Line("Settings page's choices (" .. UI.PAGE .. "): " .. (Menu.fromPage and "in effect over settings.lua"
+        Line("Settings page's choices (" .. UI.PAGE .. "): " .. (Menu.fromPage and "in effect over settings.lua and mods-settings.lua"
             or "not in effect: mods-settings.lua's SpeedrunKit section was changed after them"))
     end
 end
