@@ -3871,7 +3871,8 @@ function Actions.Save(Changes)
         New.overlay = type(New.overlay) == "table" and New.overlay or {}
         for K, V in pairs(Changes.overlay) do New.overlay[K] = V end
     end
-    New.settings = Overlay.RulesFingerprint(Text)
+    New.section = Overlay.RulesFingerprint(Text)
+    New.settings = nil -- a page saved before 0.11.0 had settings.lua's fingerprint here
     local Ok, Err = Actions.Write(Menu.UI.PAGE, Menu.UI.PageText(New))
     if not Ok then Out(nil, "Settings page: " .. Menu.UI.PAGE .. " not written: " .. tostring(Err)) end
     Menu.fromPage = Ok or Menu.fromPage

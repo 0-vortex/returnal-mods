@@ -256,6 +256,16 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     Check("the page over the section it saw", Applies4 and E4.rules == "tower", E4.rules)
     local E5, Applies5 = UI.Effective({ rules = "glitchless" }, UI.SectionText({ rules = "glitchless" }), Chosen)
     Check("a section changed after the page wins", not Applies5 and E5.rules == "glitchless", E5.rules)
+    local SawGlitched = { rules = "tower", section = Overlay.RulesFingerprint(UI.SectionText({ rules = "glitched" })) }
+    local E6, Applies6 = UI.Effective({ rules = "glitched" }, UI.SectionText({ rules = "glitched" }), SawGlitched)
+    Check("the page over the section it saw (0.11.0 page)", Applies6 and E6.rules == "tower", E6.rules)
+    local E7, Applies7 = UI.Effective({ rules = "default" }, UI.SectionText({ rules = "default" }), SawGlitched)
+    Check("a section set back to default after the page wins", not Applies7 and E7.rules == "default", E7.rules)
+    local E8, Applies8 = UI.Effective({ rules = "default" }, UI.SectionText(nil), SawGlitched)
+    Check("a section removed after the page wins", not Applies8 and E8.rules == "default", E8.rules)
+    local E9, Applies9 = UI.Effective({ rules = "default" }, UI.SectionText(nil), { rules = "tower", settings = "an old fingerprint" })
+    Check("a page saved before 0.11.0 still applies over plain settings", Applies9 and E9.rules == "tower", E9.rules)
+    Check("the page's text keeps the section's fingerprint", UI.PageText({ rules = "tower", section = "abc" }):find('section = "abc"', 1, true) ~= nil)
     end
     local SettingsText = "return { rules = \"glitchless\" }\n"
     local Mine = { rules = "glitchless" }

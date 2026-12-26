@@ -171,7 +171,7 @@ local Shipped = Read("/repo/SpeedrunKit/settings.lua")
 Check("settings.lua never written", Read("/tmp/srk/settings.lua") == Shipped)
 local function PageFile() return Read("/tmp/srk/state/page.lua") or "" end
 Check("state/page.lua: rules = ui", PageFile():find('rules = "ui"', 1, true) ~= nil, PageFile())
-Check("state/page.lua: the section's fingerprint", PageFile():find('settings = "%x+"') ~= nil)
+Check("state/page.lua: the section's fingerprint", PageFile():find('section = "%x+"') ~= nil)
 Check("the status", Shown(Tab, "SpeedrunKit 0.11.0") == "ui:glitched", Shown(Tab, "SpeedrunKit 0.11.0"))
 Check("the fingerprint", Shown(Tab, "Fingerprint") == "4444c2", Shown(Tab, "Fingerprint"))
 Check("the rules set row", Shown(Tab, "Rules set") == "ui")

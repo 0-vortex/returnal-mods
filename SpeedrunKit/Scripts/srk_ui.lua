@@ -456,12 +456,17 @@ end
 -- The settings SpeedrunKit starts with: Settings (settings.lua's with mods-settings.lua's SpeedrunKit
 -- section over them) with the page's choices (Page, state/page.lua's table) over them, unless the section
 -- (SettingsText, UI.SectionText's) was changed after the page's last change: the page keeps the section's
--- fingerprint as it was then. Settings at their plain values, as they are shipped, take the page's choices
--- too. Returns the table and whether the page's choices are in it.
+-- fingerprint as it was then, under section. A page saved before 0.11.0 has only settings, settings.lua's
+-- fingerprint then: it applies when that matches SettingsText's, or over settings at their plain values, as
+-- they are shipped. Returns the table and whether the page's choices are in it.
 function UI.Effective(Settings, SettingsText, Page)
     local S = Copy(type(Settings) == "table" and Settings or {})
     if type(Page) ~= "table" then return S, false end
-    if Page.settings ~= Overlay.RulesFingerprint(SettingsText) and not Plain(Settings) then return S, false end
+    if Page.section ~= nil then
+        if Page.section ~= Overlay.RulesFingerprint(SettingsText) then return S, false end
+    elseif Page.settings ~= Overlay.RulesFingerprint(SettingsText) and not Plain(Settings) then
+        return S, false
+    end
     if type(Page.rules) == "string" then S.rules = Page.rules end
     if type(Page.overlay) == "table" then
         S.overlay = type(S.overlay) == "table" and S.overlay or {}
@@ -476,10 +481,14 @@ function UI.PageText(Page)
     local Parts = {}
     if Page.rules ~= nil then Parts[#Parts + 1] = "rules = " .. Inline(Page.rules) end
     if type(Page.overlay) == "table" and next(Page.overlay) ~= nil then Parts[#Parts + 1] = "overlay = " .. Inline(Page.overlay) end
-    if Page.settings ~= nil then Parts[#Parts + 1] = "settings = " .. Inline(Page.settings) end
+    if Page.section ~= nil then
+        Parts[#Parts + 1] = "section = " .. Inline(Page.section)
+    elseif Page.settings ~= nil then
+        Parts[#Parts + 1] = "settings = " .. Inline(Page.settings)
+    end
     return "-- SpeedrunKit's Settings page: the rules set it chose last and the overlay settings changed on it. They\n"
         .. "-- apply at start-up over settings.lua and mods-settings.lua, unless the SpeedrunKit section of\n"
-        .. "-- mods-settings.lua was changed after this was written (settings is its fingerprint then). Delete this\n"
+        .. "-- mods-settings.lua was changed after this was written (section is its fingerprint then). Delete this\n"
         .. "-- file to go back to those two alone.\n"
         .. "return { " .. table.concat(Parts, ", ") .. " }\n"
 end
