@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.8"
+Core.VERSION = "0.9.9"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
