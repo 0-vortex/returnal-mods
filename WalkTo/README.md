@@ -1,6 +1,6 @@
 # WalkTo
 
-Version 0.1.1 (26 Dec 2026). **Status: 0.1.1 has not run in the game yet.** 0.1.0 ran once (26 Dec 2026, Steam build, UE4SS 4.0.0), and it worked: five walks of 15 to 35 m arrived, and she could be steered again afterwards. But her legs didn't match her speed, and 0.1.1 is there to fix that ([Changes](#changes)). A door, `direct` from a distance and `walkto_stop` are still to try too ([Testing in game](#testing-in-game)).
+Version 0.1.2 (26 Dec 2026). **Status: neither 0.1.1 nor 0.1.2 has run in the game yet.** 0.1.0 ran once (26 Dec 2026, Steam build, UE4SS 4.0.0), and it worked: five walks of 15 to 35 m arrived, and she could be steered again afterwards. But her legs didn't match her speed, and 0.1.1 is there to fix that ([Changes](#changes)). A door, `direct` from a distance and `walkto_stop` are still to try too ([Testing in game](#testing-in-game)).
 
 Walks Selene to a point you choose, with the game's own functions. Returnal ships a small tool for walking its character to a spot, a cinematic AI controller, and uses it in one place: the Chronosis, the co-op machine. WalkTo makes the same calls from the console, prints what each one answered, and undoes them when the walk ends. It has console commands only: no keys, no hooks, and it writes no file, save or flag.
 
@@ -17,10 +17,10 @@ The game only walks Selene this way in its cinematic mode. In that mode she take
 ## Install
 
 1. Set up UE4SS 4.0.0 as in the [repo README](../README.md#set-up-ue4ss-for-returnal).
-2. With the game closed, copy the `WalkTo` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, so that `Mods/WalkTo/enabled.txt` and `Mods/WalkTo/Scripts/main.lua` exist.
-3. Put Steam in offline mode and start the game. About 2 minutes after start-up, `Win64/ue4ss/UE4SS.log` has a line that begins `[WalkTo] 0.1.1 loaded`.
+2. With the game closed, copy the `WalkTo` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, so that `Mods/WalkTo/enabled.txt`, `Mods/WalkTo/Scripts/main.lua` and `Mods/WalkTo/Scripts/mods_switch.lua` exist.
+3. Put Steam in offline mode and start the game. About 2 minutes after start-up, `Win64/ue4ss/UE4SS.log` has a line that begins `[WalkTo] 0.1.2 loaded`.
 
-To remove it, close the game and delete `Mods/WalkTo`. Nothing stays behind.
+To switch it off without removing it, add the line `WalkTo : 0` to `Mods/mods.txt`: from the next start it registers nothing. To remove it, close the game and delete `Mods/WalkTo`. Nothing stays behind.
 
 ## Use
 
@@ -115,10 +115,11 @@ From the repo's root, with Docker running:
 docker compose run --rm wt-tests
 ```
 
-It runs the real `main.lua` on the repo's stand-in for UE4SS, in a game made up from RE-274 ([`tools/lua/wt-tests.lua`](../tools/lua/wt-tests.lua)). It checks the calls of a walk and their order, that every way a walk can end or fail leaves nothing changed, that her gait fits her pace in every frame, that a refused walk changes nothing, and what the commands take. It shows WalkTo's own mistakes, not how the game answers.
+It runs the real `main.lua` on the repo's stand-in for UE4SS, in a game made up from RE-274 ([`tools/lua/wt-tests.lua`](../tools/lua/wt-tests.lua)). It checks the calls of a walk and their order, that every way a walk can end or fail leaves nothing changed, that her gait fits her pace in every frame, that a refused walk changes nothing, that a line in `mods.txt` switches the mod off, and what the commands take. It shows WalkTo's own mistakes, not how the game answers.
 
 ## Changes
 
+- **0.1.2** (26 Dec 2026): a line `WalkTo : 0` in `Mods/mods.txt` now switches it off. Not run in game yet.
 - **0.1.1** (26 Dec 2026): her legs are to match her speed. Not run in game yet.
   - Your stick stays on. 0.1.0 had the game ignore it unless you typed `stick`, and that made her legs stop and start. Type `nostick` to have it ignored.
   - Until you set a pace it is 0.22, her own walk, instead of the 0.3 of the game's tool.

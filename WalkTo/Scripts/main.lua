@@ -1,7 +1,8 @@
--- WalkTo 0.1.1 (26 Dec 2026): walks Selene to a chosen point with the game's own functions.
+-- WalkTo 0.1.2 (26 Dec 2026): walks Selene to a chosen point with the game's own functions.
+--   0.1.2: a line "WalkTo : 0" in Mods/mods.txt switches the mod off (mods_switch.lua). Not run in game yet, nor
+--          was 0.1.1: docker compose run --rm wt-tests runs it on a stand-in for UE4SS.
 --   0.1.1: her legs match her speed: the stick stays on unless nostick is given, the pace is that of her own walk,
---          and a fast walk has the gait of a run. Not run in game yet: docker compose run --rm wt-tests runs it on
---          a stand-in for UE4SS.
+--          and a fast walk has the gait of a run.
 --   0.1.0: walkto, walkto_mark, walkto_back, walkto_speed, walkto_stop, walkto_info. Run in game once.
 --
 -- The game has a tool for this: a cinematic AI controller that moves her without taking her from the player
@@ -32,8 +33,10 @@
 --   walkto_stop           end the walk, and undo what a walk left behind
 --   walkto_info           position, mark, state and the last result; changes nothing
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+
 local TAG = "[WalkTo]"
-local VERSION = "0.1.1"
+local VERSION = "0.1.2"
 -- The Blueprint class. The native one, /Script/Returnal.CinematicPlayerAIController, has a pace of 0.
 local AI_ASSET = "/Game/Cinematics/BP_CinematicPlayerAIController.BP_CinematicPlayerAIController"
 local AI_CLASS = AI_ASSET .. "_C"

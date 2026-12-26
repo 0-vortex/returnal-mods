@@ -6,7 +6,7 @@
 -- walk changed, that a refused walk changes nothing, that nothing is asked of an object that is gone, and
 -- the commands' words. How the game itself answers the calls is seen only in game. Exits 1 if any check fails.
 
-package.path = "/repo/tools/lua/fake/?.lua;" .. package.path
+package.path = "/repo/tools/lua/fake/?.lua;/repo/WalkTo/Scripts/?.lua;" .. package.path
 local Fake = require("ue4ss")
 
 local Passed, Failed = 0, 0
@@ -328,6 +328,14 @@ local function Stall(Seconds)
     for _, Pawn in ipairs(G.pawns) do Pawn.state.frames = Pawn.state.frames + Seconds end
 end
 
+-- What Mods/mods.txt says, the file beside the mod's own folder that switches our mods off; nil: there is none.
+local ModsTxt = nil
+local Open = io.open
+function io.open(Path, ...)
+    if not Path:find("[/\\]mods%.txt$") then return Open(Path, ...) end
+    return ModsTxt and { read = function() return ModsTxt end, close = function() end }
+end
+
 -- A new game, 3000 units east of (0, 0, 0) in the first biome, and the mod loaded anew into it.
 local function Fresh()
     Fake.commands, Fake.queue, Fake.log, Fake.live = {}, {}, {}, {}
@@ -424,7 +432,7 @@ do
     local Ok, Err = Fresh()
     Check("main.lua loads", Ok, Err)
     Check("loading the mod changes nothing in the game", Ok and #G.calls == 0 and #G.loads == 0 and #Fake.queue == 0)
-    Check("the line in the log at loading names the version, which is how the README has you check it", Logged("[WalkTo] 0.1.1 loaded"), Log())
+    Check("the line in the log at loading names the version, which is how the README has you check it", Logged("[WalkTo] 0.1.2 loaded"), Log())
     -- After any other answer than true the game says that it doesn't know the command (LuaMod.cpp 4.0.0).
     for _, Name in ipairs({ "walkto", "walkto_mark", "walkto_back", "walkto_speed", "walkto_stop", "walkto_info" }) do
         Check(Name .. " is a command, and answers true", Fake.commands[Name] and Fake.commands[Name](Name .. " ?", {}) == true)
@@ -451,6 +459,35 @@ do
     Check("the log says that the walking controller is destroyed", Logged("the walking controller: destroyed"), Log())
     Check("after arriving, no timer runs on", #G.ais == 1 and #Fake.queue == 0)
     Check("the console's device is not used after its command returned", Said > 0 and #Lines == Said)
+end
+
+-- Switched off in mods.txt. UE4SS starts a mod that has an enabled.txt all the same, so the mod has to look itself.
+do
+    local function Commands()
+        local Count = 0
+        for _ in pairs(Fake.commands) do Count = Count + 1 end
+        return Count
+    end
+    ModsTxt = "SpeedrunKit : 1\r\nWalkTo : 0\r\n"
+    local Ok, Err = Fresh()
+    Check("WalkTo : 0 in mods.txt: no command is there, and nothing is asked of the game", Ok and Commands() == 0 and #Fake.queue == 0
+        and #G.calls == 0 and #G.loads == 0, Err or Log())
+    Check("WalkTo : 0 in mods.txt: the log says so, and nothing else", #Fake.log == 1
+        and Logged("[WalkTo] off in mods.txt: nothing registered"), Log())
+    for _, Text in ipairs({ "WalkTo : 1\n", "SpeedrunKit : 0\n", "" }) do
+        ModsTxt = Text
+        Ok, Err = Fresh()
+        Check("with " .. (Text:gsub("\n", "")) .. " in mods.txt the mod runs", Ok and Logged("loaded") and Commands() > 0, Err or Log())
+    end
+    ModsTxt = nil
+
+    -- Without its copy of the shared file the mod can't be switched off, and runs.
+    local Path = package.path
+    package.loaded.mods_switch, package.path = nil, "/repo/tools/lua/fake/?.lua"
+    Ok, Err = Fresh()
+    package.path = Path
+    Check("without mods_switch.lua the mod runs, and the log says what is missing", Ok and Logged("mods_switch.lua could not be loaded")
+        and Logged("[WalkTo] 0.1.2 loaded") and Commands() > 0, Err or Log())
 end
 
 -- The class: in memory, loaded on demand, or not to be had.
@@ -1269,7 +1306,7 @@ do
     Fresh()
     Fake.PC = nil
     Text = Say("walkto_info")
-    Check("walkto_info answers without a player, as in the main menu", Has(Text, "0.1.1") and Has(Text, "character"), Text)
+    Check("walkto_info answers without a player, as in the main menu", Has(Text, "0.1.2") and Has(Text, "character"), Text)
     Text = Say("walkto_mark")
     Check("walkto_mark without a player says so", Has(Text, "position"), Text)
     Text = Say("walkto 0 0 0")
