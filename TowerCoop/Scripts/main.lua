@@ -540,8 +540,9 @@ local function StopMovement(Pawn)
     pcall(function() Pawn.CharacterMovement:StopMovementImmediately() end)
 end
 
--- The fall puts a player back on its own safe spot (RE-P047), which can be in a room that is gone; after
--- a move it is the host's spot instead.
+-- After a move this PC's copy of the character's safe spot, where a fall or a downing puts a player back (RE-P047,
+-- RE-P073), is set to where it landed. On the host's PC that copy is the game's; on the guest's PC it is the guest's
+-- own only, and the host's PC sets the one that counts when the guest lands beside the host (SeenTick, 0.9.8).
 local function KeepSafeSpot(Pawn, Spot, Rot)
     pcall(function() Pawn.SafeLocationComponent:SetSafeLocationAndRotationWithoutAuthority(Spot, Rot) end)
 end
@@ -582,14 +583,14 @@ local function TeleportSelf(Pawn, Target)
         if Attempt(function() return Pawn:K2_TeleportTo(Spot, Rot) end) == true then
             StopMovement(Pawn)
             KeepSafeSpot(Pawn, Spot, Rot)
-            return true, "K2_TeleportTo, momentum stopped, safe spot set" .. AfterMove(Pawn)
+            return true, "K2_TeleportTo, momentum stopped, this PC's safe spot set" .. AfterMove(Pawn)
         end
     end
     local Ok, Err = pcall(function() Pawn:K2_SetActorLocationAndRotation(Target, Rot, false, {}, true) end)
     if Ok then
         StopMovement(Pawn)
         KeepSafeSpot(Pawn, Target, Rot)
-        return true, "K2_SetActorLocationAndRotation, momentum stopped, safe spot set" .. AfterMove(Pawn)
+        return true, "K2_SetActorLocationAndRotation, momentum stopped, this PC's safe spot set" .. AfterMove(Pawn)
     end
     return false, "both teleport calls failed: " .. tostring(Err)
 end
@@ -2262,24 +2263,25 @@ function Lifts.PortalTick()
         Found.portal[Address] = nil
         if not (Guest and Entry.name:find("^BP_TT_CrystalLizardPortal_C ")) then return end
         Lifts.portals = (Lifts.portals or 0) + 1
-        -- The host's portal, sent to this PC, has a role here other than authority (3): the engine removes a replicated
-        -- actor only on the host (UWorld::DestroyActor), so it is made harmless instead (0.9.7: every portal of the
-        -- fourth two-player run). A portal of this PC's own (authority, or no role read) is removed.
+        -- Each PC's Pylioid spawns its own portal, kept on that PC only (RE-P072), so the guest's PC can remove its own:
+        -- the engine refuses a removal only for roles 1 and 2. Its role is logged (3 expected). 0.9.6's "could NOT be
+        -- removed" was its own check failing: UE4SS's IsValid says yes for an actor being destroyed until the next
+        -- garbage collection, and Kismet:IsValid runs UE4SS's IsValid, not the engine's. IsActorBeingDestroyed is the
+        -- engine's (0.9.8).
         local Role = Attempt(function() return tonumber(O.Role) end)
-        local Theirs = Role ~= nil and Role ~= 3
-        if not Theirs then
+        local Refused = Role == 1 or Role == 2
+        if not Refused then
             pcall(function() O:K2_DestroyActor() end)
-            -- UE4SS's IsValid says yes until the engine's next garbage collection for an actor marked for removal (it
-            -- tests only that the object is in the object list and reachable), so a portal still valid may be going.
-            if not Valid(O) then
-                Event("lift: a Pylioid portal removed on this PC: the host's carries the host, and the follow brings you")
+            if not Valid(O) or Attempt(function() return O:IsActorBeingDestroyed() end) == true then
+                Event("lift: a Pylioid portal removed on this PC (role " .. tostring(Role) .. "): the host's carries the host, "
+                    .. "and the follow brings you")
                 return
             end
         end
         local Off = pcall(function() O:SetActorEnableCollision(false) end)
         pcall(function() O:SetActorHiddenInGame(true) end)
-        Event("lift: a Pylioid portal " .. (Theirs and ("is the host's (role " .. Role .. " here): only the host's PC may remove it")
-            or "is still there after its removal was asked on this PC (it may be going)") .. "; "
+        Event("lift: a Pylioid portal " .. (Refused and ("with role " .. Role .. " here, which the engine does not let this PC remove")
+            or ("still there after its removal on this PC (role " .. tostring(Role) .. ")")) .. "; "
             .. (Off and "its collision and look are off" or "its collision could not be switched off: do not walk into it"))
     end)
     for Address in pairs(Found.portal) do Found.portal[Address] = nil end
@@ -2326,10 +2328,11 @@ function Lifts.GuestCleanup(Now)
         Ok and tostring(How) or ("fade FAILED: " .. tostring(How)), Released and ("; " .. Released) or ""))
 end
 
--- Algos on the guest's PC (0.9.4, RE-P068): every PC hides the boss at its begin play, and only its intro, which
--- plays for whoever walks through the room's trigger, or the host's behaviour tree shows it. The guest, moved in
--- by the follow, gets neither, so his PC shows its copy once the fight has started on the host (its replicated
--- state changed, or its health dropped). Each begin play is a fresh record, so every fight, a later section's
+-- Algos on the guest's PC (0.9.4, RE-P068, RE-P071): every PC hides the boss at its begin play. On a guest's PC the
+-- engine removes the level's own Algos before begin play (no character loads from a level on a client), and the
+-- host's comes as a copy with a made-up name, which the room script and both intro sequences, bound to the level's
+-- own by name, never reach: the game never shows him there. So his PC shows its copy once the fight has started on
+-- the host (its replicated state changed, or its health dropped). Each begin play is a fresh record, so every fight, a later section's
 -- too, is shown and opened (0.9.6). Its doors: Lifts.Doors. Both are local and write nothing. No search for a boss
 -- whose begin play was not seen (0.9.7): the hook on every actor's is in from the mod's load, and a search walks
 -- every object; one in every boss room before his begin play came was most of the guest's searches in 0.9.6's sim.
@@ -2362,12 +2365,11 @@ function Lifts.BossTick(Now)
     end)
 end
 
--- The room's doors on the guest's PC (RE-P068): each PC's room script opens its own from its boss copy's death
--- animation, or from that copy's tick 8 s after the death; a DeathTime still at -1 says the copy is not ticked,
--- and then neither comes. So his PC opens them with the room script's OpenLevelDoor (which only moves them and
--- switches the script's tick on): Core.DoorWait's 5 s after the death when his copy is not ticked, about when
--- the host's open; 9 s when it is, and only if the script's tick is still off, so the game's own opening is not
--- played twice (0.9.6). One call at most per fight.
+-- The room's doors on the guest's PC (RE-P068, RE-P071): the room script opens them when its boss asks, but on a
+-- guest's PC it is bound to the level's own Algos, which the engine removed there, so his copy's ask (from its death
+-- animation, or 8 s after the death, ticked or not) reaches no one. His PC opens them with the room script's
+-- OpenLevelDoor (which only moves them and switches the script's tick on) Core.DoorWait's 5 s after the death,
+-- about when the host's open, unless the script's tick says they are open already. One call at most per fight.
 function Lifts.Doors(B, Rec, Now)
     local Wait, Ticked = Core.DoorWait(Attempt(function() return tonumber(B.DeathTime) end))
     if Now - Rec.deadAt < Wait then return end
@@ -2377,13 +2379,14 @@ function Lifts.Doors(B, Rec, Now)
         Event("boss: the room's doors NOT opened on this PC: its room script was not found")
         return
     end
-    if Ticked and Attempt(function() return Script:IsActorTickEnabled() end) == true then
-        Event("boss: the room's doors were opened by the game itself on this PC (his copy is ticked)")
+    if Attempt(function() return Script:IsActorTickEnabled() end) == true then
+        Event("boss: the room's doors were open already on this PC (its room script ticks)")
         return
     end
     local Ok, Err = pcall(function() Script:OpenLevelDoor() end)
-    Event(string.format("boss: the room's doors %s on this PC, %d s after the death (%s)", Ok and "opened" or ("NOT opened (" .. tostring(Err) .. ")"),
-        Wait, Ticked and "his copy is ticked, but they were still shut" or "his copy is not ticked: DeathTime -1"))
+    Event(string.format("boss: the room's doors %s on this PC, %d s after the death (DeathTime %s: his copy %s)",
+        Ok and "opened" or ("NOT opened (" .. tostring(Err) .. ")"), Wait,
+        tostring(Attempt(function() return tonumber(B.DeathTime) end)), Ticked and "ticks" or "does not tick"))
 end
 
 -- The boss room's level script (TT_Boss_06_C): his own level's, read from it; a search only if that fails,
@@ -2938,6 +2941,20 @@ local function SeenTick(Now, Other)
     local Moved = Core.Distance(Seen.pos, Pos)
     if Moved and Moved > 3000 and not Riding and not WasRiding then
         Out(nil, string.format("seen: the partner moved %.0f m at once (a teleport, a tether or a respawn) to %s", Moved / 100, Fmt(Pos)))
+        -- On the host's PC: a partner who is up and lands beside this PC's character gets their safe spot there, on this
+        -- PC's copy of them, the one the game uses (0.9.8, RE-P073). Only the host computes a player's safe spot, from
+        -- ground its copy of them walks on, and a player who goes down more than 1.5 m from it, or on ground it does not
+        -- hold safe, is faded and put back there. In the fourth run the guest went down 2 s after a follow, before the
+        -- host's copy had a safe spot in the new room, and was put back 717 m away in the room before. The guest's PC's
+        -- own setting only writes the guest's copy.
+        local Mine = G.role == "host" and Downed == 0 and Valid(G.pc) and Attempt(function() return G.pc.Pawn end) or nil
+        local Apart = Valid(Mine) and Core.Distance(Location(Mine), Pos) or nil
+        if Apart and Apart < 1000 then
+            local Rot = Attempt(function() return Other:K2_GetActorRotation() end) or { Pitch = 0, Yaw = 0, Roll = 0 }
+            local Ok = pcall(function() Other.SafeLocationComponent:SetSafeLocationAndRotation(Pos, Rot) end)
+            Out(nil, string.format("safe spot: the partner landed %.0f m from you; their safe spot on this PC, the game's, %s %s",
+                Apart / 100, Ok and "set to" or "could NOT be set to", Fmt(Pos)))
+        end
     end
     if Mode == Core.MOVE.FALLING then
         Seen.fallSince = Seen.fallSince or Now
