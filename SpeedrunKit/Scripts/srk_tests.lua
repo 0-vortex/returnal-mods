@@ -10,7 +10,7 @@
 -- TowerLayouts is srk_tower_layouts, the Tower's layout table; the checks of the set tower's layouts run with it.
 -- EpochText is the text of a file beside the scripts.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText, Switch)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -1146,6 +1146,45 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("nemesis: srk_status with a whole platform", Nemesis.Now(3, 3) == "3 of 3 platform holders", Nemesis.Now(3, 3))
         Check("nemesis: srk_status with the game's bug",
             Nemesis.Now(0, 3) == "0 of 3 platform holders, so the platform will not split in phase 2", Nemesis.Now(0, 3))
+    end
+    if Switch then
+        local S = Switch
+        Check("switch: a 0 line is off", S.State("SpeedrunKit : 0\n", "SpeedrunKit") == false)
+        Check("switch: a 1 line is on", S.State("SpeedrunKit : 1\n", "SpeedrunKit") == true)
+        Check("switch: no line", S.State("TowerCoop : 0\n", "SpeedrunKit") == nil and S.State(nil, "SpeedrunKit") == nil)
+        local Notepad = "\239\187\191SpeedrunKit:0\r\nTowerCoop : 1\r\n"
+        Check("switch: spaces, CRLF and a BOM", S.State(Notepad, "SpeedrunKit") == false and S.State(Notepad, "TowerCoop") == true)
+        Check("switch: a line with ; is skipped", S.State("SpeedrunKit : 0 ; testing\n", "SpeedrunKit") == nil
+            and S.State("; SpeedrunKit : 0\n", "SpeedrunKit") == nil)
+        Check("switch: 4 characters or fewer is skipped", S.State("AB:0\n", "AB") == nil and S.State("AB : 0\n", "AB") == false)
+        Check("switch: names match exactly", S.State("speedrunkit : 0\n", "SpeedrunKit") == nil)
+        Check("switch: any 1 line wins", S.State("SpeedrunKit : 0\nSpeedrunKit : 1\n", "SpeedrunKit") == true
+            and S.State("SpeedrunKit : 1\nSpeedrunKit : 0\n", "SpeedrunKit") == true)
+        Check("switch: an empty value is off", S.State("SpeedrunKit :\n", "SpeedrunKit") == false)
+        local Folder, Name, Mods, Sep = S.FolderOf("@S:\\Returnal\\ue4ss\\Mods\\SpeedrunKit\\Scripts\\main.lua")
+        Check("switch: a Windows path", Folder == "S:\\Returnal\\ue4ss\\Mods\\SpeedrunKit" and Name == "SpeedrunKit"
+            and Mods == "S:\\Returnal\\ue4ss\\Mods" and Sep == "\\", Folder)
+        Folder, Name, Mods, Sep = S.FolderOf("/home/x/Mods/SpeedrunKit-main/scripts/mods_switch.lua")
+        Check("switch: a renamed folder", Name == "SpeedrunKit-main" and Mods == "/home/x/Mods" and Sep == "/", Name)
+        Check("switch: no path", S.FolderOf("=[C]") == nil and S.FolderOf(nil) == nil)
+        local T = S.Parse('SpeedrunKit = { rules = "glitched" }\nTowerCoop = { tether_off = false }\n')
+        Check("switch: settings as lines", T and T.SpeedrunKit.rules == "glitched" and T.TowerCoop.tether_off == false)
+        T = S.Parse('return { SpeedrunKit = { rules = "tower" } }')
+        Check("switch: settings as a returned table", T and T.SpeedrunKit.rules == "tower")
+        local Bad, Err = S.Parse("SpeedrunKit = {")
+        Check("switch: a syntax error", Bad == nil and type(Err) == "string")
+        Bad, Err = S.Parse("os.exit()")
+        Check("switch: the file can't call anything", Bad == nil and type(Err) == "string")
+        local Shipped = { rules = "default", overlay = { key = "F6", size = 12 }, list = { 1, 2, 3 } }
+        local M = S.Merge(Shipped, { rules = "glitched", overlay = { key = "F7" }, list = { 4 } })
+        Check("switch: a key replaces the shipped value", M.rules == "glitched")
+        Check("switch: tables merge key by key", M.overlay.key == "F7" and M.overlay.size == 12)
+        Check("switch: a list replaces the shipped list", #M.list == 1 and M.list[1] == 4)
+        Check("switch: the shipped table is unchanged", Shipped.rules == "default" and Shipped.overlay.key == "F6" and #Shipped.list == 3)
+        local C = S.Merge(Shipped, nil)
+        Check("switch: no section copies the shipped settings", C ~= Shipped and C.overlay ~= Shipped.overlay and C.overlay.size == 12)
+        local L = S.Merge({ { "a", 1 }, { "b", 2 } }, { { "c", 3 } })
+        Check("switch: a list section replaces a list file", #L == 1 and L[1][1] == "c")
     end
     return Passed, Failed
 end

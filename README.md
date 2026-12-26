@@ -31,6 +31,44 @@ To remove UE4SS, delete `Win64/dwmapi.dll` and `Win64/ue4ss/`.
 
 Back up your save folder first (below). Then copy the mod's folder, e.g. `TheiaFight`, into `Win64/ue4ss/Mods/`; the `enabled.txt` inside makes UE4SS start it. To uninstall, delete the folder.
 
+## On and off, and settings
+
+Copying a mod's folder into `Mods` is the install: there is nothing else to edit or create. What one PC wants on top of that lives outside the mod folders, so they stay as shipped. This works in mods that have a `Scripts/mods_switch.lua`, and takes effect at the next start of the game.
+
+**Off.** Add a line to `Win64/ue4ss/Mods/mods.txt` with the mod's folder name:
+
+```
+SpeedrunKit : 0
+```
+
+The mod then registers nothing, and prints `[SpeedrunKit] off in mods.txt: nothing registered`. UE4SS's own log still says it starts the mod, because of its `enabled.txt`. Keep notes off that line: UE4SS skips a line that has a `;` anywhere in it.
+
+**Settings.** `Win64/ue4ss/Mods/mods-settings.lua`, beside `mods.txt`, is optional: create it to change a mod's settings without editing its `settings.lua`. Each mod's settings go under its folder name, with the names its own `settings.lua` uses. Either form works:
+
+```lua
+SpeedrunKit = { rules = "glitched" }
+```
+
+```lua
+return {
+    SpeedrunKit = { rules = "glitched" },
+}
+```
+
+A key there replaces the shipped value. Tables with named keys merge key by key, and a list replaces the shipped list whole. If the file doesn't load, or a mod's section isn't a table, that mod logs a warning and uses its shipped settings.
+
+**If you change a mod,** the first statement of its `Scripts/main.lua`, before anything is required or registered, is this line:
+
+```lua
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+```
+
+`Scripts/mods_switch.lua` is a copy of [`common/mods_switch.lua`](common/mods_switch.lua): change the master, never a copy. This checks every mod's copy and first statement:
+
+```bash
+python3 -I tools/check_mods_switch.py
+```
+
 ## The console
 
 UE4SS's bundled ConsoleEnablerMod adds Unreal's console; it is on by default in `ue4ss/Mods/mods.txt`. Open it with the key left of 1 (`~` on a US keyboard, `§`, `^` or `²` on others) or Insert. Avoid F10: it opens the console too, but can switch the game's debug keys on. The mods' own keys work without the console.
