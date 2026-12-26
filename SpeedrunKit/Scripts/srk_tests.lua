@@ -1171,6 +1171,8 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("switch: settings as lines", T and T.SpeedrunKit.rules == "glitched" and T.TowerCoop.tether_off == false)
         T = S.Parse('return { SpeedrunKit = { rules = "tower" } }')
         Check("switch: settings as a returned table", T and T.SpeedrunKit.rules == "tower")
+        local B = S.Parse('\239\187\191SpeedrunKit = { rules = "glitched" }')
+        Check("switch: settings with a BOM", B ~= nil and B.SpeedrunKit.rules == "glitched")
         local Bad, Err = S.Parse("SpeedrunKit = {")
         Check("switch: a syntax error", Bad == nil and type(Err) == "string")
         Bad, Err = S.Parse("os.exit()")

@@ -77,8 +77,10 @@ function Switch.Off()
 end
 
 -- The table a mods-settings.lua holds (the one it returns, or else its globals), or nil and the error.
--- It runs with an empty environment, so it can't call anything.
+-- It runs with an empty environment, so it can't call anything. A leading UTF-8 byte-order mark is dropped, since
+-- load would not skip it.
 function Switch.Parse(Text)
+    Text = Text:gsub("^\239\187\191", "")
     local Env = {}
     local Chunk, LoadError = load(Text, "=mods-settings.lua", "t", Env)
     if not Chunk then return nil, LoadError end
@@ -115,7 +117,8 @@ function Switch.Merge(Shipped, Section)
 end
 
 -- The calling mod's settings in effect (its section of mods-settings.lua over Shipped), a list of warnings,
--- and the section (nil when none is in effect).
+-- and the section (nil when none is in effect). A load error that already starts with "mods-settings.lua" is the
+-- warning as it is; any other gets "mods-settings.lua: " before it.
 function Switch.Settings(Shipped)
     local Info = debug.getinfo(2, "S")
     local Name, ModsFolder, Sep = Find(Info and Info.source)
@@ -123,7 +126,9 @@ function Switch.Settings(Shipped)
     if not Text then return Switch.Merge(Shipped, nil), {}, nil end
     local All, Err = Switch.Parse(Text)
     if not All then
-        return Switch.Merge(Shipped, nil), { "mods-settings.lua: " .. tostring(Err) }, nil
+        local Warning = tostring(Err)
+        if not Warning:find("^mods%-settings%.lua") then Warning = "mods-settings.lua: " .. Warning end
+        return Switch.Merge(Shipped, nil), { Warning }, nil
     end
     local Section = All[Name]
     if Section ~= nil and type(Section) ~= "table" then
