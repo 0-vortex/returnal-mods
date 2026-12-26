@@ -1,6 +1,6 @@
 # WalkTo
 
-Version 0.1.2 (26 Dec 2026). **Status: neither 0.1.1 nor 0.1.2 has run in the game yet.** 0.1.0 ran once (26 Dec 2026, Steam build, UE4SS 4.0.0), and it worked: five walks of 15 to 35 m arrived, and she could be steered again afterwards. But her legs didn't match her speed, and 0.1.1 is there to fix that ([Changes](#changes)). A door, `direct` from a distance and `walkto_stop` are still to try too ([Testing in game](#testing-in-game)).
+Version 0.1.2 (26 Dec 2026). **Status: put aside, with one test launch still to make ([PLAN.md](PLAN.md)).** Nobody has tried a walk with 0.1.1 or 0.1.2 in the game yet. 0.1.0 ran once (26 Dec 2026, Steam build, UE4SS 4.0.0), and it worked: five walks of 15 to 35 m arrived, and she could be steered again afterwards. But her legs didn't match her speed, and 0.1.1 is there to fix that ([Changes](#changes)). A door, `direct` from a distance and `walkto_stop` are still to try too ([Testing in game](#testing-in-game)).
 
 Walks Selene to a point you choose, with the game's own functions. Returnal ships a small tool for walking its character to a spot, a cinematic AI controller, and uses it in one place: the Chronosis, the co-op machine. WalkTo makes the same calls from the console, prints what each one answered, and undoes them when the walk ends. It has console commands only: no keys, no hooks, and it writes no file, save or flag.
 
@@ -57,7 +57,7 @@ Every one of these undoes what the walk changed: cinematic mode off and the stic
 - **Doors.** A door shuts once Selene is more than about 8 m away, and the way then ends on her side of it. It opens again as she comes near, and the game should then find the way on; if she stops in front of it, type the command again.
 - **She walks off ledges.** In cinematic mode the game doesn't catch her when she falls into a pit, so WalkTo ends the walk once she has been off the ground for a second. The game then puts her back where the walk began, with the damage of any fall. In the Crimson Wastes and the Fractured Wastes a pit catches her only as she enters it, so there WalkTo ends the walk after a quarter of a second: a drop of about a metre is enough. With `path` the way may also lead over a gap, along the jumps and drops of the game's enemies, and she doesn't jump.
 - **Stay out of water.** If she leaves a pool during a walk, the game leaves the water's half gravity on her, on dry land too. Walk into the same water and out again yourself to end it.
-- **Other mods.** The game has a bot that plays by itself, off unless a mod such as PlayerAI switches it on. With it on, the game steers a walk in another way: with `nostick` she would stand still, and without it nobody has tried. So WalkTo refuses: switch it off first (`playerai off`). Close MegaDebug's menu (F2) before a walk, because it keeps stopping her. Don't reload UE4SS's mods during a walk.
+- **Other mods.** The game has a bot that plays by itself, off unless a mod such as [PlayerAI](../PlayerAI/) switches it on. With it on, the game steers a walk in another way: with `nostick` she would stand still, and without it nobody has tried. So WalkTo refuses: switch it off first (`playerai off`). Close MegaDebug's menu (F2) before a walk, because it keeps stopping her. Don't reload UE4SS's mods during a walk.
 - No jump, no teleport, and no help when she is stuck: a locked door or a high step ends the walk there, or holds her until the time limit.
 - She has to stand on the ground when a walk starts.
 - The mark is a position in the world, not a place in a room. Set a new one in another biome or a new cycle.
@@ -95,7 +95,7 @@ The rest only reads: the position, `IsInCinematicMode`, `IsMoveInputIgnored`, `I
 
 ### Still to try
 
-One more launch, in a separate save folder, with Steam offline. Stand in a cleared room of an ordinary biome, away from pits and water, with an unlocked door and level ground to the next room, which is cleared too. Type every walk on the one line, so that you see her. If she doesn't move, read the answer in the tall console.
+One more launch, in a separate save folder, with Steam offline. [PLAN.md](PLAN.md) says how to read its log and what to do then. Stand in a cleared room of an ordinary biome, away from pits and water, with an unlocked door and level ground to the next room, which is cleared too. Type every walk on the one line, so that you see her. If she doesn't move, read the answer in the tall console.
 
 `walkto_info` in the tall console shows how the last walk ended and how far away the mark is, in units: 2000 are 20 m. Close it before you go on. Write down the answers to *Look*, because the log can't have them. Afterwards look at `UE4SS.log`. If the game crashes, copy it before you start the game again: each start begins a new log, and the last `[WalkTo]` line of this one is the last call that came back.
 
