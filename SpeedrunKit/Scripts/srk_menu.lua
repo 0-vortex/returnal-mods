@@ -635,7 +635,7 @@ function Menu.Start(A)
         return true
     end)
     if Actions.Saved().page == false then
-        Page.last = "off (settings.lua: page = false)"
+        Page.last = "off (page = false in settings.lua or mods-settings.lua)"
         Out(Page.last)
         return
     end
