@@ -44,7 +44,7 @@ The inventory these facts come from (12 mods, main c2c0c09, with file and line f
 ## Facts this rests on
 
 - UE4SS 4.0.0 with Lua 5.4. Each mod runs in its own Lua state, and a player installs one folder, so shared code travels as checked copies.
-- UE4SS's Lua API removes a hook with `UnregisterHook(Path, PreId, PostId)`, using the ids `RegisterHook` returns. No mod uses it yet, so it must be confirmed in game on the first mod that does. There is no way to remove an object watcher (`NotifyOnNewObject`), a key bind or a console command once registered.
+- UE4SS's Lua API removes a hook with `UnregisterHook(Path, PreId, PostId)`, using the ids `RegisterHook` returns. PlayerAI is the first of our mods to use it (switching the bot off removes the bot's hook), so it must be confirmed in game there; the 26 Dec game log already shows UE4SS 4.0.0 removing a ClientRestart hook of its ConsoleEnablerMod by its two ids. There is no way to remove an object watcher (`NotifyOnNewObject`), a key bind or a console command once registered.
 - `ExecuteWithDelay` runs its function off the game thread. `ExecuteInGameThreadWithDelay` and `ExecuteInGameThread` run on it. `LoopAsync` stops when its function returns true.
 - The game answers "is a daily challenge on?" in two ways: the challenge manager's `IsChallengeModeActive()`, and `IsChallengeMode(world)` from the game's statics class. SpeedrunKit and AtropianBlade ask both and also remember a challenge started this session, through a hook on `SocialChallengeManager:StartChallenge`.
 - No Lua runs on the user's machine. Lua is checked statically, in the Docker harness in `tools/lua` by whoever can run it, and in game.
@@ -101,14 +101,14 @@ On by default is the mod's core job; the rest is off until switched on.
 | WalkTo | Its commands | Its 33 ms timer, except during a walk (as today) | Helpers onto the core |
 | CutRooms, TheiaFight | Their keys and commands | Their death hooks, until a cut map or the arena is entered (today they start at the first restart) | The scoring check added |
 | LayoutCheck | Its commands | — | The scoring check added to `biome_enter` |
-| PlayerAI | Its commands | — | The scoring check added (the bot plays for real) |
+| PlayerAI | Its commands | The feature `bot`, on while the bot is on: one hook, on a daily challenge's start, which switches the bot off | The scoring check added (the bot plays for real) |
 | CrossoverTweaks | Its engine variables | — | Helpers onto the core; no challenge check, since engine variables change performance, not play |
 | BiomeSwitchMod | Retired (the user, 26 Dec) | | Removed from the repository and kept in its history. LayoutCheck and TheiaFight replaced it, and it duplicates LayoutCheck's three `biome_*` commands. Its installed folder in the game is removed at the user's word |
 
 ### Order
 
 1. mods_core and the checker, with BiomeSwitchMod retired. The core's logic checks run in the Docker harness, on the fake UE4SS in `tools/lua/fake`, and in game through SpeedrunKit's `srk_selftest`.
-2. PlayerAI, the smallest. It has no hooks, so this step proves the core's load, start line, challenge check and commands.
+2. PlayerAI, the smallest. Its one feature, `bot`, has one hook while the bot is on, so this step proves the core's load, start line, challenge check and commands, and a feature's hook registered and removed.
 3. LayoutCheck, CrossoverTweaks, TheiaFight and CutRooms. TheiaFight's and CutRooms' death hooks, registered on entering the arena or a map and removed on leaving, confirm `UnregisterHook` in game.
 4. WalkTo, DMJKey, AtropianBlade and MegaDebug.
 5. TowerCoop.

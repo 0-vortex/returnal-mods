@@ -18,7 +18,7 @@ All of that is read from the code. In the one run so far (25 Dec 2026) the user 
 
 ## Before using it
 
-- **It is not switched on in a daily challenge.** `playerai on`, and `playerai` alone when it would switch the bot on, print `[PlayerAI] refused: a daily challenge may be on` and change nothing while the game says a challenge is on, after one was started (until the game is restarted), and whenever the game can't be asked. Switching off is always allowed. A bot that is already on switches itself off when a daily challenge starts, and the log says `[PlayerAI] switched the bot off: a daily challenge started`.
+- **It is not switched on in a daily challenge.** `playerai on`, and `playerai` alone when it would switch the bot on, print `[PlayerAI] refused: a daily challenge may be on` and change nothing while the game says a challenge is on, after one was started (until the game is restarted), and whenever the game can't be asked. Switching off is always allowed. A bot switched on with `playerai` switches itself off when a daily challenge starts, and the log says `[PlayerAI] switched the bot off: a daily challenge started`.
 - **It is real play.** The bot uses the same calls as the controller, so the game saves what it does like anything you do: pickups, kills, deaths, statistics, flags. Copy the save folder first, or use a separate one (`-saveddirsuffix=<name>` in the launch options).
 - **Keep Steam offline**, and stay out of the daily challenge and co-op. A bot's run must not reach a leaderboard or another player's session.
 - **One crash is predicted by the code:** if the bot is idle in a room that no door joins to another room, it reads through an empty list. Switch it on in an ordinary biome room.
@@ -44,7 +44,7 @@ This is the convention of all our mods ([`DESIGN-mods-settings.md`](../DESIGN-mo
 
 ## Use
 
-1. Launch, and wait until `UE4SS.log` shows `[PlayerAI] 0.2.0 loaded: on: none; 1 hooks, 0 watchers, 0 keys, 2 commands, 0 timers`.
+1. Launch, and wait until `UE4SS.log` shows `[PlayerAI] 0.2.0 loaded: on: none; 1 hooks, 0 watchers, 0 keys, 2 commands, 0 timers`. The line comes at the game's first tick, a few seconds after the mods start; the hook is the daily challenge check. With `0 hooks` the check isn't in yet, and `playerai on` is refused until it is; the core tries again at each pawn restart and at each `playerai on`.
 2. In a biome room, open the console with `~` and type `playerai on`. The mod prints the value it asked for and the value the game reports back.
 3. `playerai off` stops it. `playerai` alone switches to the other state. `playerai_info` only prints.
 
@@ -69,6 +69,7 @@ For the daily challenge check (through the shared core):
 - `TouristGameplayStatics.IsChallengeMode(WorldContext)`, with the player's controller
 - `SocialChallengeManager.IsChallengeModeActive()`
 - a hook on `SocialChallengeManager:StartChallenge`, and a second one there while the bot is on, which switches it off
+- only while one of those is wanted but can't be registered yet: a hook on `PlayerController:ClientRestart`, which tries again at each pawn restart and is removed once it is in
 
 ## Remove
 
@@ -76,6 +77,6 @@ With the game closed, delete `ue4ss/Mods/PlayerAI`.
 
 ## Changes
 
-- **0.2.0** (26 Dec 2026): on the shared core (`mods_core.lua`); refuses to switch the bot on during a daily challenge, or when that can't be ruled out, and the bot switches itself off when a daily challenge starts. The start line is now `[PlayerAI] 0.2.0 loaded: on: none; 1 hooks, 0 watchers, 0 keys, 2 commands, 0 timers`. Not run in game yet.
+- **0.2.0** (26 Dec 2026): on the shared core (`mods_core.lua`); refuses to switch the bot on during a daily challenge, or when that can't be ruled out, and the bot switches itself off when a daily challenge starts. The start line, at the game's first tick, is now `[PlayerAI] 0.2.0 loaded: on: none; 1 hooks, 0 watchers, 0 keys, 2 commands, 0 timers`. Not run in game yet.
 - **0.1.1** (26 Dec 2026): `PlayerAI : 0` in `Mods/mods.txt` switches the mod off. Moved into this repository from returnal-save-editor, where it was built. Not run in game yet.
 - **0.1.0** (25 Dec 2026): first version. Ran in game on 25 Dec 2026 (RE-273, PAI-1).

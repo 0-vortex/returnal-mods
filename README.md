@@ -65,7 +65,7 @@ A key there replaces the shipped value. Tables with named keys merge key by key,
 do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
 ```
 
-`Scripts/mods_switch.lua` is a copy of [`common/mods_switch.lua`](common/mods_switch.lua): change the master, never a copy. This checks every mod's copy and first statement:
+`Scripts/mods_switch.lua` is a copy of [`common/mods_switch.lua`](common/mods_switch.lua), and `Scripts/mods_core.lua`, in a mod on the shared core, a copy of [`common/mods_core.lua`](common/mods_core.lua): change the master, never a copy. This checks every mod's copies and first statement:
 
 ```bash
 python3 -I tools/check_mods_switch.py
