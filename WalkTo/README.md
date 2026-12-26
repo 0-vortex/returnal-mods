@@ -1,6 +1,6 @@
 # WalkTo
 
-Version 0.1.0 (26 Dec 2026). **Status: not run yet** in the game, only on this repo's stand-in for UE4SS.
+Version 0.1.0 (26 Dec 2026). **Status: ran in the game once** (26 Dec 2026, Steam build, UE4SS 4.0.0), and it works: five walks of 15 to 35 m arrived, and she could be steered again afterwards. Her legs don't match her speed ([Limits](#limits)). A door, `direct` from a distance and `walkto_stop` are still to try ([Testing in game](#testing-in-game)).
 
 Walks Selene to a point you choose, with the game's own functions. Returnal ships a small tool for walking its character to a spot, a cinematic AI controller, and uses it in one place: the Chronosis, the co-op machine. WalkTo makes the same calls from the console, prints what each one answered, and undoes them when the walk ends. It has console commands only: no keys, no hooks, and it writes no file, save or flag.
 
@@ -18,7 +18,7 @@ The game only walks Selene this way in its cinematic mode. In that mode she take
 
 1. Set up UE4SS 4.0.0 as in the [repo README](../README.md#set-up-ue4ss-for-returnal).
 2. With the game closed, copy the `WalkTo` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`, so that `Mods/WalkTo/enabled.txt` and `Mods/WalkTo/Scripts/main.lua` exist.
-3. Put Steam in offline mode and start the game. About 2 minutes after start-up, `Win64/ue4ss/UE4SS.log` has the line `[WalkTo] 0.1.0 loaded, not run in game yet: …`.
+3. Put Steam in offline mode and start the game. About 2 minutes after start-up, `Win64/ue4ss/UE4SS.log` has a line that begins `[WalkTo] 0.1.0 loaded`.
 
 To remove it, close the game and delete `Mods/WalkTo`. Nothing stays behind.
 
@@ -33,7 +33,7 @@ Type `walkto_mark` where you want to come back to, go somewhere else, up to abou
 | `walkto X Y Z [RADIUS] [path\|direct] [stick]` | walks to a position (`walkto_info` shows yours) |
 | `walkto_mark` | keeps where you stand as the mark, until the game closes or you set another |
 | `walkto_back [RADIUS] [path\|direct] [stick]` | walks to the mark |
-| `walkto_speed [PACE]` | the pace, a share of her run: above 0, up to 1. It also changes a walk under way. Without a number it shows the pace. Until you set one, the walk keeps the game's own, 0.3 |
+| `walkto_speed [PACE]` | the pace, a share of her run: above 0, up to 1. It also changes a walk under way. Without a number it shows the pace. Until you set one, the walk keeps the game's own, 0.3, about 270 units a second; 1 is about 895 |
 | `walkto_stop` | ends the walk. If something could not be undone, it tries that again |
 | `walkto_info` | your position, the mark, the state, what each check reads, whether a walk could start now and why not, and how the last walk ended. It changes nothing |
 
@@ -53,6 +53,7 @@ Every one of these undoes what the walk changed: cinematic mode off and the stic
 ## Limits
 
 - **Short distances only.** The game keeps the ground its AI can walk on, its navigation mesh, only around Selene, and puts away rooms she has left. A goal up to about 50 m away, in a room that is still there, is safe. Further off that ground may be gone, and a walk to a spot without it fails at once.
+- **Her legs don't match her speed.** The game picks her walking or running legs by your stick, and a walk leaves that alone, so she has the walking ones at any pace. They keep up to about 220 units a second, a pace of 0.24: at the game's own 0.3 her feet slide a little, at 1 a lot. A pace of 0.18 to 0.24 should look right. This was read from the game's files after the first run, where she was seen to slide; the slower paces haven't been tried.
 - **Doors.** A door shuts once Selene is more than about 8 m away, and the way then ends on her side of it. It opens again as she comes near, and the game should then find the way on; if she stops in front of it, type the command again.
 - **She walks off ledges.** In cinematic mode the game doesn't catch her when she falls into a pit, so WalkTo ends the walk once she has been off the ground for a second. The game then puts her back where the walk began, with the damage of any fall. In the Crimson Wastes and the Fractured Wastes a pit catches her only as she enters it, so there WalkTo ends the walk after a quarter of a second: a drop of about a metre is enough. With `path` the way may also lead over a gap, along the jumps and drops of the game's enemies, and she doesn't jump.
 - **Stay out of water.** If she leaves a pool during a walk, the game leaves the water's half gravity on her, on dry land too. Walk into the same water and out again yourself to end it.
@@ -82,18 +83,25 @@ The rest only reads: the position, `IsInCinematicMode`, `IsMoveInputIgnored`, `I
 
 ## Testing in game
 
-One launch, in a separate save folder, with Steam offline. Stand in a cleared room of an ordinary biome, away from pits and water, with an unlocked door and level ground to the next room, which is cleared too. Type every walk on the one line, so that you see her. If she doesn't move, read the answer in the tall console.
+### The first run
 
-After each walk take a step and dash: both must work again. Then `walkto_info` in the tall console shows how the walk ended and how far away the mark is, in units: 2000 are 20 m. Close it before you go on. Write down the answers to *Look*, because the log can't have them.
+26 Dec 2026, one launch, in a cleared room of Overgrown Ruins: five walks with pathfinding, at 0.3 and at 1, with and without `stick`, and one `direct` typed on the mark itself.
 
-Afterwards look at `UE4SS.log`. If the game crashes, copy it before you start the game again: each start begins a new log, and the last `[WalkTo]` line of this one is the last call that came back.
+- Every call works from a mod, and every walk was undone: cinematic mode off, the stick back, her turning as it was, the walking controller gone.
+- She made 264 to 273 units a second at 0.3 and 890 to 895 at 1, and stopped 43 to 49 units from the goal.
+- The HUD stayed, the camera could be turned, and she faced where she went. Whether the camera follows her by itself isn't clear yet.
+- Her legs didn't match how she moved ([Limits](#limits)).
 
-1. **`walkto_info`, in the tall console**: it should say `a walk can start here`, and its line `checks:` shows what each check read. *Why in game:* only the running game shows that they read what they should.
-2. **`walkto_mark`, then about 20 m away with nothing between, `walkto_back direct`**: the game's own way of making this move. *Why in game:* whether the Blueprint's class loads, whether each call works from a mod, and how she walks at the game's pace. *Look:* does the HUD stay? Does the camera follow her, and can you still turn it? Does she walk or slide, and does she face where she goes?
-3. **`walkto_mark` about 10 m before the door, then about 5 m past it, `walkto_back`**: the same with pathfinding. Not much further: a door shuts once she is more than about 8 m away, and a shut one cuts the way. *Why in game:* whether it finds a way between rooms, and where it stops if not. *Look:* if she stops early, what is in front of her?
+### Still to try
+
+One more launch, in a separate save folder, with Steam offline. Stand in a cleared room of an ordinary biome, away from pits and water, with an unlocked door and level ground to the next room, which is cleared too. Type every walk on the one line, so that you see her. If she doesn't move, read the answer in the tall console.
+
+`walkto_info` in the tall console shows how the last walk ended and how far away the mark is, in units: 2000 are 20 m. Close it before you go on. Write down the answers to *Look*, because the log can't have them. Afterwards look at `UE4SS.log`. If the game crashes, copy it before you start the game again: each start begins a new log, and the last `[WalkTo]` line of this one is the last call that came back.
+
+1. **`walkto_speed 0.22`, `walkto_mark`, then about 20 m away with nothing between, `walkto_back direct`. Dash when she has arrived.** *Why in game:* whether her legs match at this pace, and `direct`, the game's own way of making this move. *Look:* do her feet stay put on the ground? Does the camera go along with her if you leave it alone? Does the dash work?
+2. **About 25 m away in the same room, `walkto_back`, then the console key again and `walkto_stop` while she still walks**, within about 10 seconds: she should stop, and you should have control at once. Step away from the mark: nothing may pull her back to it. If she got there before you typed it, do it again from further away. *Why in game:* this is the way out if a walk goes wrong.
+3. **`walkto_mark` about 10 m before the door, then about 5 m past it, `walkto_back`**: not much further, because a door shuts once she is more than about 8 m away, and a shut one cuts the way. *Why in game:* whether it finds a way between rooms, and where it stops if not. *Look:* if she stops early, what is in front of her?
 4. **About 20 m away in the mark's room, `walkto_back stick`, and push the stick to one side while she walks**, or hold a movement key, for about 7 seconds. *Why in game:* whether leaving the stick on is the better default. *Look:* to which side did you push, and did she go there, her own way, or in between?
-5. **About 25 m away in the same room, `walkto_back`, then the console key again and `walkto_stop` while she still walks**, within about 9 seconds: she should stop, and you should have control at once. Step away from the mark: nothing may pull her back to it. If she got there before you typed it, do it again from further away. *Why in game:* this is the way out if a walk goes wrong.
-6. **`walkto_speed 1`, then about 25 m away, `walkto_back`**: *Why in game:* whether she runs, and how fast. *Look:* does she run, or only walk faster? It comes last because the pace stays set.
 
 ## Checks outside the game
 
@@ -107,4 +115,4 @@ It runs the real `main.lua` on the repo's stand-in for UE4SS, in a game made up 
 
 ## Changes
 
-- **0.1.0** (26 Dec 2026): first version.
+- **0.1.0** (26 Dec 2026): first version. Ran in game once, the same day.
