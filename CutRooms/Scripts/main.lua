@@ -1,4 +1,4 @@
--- CutRooms: open Returnal's cut and test maps that you can play in, on PC. UE4SS Lua mod, 0.3.0.
+-- CutRooms: open Returnal's cut and test maps that you can play in, on PC. UE4SS Lua mod, 0.4.0.
 --
 -- The list: the maps opened with the console `open` during this project's research on 20-21 Dec 2026
 -- (research/cut-content/README.md, E06o, E06p, E06ad, E06q, E06s, E06ai) where the player spawned and
@@ -21,6 +21,8 @@
 -- A death in one of these maps sends you back to base (`open /Game/Maps/System/Boot`, the map the whole
 -- game runs in), as TheiaFight 0.2.0 does: the game's own restart does nothing in a map opened this way.
 -- The mod writes no files and changes no save data.
+
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
 
 local UEHelpers = require("UEHelpers")
 
@@ -339,4 +341,4 @@ RegisterKeyBind(Key.F9, function()
     end)
 end)
 
-print(TAG .. " 0.3.0 loaded: " .. #ROOMS .. " maps. F8 / Shift+F8 step through them, F9 back to base, F5 free camera, 'cutroom' lists them\n")
+print(TAG .. " 0.4.0 loaded: " .. #ROOMS .. " maps. F8 / Shift+F8 step through them, F9 back to base, F5 free camera, 'cutroom' lists them\n")

@@ -26,6 +26,8 @@ They use terms the released game doesn't, such as Iridic Keys and Salvage.
 
 Copy the `TheiaFight` folder into `Returnal/Binaries/Win64/ue4ss/Mods/` (the folder that holds `mods.txt`). The `enabled.txt` file inside it makes UE4SS start it with the game.
 
+To switch it off without removing it, add `TheiaFight : 0` to `Mods/mods.txt`.
+
 To uninstall, delete the folder.
 
 ## Play
@@ -55,3 +57,7 @@ The mod writes no files and changes no save data. The game's own death handling 
 ## Credits
 
 Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor) project, 21 December 2026.
+
+## Changes
+
+- **0.3.0** (26 Dec 2026): a line `TheiaFight : 0` in `Mods/mods.txt` now switches it off.

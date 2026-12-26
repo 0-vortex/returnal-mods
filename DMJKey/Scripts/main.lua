@@ -1,4 +1,4 @@
--- DMJKey 0.1.0 (25 Dec 2026): Returnal's dash, melee, jump ("DMJ") on one key, with exact timing, for a
+-- DMJKey 0.2.0 (26 Dec 2026): Returnal's dash, melee, jump ("DMJ") on one key, with exact timing, for a
 -- speedrun category where combat-heavy play meets easy mobility. UNTESTED: it has never run in game. Private
 -- for now: not published, not on Nexus, not in the repo's mod table (README.md).
 --
@@ -8,7 +8,7 @@
 -- changes the key, the six times and where the tag shows.
 --
 -- Off at every launch: the key does nothing until `dmj on` (or start_on = true in settings.lua). While it
--- is on, a small tag, "DMJKey 0.1.0", shows on screen, so a run's video shows that the key is in use, and
+-- is on, a small tag, "DMJKey 0.2.0", shows on screen, so a run's video shows that the key is in use, and
 -- the key presses nothing while the tag isn't on screen.
 --
 -- A press as a key makes it (returnal-save-editor RE-P030 and RE-P056, read in code, not yet tried from a
@@ -39,7 +39,7 @@
 -- Console commands (README.md):
 --   dmj                status: on or off, the key, the timing, what it reads now, the three abilities' specs
 --   dmj on | dmj off   the key and its tag on or off until the game is closed
---   dmj reload         reads settings.lua again
+--   dmj reload         reads settings.lua again, with your Mods/mods-settings.lua over it
 --   dmj dash [ms]      one dash, released after ms (0, the default: in the same tick), measured
 --   dmj jump [ms]      one jump, the same way
 --   dmj measure [ms]   measures your own movement for ms (1500): the same numbers for the game's own keys
@@ -47,6 +47,8 @@
 --
 -- It writes no file, no save data, no statistic, achievement or score: it presses and releases three
 -- abilities, as their keys do, and shows the tag.
+
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
 
 local UEHelpers = require("UEHelpers")
 
@@ -139,8 +141,21 @@ end
 
 local Core = Load("dmj_core")
 
--- settings.lua checked by Core.Settings, and its warnings; the defaults when it can't be read.
-local function ReadSettings()
+-- Raw, settings.lua's table, with this mod's section of Mods/mods-settings.lua over it.
+local function WithModsSettings(Ar, Raw)
+    local Ok, Switch = pcall(Load, "mods_switch")
+    if not Ok then
+        Out(Ar, "mods-settings.lua could not be read, so it changes nothing: " .. tostring(Switch))
+        return Raw
+    end
+    local Merged, Warnings = Switch.Settings(Raw)
+    for _, Warning in ipairs(Warnings) do Out(Ar, Warning) end
+    return Merged
+end
+
+-- settings.lua and mods-settings.lua checked by Core.Settings, its warnings, and why settings.lua
+-- couldn't be read, or nil; the defaults stand in for it then.
+local function ReadSettings(Ar)
     local Folder, Sep = ModFolder()
     local Raw, Problem = nil, nil
     if not Folder then
@@ -155,9 +170,9 @@ local function ReadSettings()
             if Ok then Raw = Result else Problem = "error in " .. Path .. ": " .. tostring(Result) end
         end
     end
+    Raw = WithModsSettings(Ar, Raw)
     local Settings, Warnings = Core.Settings(Raw)
-    if Problem then table.insert(Warnings, 1, Problem .. "; the defaults are used") end
-    return Settings, Warnings
+    return Settings, Warnings, Problem
 end
 
 local State = {
@@ -652,14 +667,19 @@ local function Bind(Name)
 end
 
 local function ApplySettings(Ar)
-    local Settings, Warnings = ReadSettings()
+    local Settings, Warnings, Problem = ReadSettings(Ar)
     State.settings = Settings
-    for _, Warning in ipairs(Warnings) do Out(Ar, "settings.lua: " .. Warning) end
+    if Problem then Out(Ar, "settings.lua: " .. Problem .. "; the defaults are used") end
+    for _, Warning in ipairs(Warnings) do
+        -- A warning that itself starts with "settings.lua" is about the shipped file alone.
+        local From = Warning:find("^settings%.lua") and "settings.lua: " or "settings.lua or mods-settings.lua: "
+        Out(Ar, From .. Warning)
+    end
     if Bind(Settings.key) then
         State.keyName = Settings.key
     else
         State.keyName = nil
-        Out(Ar, "settings.lua: key \"" .. Settings.key .. "\" is not one of UE4SS's key names (README.md, Keys): no key works")
+        Out(Ar, "settings.lua or mods-settings.lua: key \"" .. Settings.key .. "\" is not one of UE4SS's key names (README.md, Keys): no key works")
     end
     if Tag.widget then
         RemoveTag()
@@ -734,7 +754,7 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             SwitchOff(Ar)
         elseif Word == "reload" then
             ApplySettings(Ar)
-            Out(Ar, "settings.lua read: key " .. tostring(State.keyName or "(none)") .. ", timing "
+            Out(Ar, "settings.lua or mods-settings.lua read: key " .. tostring(State.keyName or "(none)") .. ", timing "
                 .. Core.TimingText(State.settings.timing) .. ", tag " .. State.settings.tag)
         elseif Word == "dash" or Word == "jump" then
             local Hold = Milliseconds(Words[2], 0)
@@ -768,5 +788,5 @@ if State.settings.start_on then
     TagLoop()
 end
 Out(nil, string.format("%s loaded, untested in game: key %s, %s; timing %s; steps wait %s; '%s' for the status",
-    Core.VERSION, tostring(State.keyName or "none"), State.on and "on (settings.lua start_on)" or ("off until '" .. COMMAND .. " on'"),
+    Core.VERSION, tostring(State.keyName or "none"), State.on and "on (settings.lua or mods-settings.lua start_on)" or ("off until '" .. COMMAND .. " on'"),
     Core.TimingText(State.settings.timing), Frames() and "by engine ticks" or "by milliseconds", COMMAND))

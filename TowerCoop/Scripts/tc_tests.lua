@@ -267,7 +267,7 @@ return function(Core, Print)
         W.me.downed = 5
         local A = Run(F, W, 3)
         local _, Note = Step(F, W)
-        Check("follow: not while you are down", #A == 0 and Note == "you are down: the host has to revive you", Note)
+        Check("follow: not while you are down", #A == 0 and Note == "you are down: the go key moves you, or your partner comes to you", Note)
         W.me.downed, W.me.mode = 0, Core.MOVE.NONE
         _, Note = Step(F, W)
         Check("follow: not while you ride", Note == "you are riding", Note)
@@ -503,6 +503,14 @@ return function(Core, Print)
         Check("pockets: nothing kept", #Plan == 0 and #Left == 0)
         Plan, Left = Core.PocketPlan({ { index = 0, key = "Resin", count = 1 } }, nil)
         Check("pockets: no pocket count read, nothing given", #Plan == 0 and #Left == 1)
+        -- What the new character holds already takes its pockets (0.9.6).
+        Plan, Left = Core.PocketPlan({ { index = 0, key = "Resin", count = 1 }, { index = 1, key = "Syringe", count = 1 } }, 2, { "Cube" })
+        Check("pockets: one held, one free pocket, one kept kind left out", #Plan == 1 and Plan[1].key == "Resin"
+            and #Left == 1 and Left[1].key == "Syringe")
+        Plan, Left = Core.PocketPlan({ { index = 0, key = "Cube", count = 2 }, { index = 1, key = "Resin", count = 1 } }, 2, { "Cube" })
+        Check("pockets: a kept kind it holds stacks there", #Plan == 2 and #Left == 0)
+        Plan, Left = Core.PocketPlan({ { index = 0, key = "Resin", count = 1 } }, 2, { "Cube", "Cube" })
+        Check("pockets: two pockets of one held kind are two pockets", #Plan == 0 and #Left == 1)
 
         Check("obolites: what is missing", Core.MoneyToGive(350, 0) == 350 and Core.MoneyToGive(350, 100) == 250)
         Check("obolites: never negative", Core.MoneyToGive(100, 350) == 0 and Core.MoneyToGive(nil, 0) == 0
@@ -526,33 +534,177 @@ return function(Core, Print)
             and Core.GunText(nil) == "none kept")
         local S = Core.Settings({ keep_weapon = false })
         Check("settings: keep_weapon", S.keep_weapon == false and Core.Settings(nil).keep_weapon == true)
-        -- A guest's own elevator ride on the host (0.9.1).
-        local Lw, Go = Core.LiftStep(nil, true, false, 10)
-        Check("lift: a ride while the host walks is the guest's", Lw and Lw.guest == true and Go == false)
-        Lw, Go = Core.LiftStep(Lw, false, false, 11)
+        -- A guest's own elevator ride on the host (0.9.1; whose ride by the held characters, 0.9.6).
+        local Lw, Go = Core.LiftStep(nil, true, false, false, 10)
+        Check("lift: a ride seen holding neither character is the guest's", Lw ~= nil and Go == false)
+        Lw, Go = Core.LiftStep(Lw, false, false, false, 11)
         Check("lift: not restarted the moment it is over", Lw ~= nil and Go == false)
-        Lw, Go = Core.LiftStep(Lw, false, false, 12.1)
+        Lw, Go = Core.LiftStep(Lw, false, false, false, 12.1)
         Check("lift: restarted a second after it is over", Lw == nil and Go == true)
-        Lw = Core.LiftStep(nil, true, true, 20)
-        Lw = Core.LiftStep(Lw, false, false, 21)
-        Lw, Go = Core.LiftStep(Lw, false, false, 23)
-        Check("lift: the host's own ride is left alone", Lw == nil and Go == false)
-        Lw = Core.LiftStep(nil, true, false, 30)
-        Lw = Core.LiftStep(Lw, true, true, 30.5)
-        Lw = Core.LiftStep(Lw, false, false, 31)
-        Go = select(2, Core.LiftStep(Lw, false, false, 33))
-        Check("lift: a ride the host joins counts as the host's", Go == false)
-        Check("lift: no ride, nothing to do", select(2, Core.LiftStep(nil, false, false, 40)) == false)
-        -- A screen left black (0.9.3).
-        Check("screen: black 8 s with nothing running is stuck", Core.ScreenStuck(10, 18, false) and not Core.ScreenStuck(10, 17.9, false))
-        Check("screen: not while a ride or transition runs", not Core.ScreenStuck(10, 30, true))
-        Check("screen: not faded, not stuck", not Core.ScreenStuck(nil, 30, false))
-        -- The follow waits for the game's own moves (0.9.4).
-        local Busy = Core.FollowBlock({ biomeState = Core.RUNNING, host = { pos = { X = 0, Y = 0, Z = 0 }, room = -1 },
-            me = { pos = { X = 0, Y = 0, Z = 0 } }, busy = true }, "key")
-        Check("follow: waits while the game moves the guest", Busy == "the game is moving you (a ride, a transition or a cinematic)", Busy)
-        Check("follow: goes once it is over", Core.FollowBlock({ biomeState = Core.RUNNING, host = { pos = { X = 0, Y = 0, Z = 0 }, room = -1 },
-            me = { pos = { X = 0, Y = 0, Z = 0 } }, busy = false }, "key") == nil)
+        Lw = Core.LiftStep(nil, true, false, true, 20)
+        Lw = Core.LiftStep(Lw, false, false, false, 21)
+        Lw, Go = Core.LiftStep(Lw, false, false, false, 23)
+        Check("lift: a ride that held the host is the host's, left alone", Lw == nil and Go == false)
+        Lw = Core.LiftStep(nil, true, true, false, 30)
+        Lw = Core.LiftStep(Lw, true, false, true, 30.5)
+        Lw = Core.LiftStep(Lw, false, false, false, 31)
+        Go = select(2, Core.LiftStep(Lw, false, false, false, 33))
+        Check("lift: a ride that held the guest stays the guest's, the host held later or not (0.9.6)", Go == true)
+        Check("lift: no ride, nothing to do", select(2, Core.LiftStep(nil, false, false, false, 40)) == false)
+        -- A screen left black (0.9.3), counted from when nothing runs any more (0.9.6).
+        Check("screen: 8 s with nothing running is stuck", Core.ScreenStuck(10, 10, 18) and not Core.ScreenStuck(10, 10, 17.9))
+        Check("screen: counted from when the ride ended, not from the black", not Core.ScreenStuck(10, 20, 27) and Core.ScreenStuck(10, 20, 28))
+        Check("screen: never while something still runs", not Core.ScreenStuck(10, nil, 60))
+        Check("screen: not faded, not stuck", not Core.ScreenStuck(nil, 10, 30))
+        Check("busy: a leftover after 20 s", Core.BusyStale(10, 30) and not Core.BusyStale(10, 29.9) and not Core.BusyStale(nil, 99))
+        -- The boss room's doors on the guest's PC (0.9.6).
+        local Wait, Ticked = Core.DoorWait(-1)
+        Check("doors: his copy not ticked (DeathTime -1), 5 s", Wait == 5 and Ticked == false)
+        Wait, Ticked = Core.DoorWait(123.5)
+        Check("doors: his copy ticked, looked at 5 s too (0.9.7: the ticked copies had them shut at 9 s)", Wait == 5 and Ticked == true)
+        Check("doors: DeathTime unreadable counts as not ticked", Core.DoorWait(nil) == 5)
+        -- The follow waits for the game's own moves (0.9.4); a function is asked only when a move is due (0.9.6).
+        local Asked = 0
+        local function Host() return { pos = { X = 0, Y = 0, Z = 0 }, room = -1 } end
+        local Busy = Core.FollowBlock({ biomeState = Core.RUNNING, host = Host(), me = { pos = { X = 0, Y = 0, Z = 0 } },
+            busy = function() Asked = Asked + 1 return true end }, "key")
+        Check("follow: waits while the game moves the guest", Busy == "the game is moving you (a ride, a transition or a cinematic)" and Asked == 1, Busy)
+        Check("follow: goes once it is over", Core.FollowBlock({ biomeState = Core.RUNNING, host = Host(), me = { pos = { X = 0, Y = 0, Z = 0 } },
+            busy = function() return false end }, "key") == nil)
+        Core.FollowBlock({ biomeState = 1, host = Host(), me = { pos = { X = 0, Y = 0, Z = 0 } }, busy = function() Asked = Asked + 1 return true end }, "key")
+        Check("follow: not asked while an earlier reason waits", Asked == 1)
+        -- held= in the digest is the hold as it applies: only with ride_along (0.9.6).
+        Check("digest: held off without the ride-along", Core.SettingsDigest(Core.Settings(nil)):find("ride=off ride_near=%d+ held=off holds=on") ~= nil,
+            Core.SettingsDigest(Core.Settings(nil)))
+        Check("digest: held on with it", Core.SettingsDigest(Core.Settings({ ride_along = true })):find("ride=on ride_near=%d+ held=on") ~= nil)
+        Check("digest: the rescue's distance (0.9.7)", Core.SettingsDigest(Core.Settings(nil)):find("follow=on rescue=50 ", 1, true) ~= nil
+            and Core.SettingsDigest(Core.Settings({ down_rescue_m = 0 })):find("rescue=0 ", 1, true) ~= nil)
+        Check("settings: down_rescue_m from 0 to 2000", Core.Settings({ down_rescue_m = -1 }).down_rescue_m == 50
+            and Core.Settings({ down_rescue_m = 120 }).down_rescue_m == 120)
+        Check("hello: 45 s before the partner's TowerCoop counts as missing (0.9.7)", Core.HELLO_WAIT_SECONDS == 45)
+    end
+
+    -- The rescue of a partner who is down (0.9.7) ----------------------------------------------------------
+    do
+        -- This PC's character (me) and the partner (host: the one the move goes to); the partner is down.
+        local function DWorld()
+            return { now = 0, inTower = true, partnerDown = true, biomeState = Core.RUNNING, tether = "Normal", whom = "your partner",
+                me = { pos = P(0, 0), room = 11, mode = Core.MOVE.WALKING, downed = 0 },
+                host = { pos = P(70000, 0), room = 25, mode = Core.MOVE.WALKING, downed = 5 },
+                loaded = { [11] = true, [25] = true } }
+        end
+        local function DStep(R, W, With)
+            W.roomLoaded = function(Room) return W.loaded[Room] == true end
+            return Core.RescueStep(R, W, With or Set)
+        end
+        local function DRun(R, W, Seconds, With)
+            local Actions, Note = {}, nil
+            local Until = W.now + Seconds
+            while W.now < Until - 1e-9 do
+                W.now = W.now + 0.25
+                local A, N = DStep(R, W, With)
+                Note = N
+                if A then Actions[#Actions + 1] = A end
+            end
+            return Actions, Note
+        end
+        local function DKinds(Actions)
+            local Out = {}
+            for i, A in ipairs(Actions) do Out[i] = A.kind end
+            return table.concat(Out, ",")
+        end
+
+        local R, W = Core.NewRescue(), DWorld()
+        local A, Note = DRun(R, W, 3) -- first seen at the first poll (0.25 s): 2.75 s still so far
+        Check("rescue: a partner down 700 m away: a moment first, the game may still move them", #A == 0
+            and Note == "a moment: the game may still be moving them", Note)
+        A = DRun(R, W, 0.25)
+        Check("rescue: then this PC's character goes to them, after 3 s", #A == 1 and A[1].kind == "teleport" and A[1].room == 25
+            and A[1].target.X == 70000 and A[1].target.Z == Core.LIFT and A[1].key == false and A[1].tries == 1, DKinds(A))
+        W.me.pos = P(70000, 100)
+        A = DRun(R, W, 1.5)
+        Check("rescue: the move held", #A == 1 and A[1].kind == "held" and R.done == 1, DKinds(A))
+        A = DRun(R, W, 10)
+        Check("rescue: next to them, nothing more", #A == 0, DKinds(A))
+
+        -- Put back far again by the game, and again: at most MAX_TRIES automatic moves while they are down.
+        R, W = Core.NewRescue(), DWorld()
+        local Moves = 0
+        for _ = 1, 5 do
+            A = DRun(R, W, 5)
+            for _, X in ipairs(A) do if X.kind == "teleport" then Moves = Moves + 1 end end
+            W.me.pos = P(0, 0) -- back where it was: the move did not hold, or the body was moved away again
+        end
+        Note = select(2, DStep(R, W))
+        Check("rescue: at most " .. Core.MAX_TRIES .. " moves while they are down", Moves == Core.MAX_TRIES
+            and Note == "moved to them 3 times while they are down; the go key still works", Note)
+        R.key = nil
+        Core.RescueKey(R, W.now, Set)
+        A = DRun(R, W, 0.25)
+        Check("rescue: the go key still moves you after them", #A == 1 and A[1].kind == "teleport" and A[1].key == true, DKinds(A))
+        A = DRun(R, W, 1.5)
+        Check("rescue: a key move that did not hold says so, not as the last", #A == 1 and A[1].kind == "not_held" and A[1].last == false, DKinds(A))
+        W.partnerDown = false
+        DRun(R, W, 0.25)
+        Check("rescue: up again, the count starts over", R.moves == 0 and R.key == nil and R.stillSince == nil)
+
+        -- A body that moves (the game puts it back, or its own PC's go key) starts the wait again.
+        R, W = Core.NewRescue(), DWorld()
+        DRun(R, W, 2.5)
+        W.host.pos = P(-50000, 0)
+        A = DRun(R, W, 2.5)
+        Check("rescue: a body that moved waits 3 s again", #A == 0, DKinds(A))
+        A = DRun(R, W, 0.75)
+        Check("rescue: and then goes", #A == 1 and A[1].kind == "teleport" and A[1].target.X == -50000, DKinds(A))
+
+        -- Close by, or switched off: nothing on its own.
+        R, W = Core.NewRescue(), DWorld()
+        W.host.pos = P(4000, 0)
+        A = DRun(R, W, 10)
+        Check("rescue: 40 m away is left to the player", #A == 0, DKinds(A))
+        W.host.pos = P(70000, 0)
+        A = DRun(R, W, 10, Core.Settings({ down_rescue_m = 0 }))
+        Check("rescue: down_rescue_m 0 switches the automatic move off", #A == 0, DKinds(A))
+        Core.RescueKey(R, W.now, Set)
+        A = DRun(R, W, 0.25, Core.Settings({ down_rescue_m = 0 }))
+        Check("rescue: the go key works with it off", #A == 1 and A[1].kind == "teleport", DKinds(A))
+
+        -- The go key next to them, and the go key that waits too long.
+        R, W = Core.NewRescue(), DWorld()
+        W.host.pos = P(200, 0)
+        Core.RescueKey(R, W.now, Set)
+        A = DRun(R, W, 0.25)
+        Check("rescue: the go key next to them: already near", #A == 1 and A[1].kind == "near" and R.key == nil, DKinds(A))
+        W.host.pos, W.loaded[25] = P(70000, 0), nil
+        Core.RescueKey(R, W.now, Set)
+        A, Note = DRun(R, W, 2)
+        Check("rescue: waits while their room is not loaded here", #A == 0 and Note == "your partner's room is not loaded here yet", Note)
+        A = DRun(R, W, Set.follow_timeout_s)
+        Check("rescue: the go key gives up after follow_timeout_s, saying why", #A == 1 and A[1].kind == "give_up"
+            and A[1].why == "your partner's room is not loaded here yet" and R.gaveUp == 1, DKinds(A))
+
+        -- The blocks of the follow, in the partner's name; both down; outside the Tower.
+        R, W = Core.NewRescue(), DWorld()
+        W.me.downed = 2
+        A, Note = DRun(R, W, 5)
+        Check("rescue: not when you are down too", #A == 0 and Note == "you are down too", Note)
+        W.me.downed, W.host.mode = 0, Core.MOVE.FALLING
+        A, Note = DRun(R, W, 5)
+        Check("rescue: not while they fall", #A == 0 and Note == "your partner is in the air", Note)
+        W.host.mode, W.me.mode = Core.MOVE.WALKING, Core.MOVE.FLYING
+        A, Note = DRun(R, W, 5)
+        Check("rescue: not while you ride", #A == 0 and Note == "you are riding", Note)
+        W.me.mode, W.inTower = Core.MOVE.WALKING, false
+        A = DRun(R, W, 10)
+        Check("rescue: only in the Tower (outside it the game's own tether pulls you to them)", #A == 0, DKinds(A))
+
+        -- The guest who is down: the go key moves them (a try of their own), the follow's own reasons do not.
+        local function Me(Downed) return { pos = P(0, 0), room = 25, mode = Core.MOVE.WALKING, downed = Downed } end
+        local Base = { biomeState = Core.RUNNING, host = { pos = P(70000, 0), room = -1 }, me = Me(5) }
+        Check("follow: a guest who is down is moved by the go key (0.9.7)", Core.FollowBlock(Base, "key") == nil)
+        Check("follow: but not by a room change", Core.FollowBlock(Base, "room") == "you are down: the go key moves you, or your partner comes to you")
+        Check("follow: the host's name in the follow's own waits", Core.FollowBlock({ biomeState = Core.RUNNING, me = Me(0) }, "key")
+            == "the host's character is not here")
     end
 
     return Passed, Failed

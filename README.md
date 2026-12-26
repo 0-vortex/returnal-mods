@@ -12,7 +12,8 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [TowerCoop](TowerCoop/) | On Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113). Partly tested, and it ships switched off: rename its `enabled.txt.off` to `enabled.txt` on both PCs. Two players in the Tower of Sisyphus, with co-op climbs kept off its leaderboard, and co-op opened from anywhere with a key, which is also the way back in after a drop. In the Tower: the door opens in a session, the guest rides each elevator along with the host, the tether is off in the Tower, the guest is moved to the host after each elevator ride that couldn't be shared, a new section, a lost room or a fall, the black screen of a broken tether is lifted, the guest gets into Algos' arena before the fight, and both players' kills show on both screens. Each PC's log carries both sides of the run, for testing from one PC | F3 (guest: go to the host), F7 (open co-op), F8 (a mark in both logs); `redux_coop` in the console |
 | [AtropianBlade](AtropianBlade/) | An experiment: one melee press makes up to three fast slashes, in three versions to compare in the game (fan, hop and circle). Nothing else of the game's melee changes | F4 on or off, F3 the next version; `blade` in the console |
 | [DMJKey](DMJKey/) | Untested, and its key is off at every launch: type `dmj on` in the console. One key for the DMJ, dash, melee and jump at the community macro's timing, with a tag on screen while it is on | the mouse's back thumb button once on; `dmj`, `dmj on`, `dmj off`, `dmj reload` in the console |
-| [CrossoverTweaks](CrossoverTweaks/) | Untested, and it ships switched off: rename its `enabled.txt.off` to `enabled.txt` to try it. Sets twelve engine console variables for loading, streaming and garbage collection, to test against the hitches under CrossOver, and logs the game's and its own value of each | `crossover_tweaks`, `crossover_tweaks off` and `crossover_tweaks on` in the console |
+| [CrossoverTweaks](CrossoverTweaks/) | Untested, and it ships switched off: put `CrossoverTweaks : 1` in `Mods/mods.txt` to try it. Sets twelve engine console variables for loading, streaming and garbage collection, to test against the hitches under CrossOver, and logs the game's and its own value of each | `crossover_tweaks`, `crossover_tweaks off` and `crossover_tweaks on` in the console |
+| [PlayerAI](PlayerAI/) | Switches the game's own automated player on and off: a developer bot in the player character that walks from room to room, picks things up and fights. It is real play, so the game saves what it does | `playerai [on\|off]` and `playerai_info` in the console |
 | [WalkTo](WalkTo/) | Its first version ran in game once and worked, but her legs didn't match her speed; the current one, not run yet, is there to fix that. Walks Selene to a point you choose, with the tool the game itself uses at the Chronosis, the co-op machine: to a mark you set, or to a position, straight or round what is in the way, at a pace you set. A cheat while it runs (no damage, unseen by enemies), so it refuses the daily challenge, the Tower and co-op | `walkto`, `walkto_mark`, `walkto_back`, `walkto_speed`, `walkto_stop` and `walkto_info` in the console |
 
 [BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
@@ -31,6 +32,44 @@ To remove UE4SS, delete `Win64/dwmapi.dll` and `Win64/ue4ss/`.
 ## Install a mod
 
 Back up your save folder first (below). Then copy the mod's folder, e.g. `TheiaFight`, into `Win64/ue4ss/Mods/`; the `enabled.txt` inside makes UE4SS start it. To uninstall, delete the folder.
+
+## On and off, and settings
+
+Copying a mod's folder into `Mods` is the install: there is nothing else to edit or create. What one PC wants on top of that lives outside the mod folders, so they stay as shipped. This works in mods that have a `Scripts/mods_switch.lua`, and takes effect at the next start of the game.
+
+**Off.** Add a line to `Win64/ue4ss/Mods/mods.txt` with the mod's folder name:
+
+```
+SpeedrunKit : 0
+```
+
+The mod then registers nothing, and prints `[SpeedrunKit] off in mods.txt: nothing registered`. UE4SS's own log still says it starts the mod, because of its `enabled.txt`. Keep notes off that line: UE4SS skips a line that has a `;` anywhere in it.
+
+**Settings.** `Win64/ue4ss/Mods/mods-settings.lua`, beside `mods.txt`, is optional: create it to change a mod's settings without editing its `settings.lua`. Each mod's settings go under its folder name, with the names its own `settings.lua` uses. Either form works:
+
+```lua
+SpeedrunKit = { rules = "glitched" }
+```
+
+```lua
+return {
+    SpeedrunKit = { rules = "glitched" },
+}
+```
+
+A key there replaces the shipped value. Tables with named keys merge key by key, and a list replaces the shipped list whole. If the file doesn't load, or a mod's section isn't a table, that mod logs a warning and uses its shipped settings.
+
+**If you change a mod,** the first statement of its `Scripts/main.lua`, before anything is required or registered, is this line:
+
+```lua
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+```
+
+`Scripts/mods_switch.lua` is a copy of [`common/mods_switch.lua`](common/mods_switch.lua): change the master, never a copy. This checks every mod's copy and first statement:
+
+```bash
+python3 -I tools/check_mods_switch.py
+```
 
 ## The console
 

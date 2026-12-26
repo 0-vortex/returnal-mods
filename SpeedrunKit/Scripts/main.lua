@@ -19,8 +19,8 @@
 -- Settings page's set ui and choices (state/ui.lua, state/ui-backup.lua, state/page.lua; 0.8.0).
 --
 --   srk_status     rules set, switches, what each weapon's roll will use, and what the last rolls did
---   srk_use NAME   use the rules set rules/NAME.lua until the game is restarted (settings.lua picks
---                  the set at start-up: "default", "glitched", "glitchless", or one of your own)
+--   srk_use NAME   use the rules set rules/NAME.lua until the game is restarted (at start-up the
+--                  set is mods-settings.lua's or settings.lua's: "default", "glitched", "glitchless", or yours)
 --   srk_apply      read the rules set's file again
 --   srk_off        the game's own rolls until srk_apply, srk_use or a restart
 --   srk_weapons    every weapon that exists right now (in your hand and on pickups) with its traits
@@ -35,6 +35,7 @@
 -- game's code (RE-101 to RE-104, RE-143 to RE-147) and UE4SS's docs.
 -- Research: returnal-mods/SpeedrunKit/RESEARCH.md; returnal-save-editor research/reverse-engineering.
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
 local UEHelpers = require("UEHelpers")
 
 local TAG = "[SpeedrunKit]"
@@ -172,7 +173,8 @@ local Menu = (function()
                 if Name == "ui" or Name == "ui-backup" then return "state/" .. Name .. ".lua" end
                 return "rules/" .. tostring(Name) .. ".lua"
             end,
-            Effective = function(S) return type(S) == "table" and S or {}, false end },
+            Effective = function(S) return type(S) == "table" and S or {}, false end,
+            SectionText = function() return "" end },
         Start = function() end, StatusLines = function(Line) Line("Settings page: not loaded: " .. tostring(Err)) end,
     }
 end)()
@@ -180,11 +182,28 @@ end)()
 local RulesPath = nil
 local SetName = nil
 
+-- What the console commands do, shared with the Settings page (srk_menu.lua). One table, so it costs one
+-- local of the main chunk, which is near Lua's limit of 200.
+local Actions = {}
+
+-- A file Actions.Write was moving when the game stopped, left only as NAME.old: moved back, before the file is
+-- read or written again (the review, 25 Dec 2026).
+function Actions.Restore(Path)
+    if type(Path) ~= "string" or type(io) ~= "table" or not io.open or type(os) ~= "table" or not os.rename then return end
+    local F = io.open(Path, "rb")
+    if F then F:close() return end
+    local Old = io.open(Path .. ".old", "rb")
+    if not Old then return end
+    Old:close()
+    os.rename(Path .. ".old", Path)
+end
+
 -- A Lua file of the SpeedrunKit folder that returns a table.
 local function LoadTable(Relative)
     local Folder, Sep = ModFolder()
     if not Folder then return nil, "could not find the SpeedrunKit folder", nil end
     local Path = Folder .. Sep .. Relative:gsub("/", Sep)
+    Actions.Restore(Path)
     local Chunk, Err = loadfile(Path)
     if not Chunk then return nil, "could not read " .. Path .. ": " .. tostring(Err), Path end
     local Ok, Result = pcall(Chunk)
@@ -201,6 +220,7 @@ end
 -- A file's whole text, or nil when it can't be read (or UE4SS gives no io).
 local function FileText(Path)
     if type(Path) ~= "string" or type(io) ~= "table" or not io.open then return nil end
+    Actions.Restore(Path)
     local F = io.open(Path, "rb")
     if not F then return nil end
     local Text = F:read("a")
@@ -208,29 +228,72 @@ local function FileText(Path)
     return Text
 end
 
--- The set named in settings.lua, or "default"; the Settings page's choice (state/page.lua) wins, unless
--- settings.lua was changed by hand after it (srk_ui's Effective).
-local function StartSet()
-    local Settings, Err, SettingsPath = LoadTable("settings.lua")
-    if not Settings then
-        Out(nil, tostring(Err) .. "; using the rules set \"default\"")
-        return "default"
+-- A file of the SpeedrunKit folder, written whole: to NAME.tmp, then moved over the old one. Where a move
+-- can't replace a file (Windows), the old one is moved aside first and put back if the move fails, so a
+-- failed write never loses it (the review, 25 Dec 2026). True, or false and why.
+function Actions.Write(Relative, Text)
+    local Folder, Sep = ModFolder()
+    if not Folder then return false, "could not find the SpeedrunKit folder" end
+    if type(io) ~= "table" or not io.open or type(os) ~= "table" or not os.rename then return false, "UE4SS gives no file access" end
+    local Path = Folder .. Sep .. (Relative:gsub("/", Sep))
+    local Tmp, Aside = Path .. ".tmp", Path .. ".old"
+    Actions.Restore(Path) -- so a lone NAME.old is never removed below while NAME is missing
+    local F, Err = io.open(Tmp, "wb")
+    if not F then return false, "could not write " .. Tmp .. ": " .. tostring(Err) end
+    local Wrote, WriteErr = F:write(Text)
+    local Closed, CloseErr = F:close()
+    if not (Wrote and Closed) then
+        os.remove(Tmp)
+        return false, "could not write " .. Tmp .. ": " .. tostring(WriteErr or CloseErr)
     end
+    if os.rename(Tmp, Path) then return true end
+    os.remove(Aside)
+    local Had = os.rename(Path, Aside)
+    local Moved, MoveErr = os.rename(Tmp, Path)
+    if Moved then
+        if Had then os.remove(Aside) end
+        return true
+    end
+    local Back = Had and os.rename(Aside, Path)
+    os.remove(Tmp)
+    return false, "could not move " .. Tmp .. " to " .. Path .. ": " .. tostring(MoveErr)
+        .. ((Had and not Back) and ("; the old file is kept as " .. Aside) or "")
+end
+
+-- settings.lua, the shipped settings, with the SpeedrunKit section of Mods/mods-settings.lua over them
+-- (mods_switch); LoadTable's error and path for settings.lua; the section's text, for srk_ui's Effective;
+-- mods_switch's warnings; and the section (nil when none is in effect). Without mods_switch, the shipped settings
+-- and a warning.
+function Actions.Settings()
+    local Shipped, Err, SettingsPath = LoadTable("settings.lua")
+    local Ok, Switch = pcall(Load, "mods_switch")
+    if not Ok then return Shipped, Err, SettingsPath, "", { "mods-settings.lua not read: " .. tostring(Switch) }, nil end
+    local Settings, Warnings, Section = Switch.Settings(Shipped)
+    return Settings, Err, SettingsPath, Menu.UI.SectionText(Section), Warnings, Section
+end
+
+-- The set named in the settings (Actions.Settings), or "default"; the Settings page's choice (state/page.lua)
+-- wins, unless mods-settings.lua's SpeedrunKit section was changed after it (srk_ui's Effective).
+local function StartSet()
+    local Settings, Err, _, SectionText, Warnings = Actions.Settings()
+    for _, Warning in ipairs(Warnings) do Out(nil, Warning) end
+    if Err then Out(nil, tostring(Err) .. (Settings and "" or "; using the rules set \"default\"")) end
+    if not Settings then return "default" end
     local Page = LoadTable(Menu.UI.PAGE)
-    local OkPage, Effective, FromPage = pcall(Menu.UI.Effective, Settings, FileText(SettingsPath), Page)
+    local OkPage, Effective, FromPage = pcall(Menu.UI.Effective, Settings, SectionText, Page)
     if OkPage then
         Menu.fromPage = Page ~= nil and FromPage or nil
         if FromPage and Effective.rules ~= Settings.rules then
             Out(nil, "the rules set \"" .. tostring(Effective.rules) .. "\" from the Settings page (" .. Menu.UI.PAGE .. ")")
         elseif Page and not FromPage then
-            Out(nil, "settings.lua was changed after the Settings page's last change, so its own rules set and overlay are used ("
+            Out(nil, "mods-settings.lua's SpeedrunKit section was changed after the Settings page's last change, so it is used ("
                 .. Menu.UI.PAGE .. " is left as it was)")
         end
         Settings = Effective
     end
     if Settings.rules == nil then return "default" end
     if not ValidSetName(Settings.rules) then
-        Out(nil, "settings.lua: rules must be the name of a file in the rules folder, not " .. tostring(Settings.rules)
+        Out(nil, "the rules setting must be the name of a file in the rules folder, not " .. tostring(Settings.rules)
             .. "; using the rules set \"default\"")
         return "default"
     end
@@ -836,9 +899,25 @@ local function WatchLayoutLoad(Mine, Try)
             local F = Layout.inFlight
             if Layout.watch ~= Mine or not F then return end
             local Text = LayoutStatus()
-            -- A Tower section ends with a status of its own only: from phase 2 on the biome stays 14, and may
-            -- be running all along (0.9.0).
-            local Now = (not F.biome.tower) and { biome = CurrentBiome(), state = CurrentBiomeState() } or nil
+            local Now = nil
+            if not F.biome.tower then
+                Now = { biome = CurrentBiome(), state = CurrentBiomeState() }
+            else
+                -- A Tower section ends with a status of its own: from phase 2 on the biome stays 14, and may be
+                -- running all along (0.9.0). One given the seed of the load before ends with that load's status,
+                -- so it is over once the watch has seen the load under way (a status in between, or the section's
+                -- biome out of Running) and then that same status with the biome running; it isn't kept 60 s with
+                -- the seed forced and the fallback off. Only then: phases 3 and up share a generator, so the
+                -- section before's status, still there, must not end another seed's load (the review, 25 Dec 2026).
+                local Final = Seeds.ParseStatus(Text)
+                local BiomeState = CurrentBiome() == F.biome.ebiome and CurrentBiomeState() or nil
+                if (type(Text) == "string" and not Final) or (BiomeState ~= nil and BiomeState ~= 2) then
+                    F.loading = true
+                elseif F.loading and Final and not Final.error and BiomeState == 2 and F.seed and Text == F.before
+                    and Final.seed == F.seed then
+                    Now = { biome = F.biome.ebiome, state = 2 }
+                end
+            end
             local Result = Seeds.Outcome(F, Text, F.before, Now)
             if Result then
                 local P = Seeds.ParseStatus(Text)
@@ -846,8 +925,12 @@ local function WatchLayoutLoad(Mine, Try)
                 Layout.counts[Result.count] = (Layout.counts[Result.count] or 0) + 1
                 Layout.last = Result.line
                 Out(nil, Result.line)
-                -- From phase 2 on a Tower section may not reach Running again, so its seed pops up here too.
-                if F.biome.tower and P and not P.error and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
+                -- From phase 2 on a Tower section may not reach Running again, so its seed pops up here too, and
+                -- the overlay's layout line (and, with the biome running, its load line) is set here.
+                if F.biome.tower and P and not P.error then
+                    if Layout.NotifySeed then Layout.NotifySeed(P.seed) end
+                    if Layout.Loaded then Layout.Loaded(F.biome.ebiome, P, CurrentBiomeState() == 2) end
+                end
                 CloseLayoutWatch("after the load")
             elseif Try >= WATCH_TRIES then
                 -- A Tower section that got the seed of the section before keeps the same status.
@@ -857,6 +940,8 @@ local function WatchLayoutLoad(Mine, Try)
                     Layout.last = string.format("layout %s: %s/%s (forced, the same layout as the section before)",
                         F.biome.name, Same.folder .. (Same.variant ~= "" and ("/" .. Same.variant) or ""), tostring(Same.seed))
                     Out(nil, Layout.last)
+                    if Layout.NotifySeed then Layout.NotifySeed(Same.seed) end
+                    if Layout.Loaded then Layout.Loaded(F.biome.ebiome, Same, CurrentBiomeState() == 2) end
                 else
                     Layout.counts.problems = Layout.counts.problems + 1
                     Out(nil, "layouts: " .. F.biome.name .. ": after 60 s, no new layout status"
@@ -875,6 +960,7 @@ end
 local function OnBiomeChanged(Context, Id)
     local Biome = tonumber(Id)
     if Biome == nil or Biome == 0 then return end -- 0 (NoBiome) is sent when a biome is left
+    if Layout.rooms then Layout.rooms.picks, Layout.rooms.pieces = {}, {} end -- each biome load draws its rooms' versions again
     -- A new biome load: a watch still open is a load that is over, and its forced seed must not reach this
     -- one. A Tower section given the seed of the section before keeps the same status, so its watch can stay
     -- open up to 60 s, also with a set that fixes no other layout (0.9.0, the review).
@@ -930,6 +1016,9 @@ local function OnGenerator(Object)
     local ClassName = "?"
     pcall(function() ClassName = Object:GetClass():GetFName():ToString() end)
     if Layout.OnTower and Layout.OnTower(Object, ClassName) then return end
+    -- Another generator made while a Tower section loads (a dummy one, say) is no load of its own: the section's
+    -- seed and watch stay. A new biome load closes them first (OnBiomeChanged) (the review, 25 Dec 2026).
+    if Layout.inFlight and Layout.inFlight.biome.tower and not Seeds.BiomeOfClass(ClassName) then return end
     if Layout.norm == nil then
         -- No seeds for biomes 1 to 6: this load gets the game's own switches, whatever a Tower section set
         -- (0.9.0, the review). Only a set that ever forced a seed has anything to put back.
@@ -984,6 +1073,7 @@ local function LayoutLines(Ar, World)
     Out(Ar, string.format("layout loads since start-up: %d forced, %d default, %d random, %d not the forced seed, %d left to the game, %d problems; last: %s",
         C.forced, C.default, C.random, C.different, C.left, C.problems, Layout.last))
     for _, W in ipairs(Layout.warnings or {}) do Out(Ar, "seeds warning: " .. W) end
+    if Layout.RoomLines then Layout.RoomLines(Ar) end
 end
 
 -- Overlay records: every load, roll, death and fresh cycle, and the run timer -----------------
@@ -1051,21 +1141,16 @@ local function TimerPath()
     return Folder .. Sep .. "state" .. Sep .. "timer.lua"
 end
 
--- state/timer.lua, written at a fresh cycle and at each split.
+-- state/timer.lua, written at a fresh cycle and at each split, whole (Actions.Write): a crash while it is
+-- written leaves the timer saved before (the review, 25 Dec 2026).
 local function SaveTimerFile()
     if not Ov.timer then return end
-    local Path = TimerPath()
-    local F = nil
-    if Path and type(io) == "table" and io.open then F = io.open(Path, "w") end
-    if not F then
-        if not Ov.ioWarned then
-            Ov.ioWarned = true
-            Out(nil, "overlay: the run timer can't be saved to " .. tostring(Path) .. ", so after a relaunch it shows - until the next fresh cycle")
-        end
-        return
+    local Ok, Err = Actions.Write("state/timer.lua", Overlay.SaveTimer(Ov.timer))
+    if not Ok and not Ov.ioWarned then
+        Ov.ioWarned = true
+        Out(nil, "overlay: the run timer can't be saved to " .. tostring(TimerPath()) .. " (" .. tostring(Err)
+            .. "), so after a relaunch it shows - until the next fresh cycle")
     end
-    F:write(Overlay.SaveTimer(Ov.timer))
-    F:close()
 end
 
 local function LoadTimerFile()
@@ -1152,6 +1237,9 @@ do
     -- Whether the set's rules apply here (Core.TowerDecision). The game is asked whether it is online only
     -- where that matters: in the Tower, with the set's part on.
     function TowerAllows(InTower)
+        -- As for the rolls and the six biomes' layouts: the session's daily challenge leaves the Tower to the game
+        -- until a restart, its layouts and its door's start weapon too (the review, 25 Dec 2026).
+        if InTower and ChallengeStarted then return false, "a daily challenge was started this session" end
         local Part = TowerPart()
         local Online = nil
         if InTower and Part and Part.enabled then Online = IsOnline() end
@@ -1479,9 +1567,12 @@ do
         local Count = PhaseCount(Object) -- raised before this generator is made (RE-P044)
         local Phase, List = Seeds.TowerSection(Tower.lastPhase, T.generator, Count)
         Tower.lastPhase = Phase
-        -- A phase 1 starts a new climb, with kills of its own: a restart's cycle start, which zeroes the kill
-        -- count, comes after its generator.
-        if Phase == 1 or not Tower.climb then Tower.climb = { sections = {}, kills = 0 } end
+        -- A phase 1 starts a new climb, with kills of its own, the overlay's too: in the Tower a cycle start doesn't
+        -- zero them (OnGameplayStarted), so a start between sections can't (the review, 25 Dec 2026).
+        if Phase == 1 or not Tower.climb then
+            Tower.climb = { sections = {}, kills = 0 }
+            Ov.kills, Ov.killsFrom = 0, WallNow()
+        end
         local Sections = Tower.climb.sections
         Sections[#Sections + 1] = { phase = Phase, from = WallNow(), kills = Tower.climb.kills }
         local Section = { name = Phase and ("Tower phase " .. Phase) or "Tower phase 4 or later", generator = T.generator,
@@ -1740,17 +1831,17 @@ local function OverlayOnBiomeChanged(Id, WorldContext)
     if not OkTower then Out(nil, "Tower, on a biome change: " .. tostring(ErrTower)) end
 end
 
--- A biome reaching Running (2): the layout it loaded and its source (the layout line), from a status of
--- this biome's own generator only, as Seeds.Outcome checks; and how long it took (the load line), once per entry.
-local function OnBiomeStateChanged(Id, NewState)
-    if tonumber(NewState) ~= 2 then return end
-    local Biome = tonumber(Id)
+-- The overlay's layout line for a finished load of Biome (P, its status parsed): the layout it loaded and its
+-- source, from a status of this biome's own generator only, as Seeds.Outcome checks; and, WithTime, how long it
+-- took (the load line), once per entry. True when the layout was read. At Running (OnBiomeStateChanged), and from
+-- a Tower section's watch, since from phase 3 on a section may not reach Running again (the review, 25 Dec 2026).
+function Layout.Loaded(Biome, P, WithTime)
     local B = Seeds.BiomeOfId(Biome)
-    local P = Seeds.ParseStatus(LayoutStatus())
     -- A Tower section: its phase's generator, from the status, since phases 2 and on share biome 14 (0.9.0).
     if not B and TOWER_BIOMES[Biome] and P and not P.error then B = Seeds.TowerOfGenerator(P.generator) end
     local Name = B and B.name or ("biome " .. tostring(Biome))
-    if B and P and not P.error and P.generator == B.generator then
+    local Read = (B and P and not P.error and P.generator == B.generator) and true or false
+    if Read then
         local Source = "the game's own"
         local D = Layout.decision
         if D and D.generator == B.generator then
@@ -1765,18 +1856,26 @@ local function OnBiomeStateChanged(Id, NewState)
         local Named = Seeds.StateName(B.generator, P.folder)
         Ov.lastLoad = Name .. " " .. tostring(P.seed) .. " (" .. Source .. ")"
         Ov.lastWhere = (Named and (Named .. " ") or "") .. P.folder .. (P.variant ~= "" and ("/" .. P.variant) or "")
-        -- The seed in the game's own notification, whatever the overlay's mode (the user, 25 Dec 2026).
-        if State.rules and not State.off and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
     else
         Ov.lastLoad = Name .. " - (" .. (B and "its layout could not be read" or "the game's own") .. ")"
         Ov.lastWhere = nil
     end
-    local Entered = Biome and Ov.enteredAt[Biome]
+    local Entered = WithTime and Biome and Ov.enteredAt[Biome]
     if Entered then
         Ov.loadTime = WallNow() - Entered
         Ov.enteredAt[Biome] = nil
         Ov.loads = Ov.loads + 1
     end
+    return Read
+end
+
+-- A biome reaching Running (2): its layout line and load line (Layout.Loaded), and its seed's popup.
+local function OnBiomeStateChanged(Id, NewState)
+    if tonumber(NewState) ~= 2 then return end
+    local P = Seeds.ParseStatus(LayoutStatus())
+    local Read = Layout.Loaded(tonumber(Id), P, true)
+    -- The seed in the game's own notification, whatever the overlay's mode (the user, 25 Dec 2026).
+    if Read and State.rules and not State.off and Layout.NotifySeed then Layout.NotifySeed(P.seed) end
 end
 
 -- Practice starts (RE-P014) -------------------------------------------------------------------------
@@ -1877,7 +1976,8 @@ end
 
 local function OnGameplayStarted(Hud)
     Ov.starts = (Ov.starts or 0) + 1 -- a lockdown hold ends with its cycle (srk_lockdowns' Decide)
-    Ov.kills, Ov.killsFrom = 0, WallNow()
+    -- Kills restart with each cycle; in the Tower with each climb instead, at its phase 1 (Layout.OnTower).
+    if not (Ov.biome and TOWER_BIOMES[Ov.biome]) then Ov.kills, Ov.killsFrom = 0, WallNow() end
     DebugKeysOff(PlayerController(true))
     if TowerPart() or Tower.swappedClass then
         Out(nil, "Tower: a cycle starts in " .. (Ov.biomeName or ("biome " .. tostring(Ov.biome))) .. "; default gun: " .. DefaultGunLine())
@@ -1922,6 +2022,7 @@ local function Prepare(Reason, Ar, Override)
         if not OkLabel then Out(Ar, "the set's label for the overlay: " .. tostring(ErrLabel)) end
     end
     PrepareSeeds(Ar)
+    if Layout.PrepareRooms then Layout.PrepareRooms(Ar) end
     TowerRulesChanged(Ar)
     if Core.Switches(State.rules).level_by_weapon then
         Levels.wanted = true
@@ -2280,11 +2381,11 @@ local function AtTick(F)
     ExecuteInGameThread(F)
 end
 
--- settings.lua's overlay table; the key is checked against UE4SS's Key table.
+-- The settings' overlay table; the key is checked against UE4SS's Key table.
 local function ReadOverlaySettings()
-    local Settings, _, SettingsPath = LoadTable("settings.lua")
-    local OkPage, Effective = pcall(Menu.UI.Effective, Settings, FileText(SettingsPath), (LoadTable(Menu.UI.PAGE)))
-    if OkPage then Settings = Effective end -- the Settings page's overlay settings (state/page.lua) over settings.lua's
+    local Settings, _, _, SectionText = Actions.Settings()
+    local OkPage, Effective = pcall(Menu.UI.Effective, Settings, SectionText, (LoadTable(Menu.UI.PAGE)))
+    if OkPage then Settings = Effective end -- the Settings page's overlay settings (state/page.lua) over those
     local S, W = Overlay.Settings(type(Settings) == "table" and Settings.overlay or nil)
     if Key[S.key] == nil then
         W[#W + 1] = string.format("overlay.key %q is not a key name; F6 is used", tostring(S.key))
@@ -2404,6 +2505,185 @@ local function ReapplyLockdowns()
 end
 
 local function LockHooksDone() return Lock.hooks[LOCK_ROOM_CHANGED] == true and Lock.hooks[LOCK_CHANGED] == true end
+
+-- Room versions (0.10.0; README, "Room versions") ------------------------------------------------------------
+-- A set's rooms (Seeds.RoomsNormalize): for each room it names, the versions it may load. The game draws a room's
+-- version as the room first loads, in its selector's PrepareForLevelLoads, from the weights on that room's own copy
+-- of the selector (RE-P063). Just before, the other versions get weight 0; just after, they get their weights back,
+-- so the copy is left as shipped and a suspend saves what a natural pick saves. Once per biome load: a resumed
+-- cycle keeps its stored pick, and in co-op the host's pick counts. Left to the game with the rules off, for a
+-- Tower-only set, and after a daily challenge, whose draw is seeded the same for every player. The hook is
+-- registered the first time a set names a room.
+Layout.rooms = { norm = nil, warnings = {}, off = nil, hooked = false, saved = nil, picks = {}, pieces = {} }
+
+-- The set's rooms, after each rules load (Prepare).
+function Layout.PrepareRooms(Ar)
+    local R = Layout.rooms
+    R.norm, R.warnings, R.off = nil, {}, nil
+    if State.off or not State.rules then return end
+    local Norm = Core.Normalize(State.rules)
+    if Norm.rooms == nil then return end
+    local Part = Core.TowerPart(Norm.tower)
+    if Part and Part.only then
+        R.off = "this set is for the Tower only (tower.only = true)"
+        Out(Ar, "rooms: the game's own, since " .. R.off)
+        return
+    end
+    local Rooms, Warnings = Seeds.RoomsNormalize(Norm.rooms)
+    R.warnings = Warnings
+    for _, W in ipairs(Warnings) do Out(Ar, "rules, rooms: " .. W) end
+    if not Rooms then return end
+    if not Rooms.on then
+        R.off = "rooms.enabled = false"
+        Out(Ar, "rooms: the game's own, since " .. R.off)
+        return
+    end
+    R.norm = Rooms
+    for _, Room in ipairs(Seeds.ROOMS) do
+        local Versions = Rooms.rooms[Room.room]
+        if Versions then Out(Ar, string.format("rooms: %s (%s) loads %s", Room.name, Room.room, table.concat(Versions, " or "))) end
+    end
+    Layout.RegisterRoomHook()
+end
+
+-- A selector's dressings, read in place: { name = LevelName, weight = OccurrenceWeight, dressing = the element }.
+function Layout.RoomDressings(Selector)
+    local List = {}
+    pcall(function()
+        Selector.SublevelDressings:ForEach(function(_, E)
+            local D = E:get()
+            local Name = Attempt(function() return D.LevelName:ToString() end)
+            List[#List + 1] = { name = type(Name) == "string" and Name or tostring(Name),
+                weight = tonumber(Attempt(function() return D.OccurrenceWeight end)), dressing = D }
+        end)
+    end)
+    return List
+end
+
+-- A version's letter from its level name, or the name as it is.
+function Layout.RoomVersion(Room, Name)
+    if type(Name) == "string" and Name:sub(1, #Room.prefix) == Room.prefix then return Name:sub(#Room.prefix + 1) end
+    return tostring(Name)
+end
+
+-- Just before a room's pick: the other versions' weights to 0, kept to be put back.
+function Layout.BeforeRoomPick(Selector)
+    local R = Layout.rooms
+    R.saved = nil
+    if not Valid(Selector) then return end
+    local Room = Seeds.RoomOfSelector(Attempt(function() return Selector:GetClass():GetFName():ToString() end))
+    if not Room then return end
+    local List = Layout.RoomDressings(Selector)
+    local Seen = {}
+    for i, D in ipairs(List) do Seen[i] = Layout.RoomVersion(Room, D.name) .. " " .. tostring(D.weight) end
+    local S = { address = Attempt(function() return Selector:GetAddress() end), room = Room, seen = table.concat(Seen, ", ") }
+    R.saved = S
+    local Versions = R.norm and R.norm.rooms[Room.room] or nil
+    if not Versions then return end
+    S.versions = Versions
+    S.why = (State.off or not State.rules) and "the rules are off" or LeaveLayoutsAlone(PlayerController(true) or Selector, nil)
+    if S.why then return end
+    local Zero, Why = Seeds.RoomZeros(Room, List, Versions)
+    if not Zero then
+        S.why = Why
+        return
+    end
+    S.old, S.written = {}, true
+    for _, i in ipairs(Zero) do
+        local D = List[i]
+        S.old[#S.old + 1] = { entry = D, weight = D.weight }
+        local Ok = pcall(function() D.dressing.OccurrenceWeight = 0 end)
+        if not Ok or tonumber(Attempt(function() return D.dressing.OccurrenceWeight end)) ~= 0 then S.written = false end
+    end
+end
+
+-- Just after: the weights back, and the version the game picked, logged once per room and biome load.
+function Layout.AfterRoomPick(Selector)
+    local R = Layout.rooms
+    local S = R.saved
+    R.saved = nil
+    if not S or not Valid(Selector) or Attempt(function() return Selector:GetAddress() end) ~= S.address then return end
+    for _, O in ipairs(S.old or {}) do pcall(function() O.entry.dressing.OccurrenceWeight = O.weight end) end
+    local Picked = Attempt(function() return Selector.SelectedSingleVariationSublevelDressing.LevelName:ToString() end)
+    local How = (not S.versions) and "the game's own: the set names no version"
+        or (S.why and ("the game's own: " .. S.why))
+        or (S.written and ("the set's " .. table.concat(S.versions, " or ")))
+        or "the game's own: the weights could not be written"
+    local Line = string.format("%s: %s (%s)", S.room.name, Layout.RoomVersion(S.room, Picked), How)
+    if R.picks[S.room.room] ~= Line then
+        Out(nil, "rooms: " .. Line .. "; versions and weights: " .. S.seen)
+        if type(Picked) == "string" and Picked ~= "" then Layout.RoomPieces(S.room, Picked, 1) end
+    end
+    R.picks[S.room.room] = Line
+end
+
+-- The loaded version's own pieces, once its level is in the world, so the log says what the room holds and not
+-- only its letter (the user, 26 Dec 2026): each hook point (every one has a HookShotTargetComponent, RE-P062) by
+-- its kind, and each mist elevator, with its height, lowest first. Only the version's own level counts, not the
+-- room's base, whose pieces are the same in every version. Looked for every second for up to 60 s after the
+-- pick, since the version's level streams in after it.
+function Layout.RoomPieces(Room, Level, Try)
+    ExecuteWithDelay(1000, function()
+        ExecuteInGameThread(function()
+            local Pieces = {}
+            -- The height of the piece's actor: the hook components themselves read 0 there (in game, 26 Dec 2026).
+            local function Add(Kind, Object)
+                local Z = tonumber(Attempt(function() return Object:GetOwner():K2_GetActorLocation().Z end)
+                    or Attempt(function() return Object:K2_GetActorLocation().Z end))
+                Pieces[#Pieces + 1] = { kind = Kind, z = Z }
+            end
+            for _, C in ipairs(Attempt(function() return FindAllOf("HookShotTargetComponent") end) or {}) do
+                if Valid(C) and FullName(C):find(Level, 1, true) then
+                    Add(Seeds.PieceName(Attempt(function() return C:GetOwner():GetClass():GetFName():ToString() end)), C)
+                end
+            end
+            for _, E in ipairs(Attempt(function() return FindAllOf("BP_MistElevatorRoute_C") end) or {}) do
+                if Valid(E) and FullName(E):find(Level, 1, true) then Add(Seeds.PieceName("BP_MistElevatorRoute_C"), E) end
+            end
+            if #Pieces == 0 and Try < 60 then return Layout.RoomPieces(Room, Level, Try + 1) end
+            table.sort(Pieces, function(A, B) return (A.z or 0) < (B.z or 0) end)
+            local Text = {}
+            for i, P in ipairs(Pieces) do
+                local Z = P.z
+                Text[i] = P.kind .. ((type(Z) == "number" and Z == Z and math.abs(Z) < 1e9) and string.format(" at z %d", math.floor(Z + 0.5)) or "")
+            end
+            local Line = string.format("%s %s holds: %s", Room.name, Layout.RoomVersion(Room, Level),
+                #Text > 0 and table.concat(Text, ", ") or "no hook point or mist elevator found in 60 s")
+            Layout.rooms.pieces[Room.room] = Line -- for srk_status, which the game's console shows
+            Out(nil, "rooms: " .. Line)
+        end)
+    end)
+end
+
+function Layout.RegisterRoomHook()
+    local R = Layout.rooms
+    if R.hooked then return end
+    local Path = "/Script/Returnal.LevelGenRoomSublevelSelector:PrepareForLevelLoads"
+    local Ok, Err = pcall(RegisterHook, Path, function(Context)
+        local Okay, Problem = pcall(function() Layout.BeforeRoomPick(Context:get()) end)
+        if not Okay then Out(nil, "rooms, before a pick: " .. tostring(Problem)) end
+    end, function(Context)
+        local Okay, Problem = pcall(function() Layout.AfterRoomPick(Context:get()) end)
+        if not Okay then Out(nil, "rooms, after a pick: " .. tostring(Problem)) end
+    end)
+    R.hooked = Ok
+    Out(nil, "hook " .. Path .. ": " .. tostring(Ok) .. (Ok and "" or (" " .. tostring(Err))))
+end
+
+-- srk_status's rooms lines.
+function Layout.RoomLines(Ar)
+    local R = Layout.rooms
+    if R.off then Out(Ar, "rooms: the game's own: " .. R.off) end
+    for _, W in ipairs(R.warnings or {}) do Out(Ar, "  rooms warning: " .. W) end
+    for _, Room in ipairs(Seeds.ROOMS) do
+        local Versions = R.norm and R.norm.rooms[Room.room] or nil
+        if Versions then
+            Out(Ar, string.format("rooms: %s (%s): loads %s; this biome: %s", Room.name, Room.room,
+                table.concat(Versions, " or "), R.picks[Room.room] or "not loaded yet"))
+            if R.pieces[Room.room] then Out(Ar, "rooms: " .. R.pieces[Room.room]) end
+        end
+    end
+end
 
 -- The room entries, and every lockdown that starts (only counted: nothing is written from inside the
 -- game's lockdown update, RE-146). Tried like the roll hook; each is registered once.
@@ -2738,18 +3018,37 @@ function View.Family(Mode)
     return View.settings.stamp_alphabet == "split" and "split" or "stamp"
 end
 
+-- The viewport's size in pixels, or nil when it can't be read.
+function View.Viewport(PC)
+    local Width, Height = nil, nil
+    pcall(function()
+        local Size = StaticFindObject(LAYOUT_LIB):GetViewportSize(PC)
+        Width, Height = tonumber(Size.X), tonumber(Size.Y)
+    end)
+    -- With no world or viewport the engine gives 1 x 1: no size, as if it couldn't be read (the review, 25 Dec 2026).
+    if Width and Height and Width >= 100 and Height >= 100 then return Width, Height end
+    return nil
+end
+
 local function EnsureWidget(MayLook)
     local Family = View.Family(View.Shown and View.Shown() or View.mode)
     local function Alive(W) return Valid(W) and Attempt(function() return W:IsInViewport() end) == true end
-    if Alive(View.widget) and (Family ~= "split" or Alive(View.widget2)) then return View.widget end
+    if Alive(View.widget) and (Family ~= "split" or Alive(View.widget2)) then
+        -- Placed for the viewport's size then: a new size (the window mode, the resolution, a resized window)
+        -- places them again, checked on the slow ticks (the review, 25 Dec 2026).
+        -- Only with a controller kept: after a biome change there is none until one is looked for.
+        local Kept = MayLook and PlayerController(false) or nil
+        if not Kept then return View.widget end
+        local Width, Height = View.Viewport(Kept)
+        local Was = View.placedSize
+        if not Width or (Was and math.abs(Width - Was[1]) < 1 and math.abs(Height - Was[2]) < 1) then return View.widget end
+    end
     View.Drop()
     local PC = PlayerController(MayLook)
     if not PC then return nil end
-    local Width, Height = 1920, 1080
-    pcall(function()
-        local Size = StaticFindObject(LAYOUT_LIB):GetViewportSize(PC)
-        Width, Height = Size.X, Size.Y
-    end)
+    local Width, Height = View.Viewport(PC)
+    View.placedSize = Width and { Width, Height } or nil
+    Width, Height = Width or 1920, Height or 1080
     View.placed = Family
     if Family == "split" then
         local Small = View.settings.stamp_size
@@ -2803,6 +3102,25 @@ local function EnsureWidget(MayLook)
 end
 
 -- The loop, at engine ticks, only while the mode is not none. A new mode ends the old loop.
+-- A game menu up, pausing the game or not (RE-P061, read in code): the screen manager's own pause, which counts the
+-- pause menu in online co-op too, where the engine's isn't set, or the Settings menu, which the title screen opens
+-- too. The manager lives as long as the game: found once and kept.
+function View.MenuUp(PC)
+    if not Valid(View.screens) then
+        View.screens = Attempt(function()
+            return StaticFindObject("/Script/HMQScreen.Default__HMQScreenBlueprintLibrary"):GetScreenManager(PC)
+        end)
+        if not Valid(View.screens) then
+            View.screens = nil
+            return false
+        end
+        View.settingsName = View.settingsName or FName("SystemSettings")
+    end
+    local M = View.screens
+    return Attempt(function() return M:IsGamePaused() end) == true
+        or Attempt(function() return M:HasScreenByName(View.settingsName) end) == true
+end
+
 -- The mode the overlay shows.
 function View.Shown()
     if View.mode ~= "none" then return View.mode end
@@ -2824,11 +3142,12 @@ local function Refresh(Mine)
                 -- Between modes, the widgets are made again in their own place and size.
                 if (View.widget ~= nil or View.widget2 ~= nil) and View.placed ~= View.Family(Mode) then View.Drop() end
                 local W = EnsureWidget(Slow)
-                -- Above the game and its HUD (ZOrder 1000), but hidden while the game is paused, as by its pause
-                -- menu, so a menu is never covered (the user, 25 Dec 2026: "higher than the normal game, but lower
-                -- than the pause menu"). A widget made while paused is hidden at the next tick.
+                -- Above the game and its HUD (ZOrder 1000), but hidden while the game is paused or a game menu is
+                -- up (View.MenuUp), so a menu is never covered (the user, 25 Dec 2026: "higher than the normal game,
+                -- but lower than the pause menu"). A widget made while paused is hidden at the next tick.
                 local PC = PlayerController(false)
-                local Paused = PC ~= nil and Attempt(function() return StaticFindObject(GAMEPLAY_STATICS_CDO):IsGamePaused(PC) end) == true
+                local Paused = PC ~= nil and (Attempt(function() return StaticFindObject(GAMEPLAY_STATICS_CDO):IsGamePaused(PC) end) == true
+                    or View.MenuUp(PC))
                 if Paused or View.hidden then
                     for _, Name in ipairs({ "widget", "widget2" }) do
                         if Valid(View[Name]) then pcall(function() View[Name]:SetVisibility(Paused and 2 or 3) end) end
@@ -2874,7 +3193,7 @@ function Layout.Notify(Text, Seconds)
     end)
 end
 
--- A layout's seed in that notification, after settings.lua's overlay.seed_prefix (the user, 25 Dec 2026:
+-- A layout's seed in that notification, after the settings' overlay.seed_prefix (the user, 25 Dec 2026:
 -- "{prefix}{seed}", such as "speedrun.com 1951375291"; nothing before it by default).
 function Layout.NotifySeed(Seed)
     Layout.Notify((View.settings.seed_prefix or "") .. tostring(Seed))
@@ -2899,7 +3218,7 @@ local function SetMode(Mode, Quiet)
     Refresh(View.loop)
     if Quiet then return end
     Layout.noted = nil -- a mode change always shows
-    Layout.Notify("SpeedrunKit overlay: " .. Mode, 1.5)
+    Layout.Notify("SpeedrunKit overlay: " .. Mode, 3) -- as long as a room's popup (the user, 25 Dec 2026)
 end
 
 local function OverlayStatus(Ar)
@@ -3327,6 +3646,24 @@ local function Status(Ar)
             and (", shown as " .. State.label .. (State.uiMeta and State.uiMeta.copy and ("; its copy's rules print "
                 .. State.uiMeta.copy) or "")) or "")
         .. (State.rulesError and (" (" .. State.rulesError .. ")") or ""))
+    -- Which files the settings come from, as they are read now.
+    local function Keys(Table)
+        local List = {}
+        for K in pairs(Table) do List[#List + 1] = tostring(K) end
+        table.sort(List)
+        return table.concat(List, ", ")
+    end
+    local From = "settings: from settings.lua"
+    local _, _, _, _, _, Section = Actions.Settings()
+    if Section and next(Section) ~= nil then From = From .. ", mods-settings.lua (" .. Keys(Section) .. ")" end
+    local _, FromPage, Page = Actions.Saved()
+    if FromPage then
+        local Chosen = {}
+        if type(Page.rules) == "string" then Chosen.rules = true end
+        if type(Page.overlay) == "table" and next(Page.overlay) ~= nil then Chosen.overlay = true end
+        if next(Chosen) ~= nil then From = From .. ", the Settings page (" .. Keys(Chosen) .. ")" end
+    end
+    Out(Ar, From)
     Menu.StatusLines(function(Line) Out(Ar, Line) end)
     Out(Ar, "practice start: " .. (Practice.level and ("proficiency " .. Practice.level .. " (srk_proficiency off ends it)") or "off"))
     Out(Ar, "roll hook: " .. (HookDone and "registered" or "not registered yet (it registers when you spawn)")
@@ -3434,10 +3771,12 @@ local function SelfTest(Ar)
         Out(Ar, "self-test: the Tower's layout table could not be loaded: " .. tostring(TowerLayoutTable))
         TowerLayoutTable = nil
     end
+    local OkSwitch, Switch = pcall(Load, "mods_switch")
+    if not OkSwitch then Out(Ar, "self-test: mods_switch could not be loaded: " .. tostring(Switch)) end
     local Folder, Sep = ModFolder()
     local EpochText = Folder and FileText(Folder .. Sep .. "Scripts" .. Sep .. "~srk_tz.dat.bak") or nil
     local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis,
-        TowerLayoutTable, EpochText)
+        TowerLayoutTable, EpochText, OkSwitch and Switch or nil)
     -- srk_ui's: the rules set "ui" and the Settings page's rows (0.8.0).
     local OkUi, UiPassed, UiFailed = pcall(function()
         return Load("srk_ui_tests")(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Overlay, Menu.UI)
@@ -3462,10 +3801,6 @@ local function Command(Name, Action)
         return true
     end)
 end
-
--- What the console commands do, shared with the Settings page (srk_menu.lua). One table, so it costs one
--- local of the main chunk, which is near Lua's limit of 200.
-local Actions = {}
 
 -- srk_apply's and srk_off's: the set's rules again, or the game's own rolls until then.
 function Actions.Off(Off, Ar)
@@ -3517,41 +3852,20 @@ end
 -- The overlay's mode now, like its key.
 function Actions.Mode(Mode) SetMode(Mode) end
 
--- A file of the SpeedrunKit folder, written whole: to NAME.tmp, then moved over the old one. True, or
--- false and why.
-function Actions.Write(Relative, Text)
-    local Folder, Sep = ModFolder()
-    if not Folder then return false, "could not find the SpeedrunKit folder" end
-    if type(io) ~= "table" or not io.open or type(os) ~= "table" or not os.rename then return false, "UE4SS gives no file access" end
-    local Path = Folder .. Sep .. (Relative:gsub("/", Sep))
-    local Tmp = Path .. ".tmp"
-    local F, Err = io.open(Tmp, "wb")
-    if not F then return false, "could not write " .. Tmp .. ": " .. tostring(Err) end
-    local Wrote, WriteErr = F:write(Text)
-    F:close()
-    if not Wrote then
-        os.remove(Tmp)
-        return false, "could not write " .. Tmp .. ": " .. tostring(WriteErr)
-    end
-    os.remove(Path)
-    local Moved, MoveErr = os.rename(Tmp, Path)
-    if not Moved then return false, "could not move " .. Tmp .. " to " .. Path .. ": " .. tostring(MoveErr) end
-    return true
-end
 
--- The settings in effect for the next start: settings.lua's with the Settings page's choices over them
--- (srk_ui's Effective), and whether they are; state/page.lua's table; settings.lua's text.
+-- The settings in effect for the next start: Actions.Settings' with the Settings page's choices over them
+-- (srk_ui's Effective), and whether they are; state/page.lua's table; the section's text.
 function Actions.Saved()
-    local Settings, _, SettingsPath = LoadTable("settings.lua")
-    local Text = FileText(SettingsPath)
+    local Settings, _, _, Text = Actions.Settings()
     local Page = LoadTable(Menu.UI.PAGE)
     local Effective, FromPage = Menu.UI.Effective(Settings, Text, Page)
     return Effective, FromPage, Page, Text
 end
 
 -- The page's choices kept in state/page.lua, with Changes: { rules = name } or { overlay = { name = value } }.
--- settings.lua is not written. When it was changed by hand since the page's last change, the page's older
--- choices go and its own values stand, but for these Changes.
+-- settings.lua and mods-settings.lua are not written. When the SpeedrunKit section of mods-settings.lua was
+-- changed since the page's last change, the page's older choices go and the files' values stand, but for these
+-- Changes.
 function Actions.Save(Changes)
     local _, FromPage, Page, Text = Actions.Saved()
     local New = (FromPage and type(Page) == "table") and Page or {}
@@ -3560,7 +3874,8 @@ function Actions.Save(Changes)
         New.overlay = type(New.overlay) == "table" and New.overlay or {}
         for K, V in pairs(Changes.overlay) do New.overlay[K] = V end
     end
-    New.settings = Overlay.RulesFingerprint(Text)
+    New.section = Overlay.RulesFingerprint(Text)
+    New.settings = nil -- a page saved before 0.11.0 had settings.lua's fingerprint here
     local Ok, Err = Actions.Write(Menu.UI.PAGE, Menu.UI.PageText(New))
     if not Ok then Out(nil, "Settings page: " .. Menu.UI.PAGE .. " not written: " .. tostring(Err)) end
     Menu.fromPage = Ok or Menu.fromPage
@@ -3846,7 +4161,7 @@ end)
 Out(nil, "NotifyOnNewObject " .. GENERATOR_CLASS .. ": " .. tostring(OkNotify) .. (OkNotify and "" or (" " .. tostring(ErrNotify))))
 NotifyDone = OkNotify
 
--- The overlay's key (settings.lua; F6 by default) cycles none, minimal, extended. The overlay's steps
+-- The overlay's key (the settings' overlay.key; F6 by default) cycles none, minimal, extended. The overlay's steps
 -- here are in pcall, so none of them can stop the rules and layouts below from starting.
 local OkSettings, ErrSettings = pcall(ReadOverlaySettings)
 if not OkSettings then Out(nil, "overlay settings: " .. tostring(ErrSettings) .. "; the defaults are used") end

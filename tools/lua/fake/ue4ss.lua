@@ -5,7 +5,7 @@
 -- ExecuteWithDelay follow Fake.Run. Nothing here says how the game itself behaves: the widgets are built
 -- from the Blueprint facts SpeedrunKit relies on (SpeedrunKit README, "The Settings page").
 
-local Fake = { now = 0, queue = {}, hooks = {}, notify = {}, commands = {}, keybinds = {}, paths = {}, live = {}, log = {} }
+local Fake = { now = 0, queue = {}, hooks = {}, notify = {}, commands = {}, keybinds = {}, paths = {}, live = {}, log = {}, searches = {} }
 
 local RealType = type
 function type(V)
@@ -231,26 +231,53 @@ local Statics = Fake.Class("GameplayStatics", nil, {
 }).Make(nil, "Default__GameplayStatics")
 Fake.paths["/Script/Engine.Default__GameplayStatics"] = Statics
 
-function StaticFindObject(Path) return Fake.paths[Path] end
+-- A lookup by path: in this game each one walks the object list (UE4SS found no hash tables), so each is noted.
+Fake.lookups = {}
+function StaticFindObject(Path)
+    Fake.lookups[#Fake.lookups + 1] = { path = Path, at = Fake.now, found = Fake.paths[Path] ~= nil }
+    return Fake.paths[Path]
+end
+-- UE4SS's hook on every actor's begin play (AActor::BeginPlay, after it).
+Fake.beginPlay = {}
+function RegisterBeginPlayPostHook(F) Fake.beginPlay[#Fake.beginPlay + 1] = F end
 function LoadAsset() return nil end
+-- An object is of a class when the class is its own or one its own is made from (a class's __super), as
+-- UE4SS's searches count it. Every search is noted in Fake.searches: each one goes through every object.
+local function IsOf(O, ClassName)
+    if O.__classname == ClassName then return true end
+    local C = rawget(O, "__class")
+    while C do
+        if rawget(C, "__name") == ClassName then return true end
+        C = rawget(C, "__super")
+    end
+    return false
+end
 function FindFirstOf(ClassName)
+    Fake.searches[#Fake.searches + 1] = { name = ClassName, at = Fake.now }
     if ClassName == "PlayerController" then return Fake.PC end
     for _, O in ipairs(Fake.live) do
-        if O.__classname == ClassName and O:IsValid() then return O end
+        if IsOf(O, ClassName) and O:IsValid() then return O end
     end
     return nil
 end
 function FindAllOf(ClassName)
+    Fake.searches[#Fake.searches + 1] = { name = ClassName, at = Fake.now }
     local List = {}
     for _, O in ipairs(Fake.live) do
-        if O.__classname == ClassName and O:IsValid() then List[#List + 1] = O end
+        if IsOf(O, ClassName) and O:IsValid() then List[#List + 1] = O end
     end
     return List
 end
 
+local HookIds = 0
 function RegisterHook(Path, Pre, Post)
-    Fake.hooks[Path] = { pre = Pre, post = Post }
-    return 1, 2
+    HookIds = HookIds + 2
+    Fake.hooks[Path] = { pre = Pre, post = Post, ids = { HookIds - 1, HookIds } }
+    return HookIds - 1, HookIds
+end
+function UnregisterHook(Path, PreId, PostId)
+    local H = Fake.hooks[Path]
+    if H and H.ids[1] == PreId and H.ids[2] == PostId then Fake.hooks[Path] = nil end
 end
 function NotifyOnNewObject(ClassPath, Callback)
     Fake.notify[ClassPath] = Fake.notify[ClassPath] or {}

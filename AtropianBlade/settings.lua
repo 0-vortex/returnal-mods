@@ -1,4 +1,5 @@
--- AtropianBlade settings. Edit, save, and type "blade reload" in the console (or restart the game).
+-- AtropianBlade's shipped settings. Yours go in Mods/mods-settings.lua, beside mods.txt, under
+-- AtropianBlade = { ... }; then type "blade reload" in the console (or restart the game).
 -- Most lines can also be changed while you play, from the console: blade speed 3, blade hop, ...
 -- enabled, keys and probe count only when the game starts.
 return {

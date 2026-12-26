@@ -23,7 +23,7 @@ end
 
 -- The canonical order of a rules file's settings, of a weapon's keys and of a Tower part's keys.
 local TOP = { "disable_locked_traits", "trait_level", "one_kill_level_up", "random_lockdowns", "disabled_altfires",
-    "disabled_consumables", "weapons", "seeds", "tower" }
+    "disabled_consumables", "weapons", "seeds", "rooms", "tower" }
 local POOL_KEYS = { "altfire", "tier1", "tier2", "tier3", "tier4", "never" }
 local POOL_OF = { altfire = "AltFire", tier1 = "Tier1", tier2 = "Tier2", tier3 = "Tier3", tier4 = "Tier4" }
 local TOWER_KEYS = { "enabled", "only", "start_weapon", "layouts" } -- layouts: kept as written (0.9.0)
@@ -210,6 +210,19 @@ local function CanonTower(Raw)
     if type(T.start_weapon) == "string" then
         local W = Core.FindWeapon(T.start_weapon)
         if W then T.start_weapon = Core.WeaponName(W.row) end
+    end
+    -- tower.layouts as written, but with its switch in one form: on is no key, off is enabled = false, read as
+    -- srk_seeds' TowerNormalize reads it (the last in sorted order wins, and one that is not true is off). So the
+    -- page's Tower layouts row, off and on again, gives the copy's own rules back (the review, 25 Dec 2026).
+    if type(T.layouts) == "table" then
+        local On = true
+        for _, K in ipairs(SortedKeys(T.layouts)) do
+            if type(K) == "string" and Key(K) == "enabled" then
+                On = T.layouts[K] == true
+                T.layouts[K] = nil
+            end
+        end
+        if not On then T.layouts.enabled = false end
     end
     return T
 end
@@ -413,10 +426,11 @@ function UI.CopyOf(Rules, Name, Text)
 end
 
 -- Where the page keeps things --------------------------------------------------------------------
--- An update of SpeedrunKit replaces its folder but keeps settings.lua and state/, so the page writes only
--- into state/: the set ui (state/ui.lua), the ui a template copy replaced (state/ui-backup.lua), and its own
+-- An update of SpeedrunKit replaces its folder but keeps state/, and Mods/mods-settings.lua is outside it,
+-- so the page writes only into state/: the set ui (state/ui.lua), the ui a template copy replaced
+-- (state/ui-backup.lua), and its own
 -- choices (state/page.lua): the rules set it chose last and the overlay settings changed on it. It never
--- writes settings.lua, the file you edit.
+-- writes settings.lua (the shipped settings) or mods-settings.lua (yours).
 
 UI.PAGE = "state/page.lua"
 
@@ -432,15 +446,27 @@ local function Plain(Settings)
     return (Settings.rules == nil or Settings.rules == "default") and Settings.overlay == nil
 end
 
--- The settings SpeedrunKit starts with: settings.lua's (Settings, read from SettingsText) with the page's
--- choices (Page, state/page.lua's table) over them, unless settings.lua was changed by hand after the
--- page's last change: the page keeps settings.lua's fingerprint as it was then. A settings.lua at its plain
--- values, as an update may ship it, takes the page's choices too. Returns the table and whether the page's
--- choices are in it.
+-- The text of mods-settings.lua's SpeedrunKit section, "" for none: its keys sorted, so the same section
+-- always gives the same text, whatever the file's order, comments and spacing.
+function UI.SectionText(Section)
+    if Section == nil then return "" end
+    return Inline(Section)
+end
+
+-- The settings SpeedrunKit starts with: Settings (settings.lua's with mods-settings.lua's SpeedrunKit
+-- section over them) with the page's choices (Page, state/page.lua's table) over them, unless the section
+-- (SettingsText, UI.SectionText's) was changed after the page's last change: the page keeps the section's
+-- fingerprint as it was then, under section. A page saved before 0.11.0 has only settings, settings.lua's
+-- fingerprint then: it applies when that matches SettingsText's, or over settings at their plain values, as
+-- they are shipped. Returns the table and whether the page's choices are in it.
 function UI.Effective(Settings, SettingsText, Page)
     local S = Copy(type(Settings) == "table" and Settings or {})
     if type(Page) ~= "table" then return S, false end
-    if Page.settings ~= Overlay.RulesFingerprint(SettingsText) and not Plain(Settings) then return S, false end
+    if Page.section ~= nil then
+        if Page.section ~= Overlay.RulesFingerprint(SettingsText) then return S, false end
+    elseif Page.settings ~= Overlay.RulesFingerprint(SettingsText) and not Plain(Settings) then
+        return S, false
+    end
     if type(Page.rules) == "string" then S.rules = Page.rules end
     if type(Page.overlay) == "table" then
         S.overlay = type(S.overlay) == "table" and S.overlay or {}
@@ -449,15 +475,21 @@ function UI.Effective(Settings, SettingsText, Page)
     return S, true
 end
 
--- state/page.lua's text: the page's choices, with settings.lua's fingerprint when they were made.
+-- state/page.lua's text: the page's choices, with the fingerprint of mods-settings.lua's SpeedrunKit section
+-- when they were made.
 function UI.PageText(Page)
     local Parts = {}
     if Page.rules ~= nil then Parts[#Parts + 1] = "rules = " .. Inline(Page.rules) end
     if type(Page.overlay) == "table" and next(Page.overlay) ~= nil then Parts[#Parts + 1] = "overlay = " .. Inline(Page.overlay) end
-    if Page.settings ~= nil then Parts[#Parts + 1] = "settings = " .. Inline(Page.settings) end
+    if Page.section ~= nil then
+        Parts[#Parts + 1] = "section = " .. Inline(Page.section)
+    elseif Page.settings ~= nil then
+        Parts[#Parts + 1] = "settings = " .. Inline(Page.settings)
+    end
     return "-- SpeedrunKit's Settings page: the rules set it chose last and the overlay settings changed on it. They\n"
-        .. "-- apply over settings.lua at start-up, unless settings.lua was changed by hand after this was written\n"
-        .. "-- (settings is its fingerprint then). Delete this file to go back to settings.lua alone.\n"
+        .. "-- apply at start-up over settings.lua and mods-settings.lua, unless the SpeedrunKit section of\n"
+        .. "-- mods-settings.lua was changed after this was written (section is its fingerprint then). Delete this\n"
+        .. "-- file to go back to those two alone.\n"
         .. "return { " .. table.concat(Parts, ", ") .. " }\n"
 end
 
@@ -731,7 +763,7 @@ local function RuleRows(Ctx)
         Rows[#Rows + 1] = P
     end
     local S = type(C.seeds) == "table" and C.seeds or nil
-    local Layouts = Bool("seeds_enabled", "Fixed layouts", "Off: the seeds below stay in the set, and the game makes every layout.",
+    local Layouts = Bool("seeds_enabled", "Fixed layouts", "Off: the seeds below stay in the set, and the game makes every layout of the six biomes (the Tower's: Tower layouts, below).",
         S ~= nil and S.enabled ~= false, "off", "on")
     Layouts.section = "Layouts"
     Rows[#Rows + 1] = Layouts
@@ -758,6 +790,27 @@ local function RuleRows(Ctx)
     Rows[#Rows + 1] = { id = "seeds_others", section = "Layouts", label = "Other story states",
         help = "The story states no seed above belongs to: the layout table's default for each, or random.",
         values = { "default", "random" }, index = (S and S.others == "random") and 2 or 1 }
+    -- Room versions (0.10.0): one row for each room srk_seeds knows, the game's own draw or one version by letter.
+    local RoomSet = type(C.rooms) == "table" and C.rooms or nil
+    for _, Room in ipairs(Seeds.ROOMS) do
+        local V = nil
+        for K, X in pairs(RoomSet or {}) do
+            if Seeds.FindRoom(K) == Room then V = X end
+        end
+        local One = type(V) == "table" and #V == 1 and V[1] or V
+        local Values, Index = { GAME }, 1
+        for i, L in ipairs(Room.versions) do
+            Values[i + 1] = L
+            if type(One) == "string" and One:upper() == L then Index = i + 1 end
+        end
+        if V ~= nil and V ~= false and Index == 1 then
+            Values[#Values + 1] = Short("custom: " .. Describe(V))
+            Index = #Values
+        end
+        Rows[#Rows + 1] = { id = "room:" .. Room.room, section = "Layouts", label = Room.name,
+            help = "Its version, steered as the room first loads: the game's own draw, or one by its letter, as the layout viewer names them. Not after a daily challenge.",
+            values = Values, index = Index, room = Room.room, letters = #Room.versions }
+    end
     local T = C.tower
     local Part = type(T) == "table" and T or nil
     Rows[#Rows + 1] = { id = "tower", section = "Tower of Sisyphus", label = "Tower part",
@@ -782,13 +835,25 @@ local function RuleRows(Ctx)
     local Start = { id = "tower_start", label = "Start weapon",
         help = "The gun the Tower's door hands out, at every restart inside the Tower too; the game's own: the Modified Sidearm SD-M8.",
         values = Starts, index = StartIndex, rows = StartRows }
+    -- The Tower's fixed layouts (0.9.0): on, or the game's own with the seeds kept as the set has them. As
+    -- srk_seeds' TowerNormalize reads it: off once an enabled key is anything but true.
+    local Lists = Part and type(Part.layouts) == "table" and Part.layouts or nil
+    local ListsOn = true
+    for K, V in pairs(Lists or {}) do
+        if type(K) == "string" and Key(K) == "enabled" and V ~= true then ListsOn = false end
+    end
+    local TowerLayouts = Bool("tower_layouts", "Tower layouts",
+        "Fixed: each Tower section gets a seed of the set's list for its phase. The game's own: the seeds stay in the set, and the game makes every Tower layout.",
+        ListsOn, "the game's own", "fixed")
     if not Part then
         Only.values, Only.index = { "(no Tower part)" }, 1
         Start.values, Start.index = { "(no Tower part)" }, 1
     end
-    Only.section, Start.section = "Tower of Sisyphus", "Tower of Sisyphus"
+    if not Lists then TowerLayouts.values, TowerLayouts.index = { "(no Tower layouts)" }, 1 end
+    Only.section, Start.section, TowerLayouts.section = "Tower of Sisyphus", "Tower of Sisyphus", "Tower of Sisyphus"
     Rows[#Rows + 1] = Only
     Rows[#Rows + 1] = Start
+    Rows[#Rows + 1] = TowerLayouts
     return Section(Rows, "Rules of ui")
 end
 
@@ -885,6 +950,15 @@ function UI.Choose(Ctx, Id, Index)
     elseif Id == "seeds_others" then
         C.seeds = C.seeds or {}
         C.seeds.others = Index == 2 and "random" or nil
+    elseif R.room then
+        if Index > R.letters + 1 then return nil end -- the custom value: what the set has now
+        local Rooms = type(C.rooms) == "table" and C.rooms or {}
+        for K in pairs(Rooms) do
+            local Known = Seeds.FindRoom(K)
+            if Known and Known.room == R.room then Rooms[K] = nil end
+        end
+        if Index > 1 then Rooms[R.room] = R.values[Index] end
+        C.rooms = next(Rooms) ~= nil and Rooms or nil
     elseif Id == "tower" then
         if Index == 1 then
             C.tower = nil
@@ -900,6 +974,13 @@ function UI.Choose(Ctx, Id, Index)
         local Row = R.rows[Index]
         if Row == nil then return nil end -- the custom value: what the set has now
         C.tower.start_weapon = Row and Core.WeaponName(Row) or nil
+    elseif Id == "tower_layouts" then
+        local Lists = type(C.tower) == "table" and C.tower.layouts or nil
+        if type(Lists) ~= "table" then return nil end
+        for K in pairs(Lists) do
+            if type(K) == "string" and Key(K) == "enabled" then Lists[K] = nil end
+        end
+        if Index == 1 then Lists.enabled = false end
     else
         return nil
     end

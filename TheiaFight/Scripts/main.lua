@@ -17,6 +17,8 @@
 -- nothing in this build follows the fight.
 -- The mod writes no files and no save data. The game's own death handling still runs as usual.
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+
 local UEHelpers = require("UEHelpers")
 
 local START_KEY = Key.F7
@@ -217,4 +219,4 @@ RegisterKeyBind(START_KEY, function()
     ExecuteInGameThread(function() Start(nil) end)
 end)
 
-print(TAG .. " 0.2.0 loaded: press F7 or type '" .. START_COMMAND .. "' in the console\n")
+print(TAG .. " 0.3.0 loaded: press F7 or type '" .. START_COMMAND .. "' in the console\n")

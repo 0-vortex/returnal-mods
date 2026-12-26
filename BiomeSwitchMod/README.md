@@ -2,7 +2,7 @@
 
 A research build, kept for the record and switched off. Use [LayoutCheck](../LayoutCheck/) for its biome commands and [TheiaFight](../TheiaFight/) for the Theia arena instead; both grew out of this mod.
 
-It has no version number. This is its last state, the build the biome-switch and Theia tests of 21 Dec 2026 ended on (written 16:29, installed 16:30). `Scripts/main.lua` is byte for byte the installed file, SHA-256 `7c5ab53c94ed2475deffaad8caf3b51d331e0bdfdcafa4c35d0294a16742524f`. Its header still says "Untested"; that line predates the tests. The tests are written up in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor), `research/cut-content/fmodel-findings.md`.
+It has no version number. This is its last state, the build the biome-switch and Theia tests of 21 Dec 2026 ended on (written 16:29, installed 16:30). Apart from the `mods.txt` check line added on 26 Dec 2026 and the blank line after it, `Scripts/main.lua` is byte for byte the installed file; without those two lines its SHA-256 is `7c5ab53c94ed2475deffaad8caf3b51d331e0bdfdcafa4c35d0294a16742524f`. Its header still says "Untested"; that line predates the tests. The tests are written up in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor), `research/cut-content/fmodel-findings.md`.
 
 ## Commands
 
@@ -47,7 +47,11 @@ Steam version, 21 Dec 2026, from the write-up named above. Some of the Nightmare
 Only to repeat those tests. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal) and back up your save folder. Then:
 
 1. Copy the `BiomeSwitchMod` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
-2. Switch off LayoutCheck and TheiaFight if they are installed, by renaming their `enabled.txt` to `enabled.txt.off`. LayoutCheck registers the same `biome_cache`, `biome_info` and `biome_enter`, and TheiaFight also reloads the arena on death.
-3. Rename this mod's `enabled.txt.off` to `enabled.txt`.
+2. Switch off LayoutCheck and TheiaFight if they are installed: put `LayoutCheck : 0` and `TheiaFight : 0` in `Mods/mods.txt`. LayoutCheck registers the same `biome_cache`, `biome_info` and `biome_enter`, and TheiaFight also reloads the arena on death.
+3. Put `BiomeSwitchMod : 1` in `Mods/mods.txt` to turn this mod on.
 
-To switch it off again, rename the file back. To uninstall, delete the folder.
+To switch it off without removing it, change that line to `BiomeSwitchMod : 0`. To uninstall, delete the folder.
+
+## Changes
+
+- 26 Dec 2026: a line `BiomeSwitchMod : 0` in `Mods/mods.txt` now switches it off.

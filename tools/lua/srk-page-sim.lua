@@ -8,7 +8,7 @@
 
 package.path = "/repo/tools/lua/fake/?.lua;/tmp/srk/Scripts/?.lua;" .. package.path
 local Fake = require("ue4ss")
-assert(os.execute("rm -rf /tmp/srk && cp -r /repo/SpeedrunKit /tmp/srk && rm -f /tmp/srk/state/*.lua"))
+assert(os.execute("rm -rf /tmp/srk && cp -r /repo/SpeedrunKit /tmp/srk && rm -f /tmp/srk/state/*.lua /tmp/mods.txt /tmp/mods-settings.lua"))
 
 local Passed, Failed = 0, 0
 local function Check(Name, Ok, Detail)
@@ -89,7 +89,7 @@ local Main = assert(loadfile("/tmp/srk/Scripts/main.lua"))
 local OkMain, ErrMain = pcall(Main)
 Check("main.lua loads", OkMain, ErrMain)
 Fake.Run(1)
-Check("the version", Logged("SpeedrunKit 0.9.0 loaded") ~= nil, Logged("loaded, rules set"))
+Check("the version", Logged("SpeedrunKit 0.11.0 loaded") ~= nil, Logged("loaded, rules set"))
 Check("the tab watch", Logged("NotifyOnNewObject /Script/Returnal.SysSettingsTab: true") ~= nil)
 Check("no page module error", Logged("could not be loaded") == nil, Logged("could not be loaded"))
 
@@ -118,7 +118,7 @@ Check("the page's look", Page and Page.Visibility == 3)
 Check("the page's slot", Page and Page.Slot.Padding.Right == 60)
 local All = Rows(Tab)
 -- 8 SpeedrunKit, 5 overlay, 4 switches, 11 alt-fires, 4 Disgorgers, the weapon and its 6 pools, 8 layout, 3 Tower
-Check("rows", #All == 50, #All)
+Check("rows", #All == 52, #All)
 -- A value fits one line of the game's spinner: 18 characters for the page's own texts (the game's trait names aside)
 local Long = {}
 local Pools = { ["Alt-fire"] = true, ["Tier 1"] = true, ["Tier 2"] = true, ["Tier 3"] = true, ["Tier 4"] = true, ["Never"] = true }
@@ -148,9 +148,9 @@ for _, R in ipairs(All) do
     if R.title:find("[<>]") then Bad[#Bad + 1] = R.title .. " markup" end
 end
 Check("every row filled, unfocusable, owned and moved through by index", #Bad == 0, table.concat(Bad, "; "))
-Check("the status row", Shown(Tab, "SpeedrunKit 0.9.0") == "default", Shown(Tab, "SpeedrunKit 0.9.0"))
+Check("the status row", Shown(Tab, "SpeedrunKit 0.11.0") == "default", Shown(Tab, "SpeedrunKit 0.11.0"))
 Check("the fingerprint row", Shown(Tab, "Fingerprint") == "65c862", Shown(Tab, "Fingerprint"))
-Check("no section name on the first section", All[1].title == "SpeedrunKit 0.9.0", All[1].title)
+Check("no section name on the first section", All[1].title == "SpeedrunKit 0.11.0", All[1].title)
 Check("a section's first row names it", Row(Tab, "OVERLAY: Overlay at start-up") ~= nil)
 Check("the Disgorgers", Row(Tab, "Absolution Disgorger") ~= nil)
 Check("the rules set", Shown(Tab, "Rules set") == "default")
@@ -166,14 +166,14 @@ Check("only glitched was copied", Logged("ui is a copy of glitchless") == nil an
     and Logged("ui is a copy of glitched") ~= nil)
 local Ui = Read("/tmp/srk/state/ui.lua")
 Check("ui.lua written", Ui ~= nil)
-Check("ui.lua names its template", Ui and Ui:find("\n-- from: glitched 086580f5\n", 1, true) ~= nil)
+Check("ui.lua names its template", Ui and Ui:find("\n-- from: glitched 0cbbeff9\n", 1, true) ~= nil)
 local Shipped = Read("/repo/SpeedrunKit/settings.lua")
 Check("settings.lua never written", Read("/tmp/srk/settings.lua") == Shipped)
 local function PageFile() return Read("/tmp/srk/state/page.lua") or "" end
 Check("state/page.lua: rules = ui", PageFile():find('rules = "ui"', 1, true) ~= nil, PageFile())
-Check("state/page.lua: settings.lua's fingerprint", PageFile():find('settings = "%x+"') ~= nil)
-Check("the status", Shown(Tab, "SpeedrunKit 0.9.0") == "ui:glitched", Shown(Tab, "SpeedrunKit 0.9.0"))
-Check("the fingerprint", Shown(Tab, "Fingerprint") == "5eb215", Shown(Tab, "Fingerprint"))
+Check("state/page.lua: the section's fingerprint", PageFile():find('section = "%x+"') ~= nil)
+Check("the status", Shown(Tab, "SpeedrunKit 0.11.0") == "ui:glitched", Shown(Tab, "SpeedrunKit 0.11.0"))
+Check("the fingerprint", Shown(Tab, "Fingerprint") == "4444c2", Shown(Tab, "Fingerprint"))
 Check("the rules set row", Shown(Tab, "Rules set") == "ui")
 Check("the template row", Shown(Tab, "Template of ui") == "glitched")
 Check("glitched's lockdowns", Shown(Tab, "Lockdowns") == "forced only")
@@ -191,13 +191,13 @@ Check("the template row says changed at once", Shown(Tab, "Template of ui") == "
 Fake.Run(0.6)
 Ui = Read("/tmp/srk/state/ui.lua") or ""
 Check("written after the pause", Ui:find('["Spitmaw Blaster"] = { altfire = "Trackerswarm", tier1 = "Slug Shot", tier2 = "Explosive Spit" },', 1, true) ~= nil)
-Check("the header kept", Ui:find("\n-- from: glitched 086580f5\n", 1, true) ~= nil)
+Check("the header kept", Ui:find("\n-- from: glitched 0cbbeff9\n", 1, true) ~= nil)
 Fake.Run(7)
-Check("ui:glitched*", Shown(Tab, "SpeedrunKit 0.9.0") == "ui:glitched*" and (Shown(Tab, "Fingerprint") or ""):find("^%x%x%x%x%x%x$") ~= nil
-    and Shown(Tab, "Fingerprint") ~= "5eb215", Shown(Tab, "SpeedrunKit 0.9.0"))
+Check("ui:glitched*", Shown(Tab, "SpeedrunKit 0.11.0") == "ui:glitched*" and (Shown(Tab, "Fingerprint") or ""):find("^%x%x%x%x%x%x$") ~= nil
+    and Shown(Tab, "Fingerprint") ~= "4444c2", Shown(Tab, "SpeedrunKit 0.11.0"))
 Check("the same pick again", Pick(Tab, "Tier 2", "Rapid Spitter", 1))
 Fake.Run(7)
-Check("is the copy again", Shown(Tab, "SpeedrunKit 0.9.0") == "ui:glitched" and Shown(Tab, "Fingerprint") == "5eb215", Shown(Tab, "SpeedrunKit 0.9.0"))
+Check("is the copy again", Shown(Tab, "SpeedrunKit 0.11.0") == "ui:glitched" and Shown(Tab, "Fingerprint") == "4444c2", Shown(Tab, "SpeedrunKit 0.11.0"))
 Check("a custom value can't be picked", Row(Tab, "Tier 2") and #Row(Tab, "Tier 2").values == 3)
 
 -- Alt-fires, layouts, the Tower -----------------------------------------------------------------------
@@ -256,7 +256,7 @@ Check("glitchless over the changed ui", Pick(Tab2, "Template of ui", "glitchless
 Check("ui-backup.lua kept", (Read("/tmp/srk/state/ui-backup.lua") or ""):find('"Proximity Mine"', 1, true) ~= nil)
 Check("ui is glitchless", (Read("/tmp/srk/state/ui.lua") or ""):find("\n-- from: glitchless ", 1, true) ~= nil)
 Fake.Run(7)
-Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.9.0") == "ui:glitchless" and Shown(Tab2, "Fingerprint") == "be51fe", Shown(Tab2, "SpeedrunKit 0.9.0"))
+Check("ui:glitchless", Shown(Tab2, "SpeedrunKit 0.11.0") == "ui:glitchless" and Shown(Tab2, "Fingerprint") == "be51fe", Shown(Tab2, "SpeedrunKit 0.11.0"))
 
 -- 0.7.0's trait level by the weapon's level, in the tower set
 Check("the trait level offers by weapon level", Row(Tab2, "Trait level") and Row(Tab2, "Trait level").values[2] == "by weapon level")
@@ -268,7 +268,7 @@ Check("tower in ui.lua", (Read("/tmp/srk/state/ui.lua") or ""):find("trait_level
 
 -- The console ----------------------------------------------------------------------------------------
 local Prints = Output("srk_page prints")
-for Name, Print in pairs({ default = "6e4109", glitched = "5eb215", glitchless = "be51fe", tower = "d08ac6" }) do
+for Name, Print in pairs({ default = "6e4109", glitched = "4444c2", glitchless = "be51fe", tower = "3cb16e" }) do
     Check("srk_page prints " .. Name, Prints:find("ui copied from " .. Name .. ": " .. Print, 1, true) ~= nil, Prints)
 end
 local PageLines = Output("srk_page")
@@ -280,7 +280,7 @@ local SelfTest = Output("srk_selftest")
 Check("srk_selftest runs srk_ui_tests", SelfTest:find("srk_ui_tests could not run", 1, true) == nil, SelfTest:match("[^\n]*could not[^\n]*"))
 Check("srk_selftest's count", SelfTest:find("self%-test: %d+ passed") ~= nil, SelfTest:match("[^\n]*self%-test:[^\n]*$"))
 
--- The next start: the page's choices over settings.lua; then settings.lua edited by hand wins -----------
+-- The next start: the page's choices over settings.lua; then a changed mods-settings.lua section wins ----
 local function Restart()
     Fake.queue, Fake.notify, Fake.commands = {}, {}, {}
     local From = #Fake.log
@@ -294,13 +294,13 @@ local Ok2, Err2, Second = Restart()
 Check("a second start", Ok2, Err2)
 Check("the page's rules set at the next start", Second:find('loaded, rules set "ui"', 1, true) ~= nil, Second:match("[^\n]*loaded, rules set[^\n]*"))
 Check("the page's overlay key at the next start", Second:find("overlay key F7: true", 1, true) ~= nil, Second:match("[^\n]*overlay key[^\n]*"))
-local Edited = assert(io.open("/tmp/srk/settings.lua", "wb"))
-Edited:write((Shipped:gsub('rules = "default"', 'rules = "glitched"')))
+local Edited = assert(io.open("/tmp/mods-settings.lua", "wb"))
+Edited:write('return { srk = { rules = "glitched" } }\n')
 Edited:close()
 local Ok3, Err3, Third = Restart()
 Check("a third start", Ok3, Err3)
-Check("settings.lua edited by hand wins", Third:find('loaded, rules set "glitched"', 1, true) ~= nil, Third:match("[^\n]*loaded, rules set[^\n]*"))
-Check("and says so", Third:find("settings.lua was changed after the Settings page's last change", 1, true) ~= nil)
+Check("a changed mods-settings.lua section wins", Third:find('loaded, rules set "glitched"', 1, true) ~= nil, Third:match("[^\n]*loaded, rules set[^\n]*"))
+Check("and says so", Third:find("mods-settings.lua's SpeedrunKit section was changed after the Settings page's last change", 1, true) ~= nil)
 Check("the page's key no longer", Third:find("overlay key F6: true", 1, true) ~= nil)
 
 -- Nothing went wrong on the way ----------------------------------------------------------------------

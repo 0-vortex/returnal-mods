@@ -17,6 +17,12 @@ return {
     follow_min_distance = 2500, -- cm: closer than 25 m to the host, in the same room, nothing is done
     follow_timeout_s = 30,      -- give up after this long when the host's room does not load
     fall_seconds = 4,           -- falling this long without landing counts as a fall
+    -- Both PCs, in the Tower (0.9.7). The raised tether distances of (a) also switch off the game's own pull of
+    -- the player who is up to a partner who is down. Instead, a partner who has been down, and still, farther
+    -- than down_rescue_m (in m) for 3 s has you moved to them, at most 3 times while they are down. The go key
+    -- moves you to a partner who is down at once, from either PC, and moves a guest who is down to the host.
+    -- 0 switches the automatic move off (the go key still works).
+    down_rescue_m = 50,
     -- "self": the guest's PC moves the guest, as Nexus 60's F5 does; the game takes the client's position
     -- (RE-P050). "tether": the guest's PC asks the game's tether instead (the game streams the room, fades
     -- and teleports), which boss fights and elevator rides block, so the boss room always uses "self".
@@ -76,17 +82,18 @@ return {
     -- means no score at all in co-op, and the panel shows kills only.
     coop_scoring = "none",
 
-    -- 0.5.0, step 3: riding together (README, "Riding together").
+    -- 0.5.0, step 3: riding together (README, "Riding together"). Off since 0.9.5: in three two-player runs
+    -- the guest's copy never had its destination loaded in time, and the follow carried him every time.
     -- Guest's PC: when the host's elevator ride starts from the room the guest is in, the guest's PC rides
     -- its own copy of that elevator, so both arrive together. The follow stays the fallback.
-    ride_along = true,
+    ride_along = false,
     -- Guest's PC: how near its room's elevator (in cm) the host stood just before a riding movement (none,
     -- flying or custom) for it to count as an elevator ride. A grapple, a cinematic or a fall switches the
     -- movement the same way. The log names the distance of each start it turns down: raise this if real
     -- rides are turned down. 100 to 10000.
     ride_near = 1000,
-    -- Guest's PC, in the Tower: during the guest's own rides the game holds the guest still and
-    -- invulnerable, as it holds the host (its game-instance flag MEFClientPlrManipOn, RE-P055). Without it
+    -- Guest's PC, in the Tower, with ride_along on: during the guest's own rides the game holds the guest still
+    -- and invulnerable, as it holds the host (its game-instance flag MEFClientPlrManipOn, RE-P055). Without it
     -- a guest keeps movement input during a ride and can be hurt.
     ride_held = true,
     -- Host's PC: while the guest rides, the host's PC holds the ride's two rooms, since the guest's PC

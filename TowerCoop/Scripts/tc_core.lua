@@ -5,7 +5,7 @@
 
 local Core = {}
 
-Core.VERSION = "0.9.4"
+Core.VERSION = "0.9.9"
 
 -- The game's values this mod relies on. All read in the game's code or files, none tested in co-op yet.
 Core.TOWER_BIOMES = { [13] = true, [14] = true } -- EBiome TimelessTower, TimelessTower_Open (RE-076)
@@ -47,6 +47,7 @@ Core.DEFAULTS = {
     follow_min_distance = 2500,
     follow_timeout_s = 30,
     fall_seconds = 4,
+    down_rescue_m = 50,
     method = "self",
     go_key = "F3",
     go_modifier = "none",
@@ -65,7 +66,7 @@ Core.DEFAULTS = {
     keep_loadout = true,
     keep_weapon = true,
     coop_scoring = "none",
-    ride_along = true,
+    ride_along = false,
     ride_near = 1000,
     ride_held = true,
     hold_rooms = true,
@@ -85,6 +86,7 @@ local SPECS = {
     follow_min_distance = { kind = "number", min = 0, max = 100000 },
     follow_timeout_s = { kind = "number", min = 1, max = 600 },
     fall_seconds = { kind = "number", min = 1, max = 60 },
+    down_rescue_m = { kind = "number", min = 0, max = 2000 },
     method = { kind = "choice", choices = { "self", "tether" } },
     go_key = { kind = "key" },
     go_modifier = { kind = "choice", choices = { "none", "shift", "control", "alt" } },
@@ -314,7 +316,9 @@ end
 
 Core.LOG_MESSAGE = "TowerCoopLog1"
 Core.LOG_TEXT_MAX = 300
-Core.HELLO_WAIT_SECONDS = 20 -- after the partner appears, how long to wait for their TowerCoop's hello
+-- After the partner appears, how long to wait for their TowerCoop's hello: after a rejoin the host's first lines
+-- came 25 s after the guest's PC saw the host (0.9.7; 20 before).
+Core.HELLO_WAIT_SECONDS = 45
 
 function Core.EncodeLog(Seq, Kind, Time, Text)
     local Clean = tostring(Text):gsub("%c", " ")
@@ -344,10 +348,11 @@ end
 
 local function OnOff(B) return B and "on" or "off" end
 
--- The settings that matter for reading a log, on one line.
+-- The settings that matter for reading a log, on one line. held= is the hold as it applies: only with ride_along.
 function Core.SettingsDigest(S)
-    return string.format("follow=%s ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
-        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), OnOff(S.ride_along), S.ride_near, OnOff(S.ride_held), OnOff(S.hold_rooms),
+    return string.format("follow=%s rescue=%g ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
+        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), S.down_rescue_m, OnOff(S.ride_along), S.ride_near,
+        OnOff(S.ride_along and S.ride_held), OnOff(S.hold_rooms),
         OnOff(S.tether_off), OnOff(S.fade_fix), OnOff(S.gate_tether), tostring(S.client_triggers), OnOff(S.door),
         tostring(S.coop_scoring), OnOff(S.keep_loadout), OnOff(S.keep_weapon), tostring(S.method))
 end
@@ -417,7 +422,7 @@ end
 
 -- The reasons that go ahead with the host in no room of the map, as in a section's boot layer: the
 -- biome is running then, so its boot layers are in.
-local ANY_ROOM = { section = true, floor = true, fall = true, key = true }
+local ANY_ROOM = { section = true, floor = true, fall = true, key = true, down = true }
 
 -- Arms a follow for Reason at Now; a newer one replaces the one waiting, and a check still to come.
 -- Only a room change waits for the host to step off (follow_delay_ms), and a boss room a little
@@ -435,35 +440,122 @@ function Core.Arm(F, Reason, Now, Settings, Room)
 end
 
 -- Why the armed follow has to wait, or nil when the guest can be moved now. S as for Core.FollowStep.
+-- S.host is the one the move goes to: the host for the follow, the partner who is down for the rescue (S.whom
+-- names them). Down, the guest is moved only by the go key (0.9.7): an automatic move of a downed body could cross
+-- the partner's rescue coming the other way, and the partner's TowerCoop comes to them when they are far.
 function Core.FollowBlock(S, Reason)
-    local Host, Me = S.host, S.me
+    local Host, Me, Whom = S.host, S.me, S.whom or "the host"
     if S.biomeState ~= Core.RUNNING then return "the section is still loading" end
-    if not Host or not Host.pos then return "the host's character is not here" end
+    if not Host or not Host.pos then return Whom .. "'s character is not here" end
     if not Me or not Me.pos then return "no character of yours" end
-    if Me.downed ~= nil and Me.downed ~= 0 then return "you are down: the host has to revive you" end
-    if Host.mode ~= nil and Core.RIDING[Host.mode] then return "the host is riding" end
-    if Host.mode == Core.MOVE.FALLING then return "the host is in the air" end
+    if Me.downed ~= nil and Me.downed ~= 0 then
+        if Reason == "down" then return "you are down too" end
+        if Reason ~= "key" then return "you are down: the go key moves you, or your partner comes to you" end
+    end
+    if Host.mode ~= nil and Core.RIDING[Host.mode] then return Whom .. " is riding" end
+    if Host.mode == Core.MOVE.FALLING then return Whom .. " is in the air" end
     if Me.mode ~= nil and Core.RIDING[Me.mode] then return "you are riding" end
     if S.tether == "TryingToTeleport" or S.tether == "TeleportTriggered" or S.tether == "TeleportArrived" then
         return "the game's tether is moving you"
     end
     -- A ride, an instant transition or a cinematic on this PC moves the guest itself; a move in the middle of
-    -- one cuts its end, which leaves the screen, the camera or a hold behind (0.9.4, RE-P067, RE-P068).
-    if S.busy then return "the game is moving you (a ride, a transition or a cinematic)" end
+    -- one cuts its end, which leaves the screen, the camera or a hold behind (0.9.4, RE-P067, RE-P068). A
+    -- function is asked only here, when a move is due (0.9.6); main.lua's stops waiting after BUSY_STALE_SECONDS.
+    local Busy = S.busy
+    if type(Busy) == "function" then Busy = Busy() end
+    if Busy then return "the game is moving you (a ride, a transition or a cinematic)" end
     local Room = Host.room
     if Room ~= nil and Room >= 0 then
         local Loaded = S.roomLoaded and S.roomLoaded(Room)
-        if Loaded ~= true then return "the host's room is not loaded here yet" end
+        if Loaded ~= true then return Whom .. "'s room is not loaded here yet" end
     elseif not ANY_ROOM[Reason] then
-        return "the host's room is not known"
+        return Whom .. "'s room is not known"
     end
     return nil
+end
+
+-- The rescue of a partner who is down (0.9.7) --------------------------------------------------------------
+-- In the Tower the mod's tether distances switch off the game's own pull of the player who is up to a partner who
+-- is down (its tether's TooFarDowned, RE-P050). In the fourth two-player run the guest went down 2 s after a
+-- follow, the game put the downed body back on a spot 717 m away in the room before, and neither could reach the
+-- other: the climb ended. So each PC moves its own character, when it is up, to the partner who is down: once they
+-- have been down, still, and farther than down_rescue_m for RESCUE_SECONDS (the game may still be moving them), at
+-- most MAX_TRIES times while they are down; and by the go key at once while they are down.
+Core.RESCUE_SECONDS = 3
+Core.RESCUE_STILL = 500 -- cm: a downed body that moves more than this between polls starts the wait again
+
+function Core.NewRescue()
+    return { moves = 0, done = 0, gaveUp = 0, key = nil, verify = nil, stillSince = nil, lastPos = nil }
+end
+
+-- The go key's ask, while the partner is down: tried until Settings.follow_timeout_s.
+function Core.RescueKey(R, Now, Settings)
+    R.key = { deadline = Now + Settings.follow_timeout_s, waiting = nil }
+end
+
+-- One poll. S as for FollowBlock (S.host the partner, S.whom "your partner"), with S.partnerDown. Returns the
+-- action or nil, and what it waits for. Kinds: teleport, held, not_held, near (the go key, already there), give_up.
+function Core.RescueStep(R, S, Settings)
+    local Me, Partner = S.me, S.host
+    if R.verify then
+        local V = R.verify
+        if S.now < V.at then return nil, "checking the last move" end
+        R.verify = nil
+        local Distance = Me and Partner and Core.Distance(Me.pos, Partner.pos)
+        if Distance and Distance <= Core.HELD_DISTANCE then
+            R.done = R.done + 1
+            return { kind = "held", distance = Distance, key = V.key }
+        end
+        return { kind = "not_held", distance = Distance, key = V.key, last = not V.key and R.moves >= Core.MAX_TRIES }
+    end
+    if not (S.inTower and S.partnerDown) then
+        R.moves, R.key, R.stillSince, R.lastPos = 0, nil, nil, nil
+        return nil
+    end
+    local Distance = Me and Partner and Core.Distance(Me.pos, Partner.pos)
+    if Partner and Partner.pos then
+        if R.lastPos and (Core.Distance(R.lastPos, Partner.pos) or 0) > Core.RESCUE_STILL then R.stillSince = nil end
+        R.lastPos = Partner.pos
+    end
+    if R.key then
+        if Distance and Distance < Core.KEY_NEAR then
+            R.key = nil
+            return { kind = "near", distance = Distance, key = true }
+        end
+        if S.now >= R.key.deadline then
+            local Why = R.key.waiting or "it timed out"
+            R.key = nil
+            R.gaveUp = R.gaveUp + 1
+            return { kind = "give_up", why = Why, key = true }
+        end
+    else
+        if not (Settings.down_rescue_m > 0 and Distance and Distance > Settings.down_rescue_m * 100) then
+            R.stillSince = nil
+            return nil
+        end
+        R.stillSince = R.stillSince or S.now
+        if R.moves >= Core.MAX_TRIES then
+            return nil, "moved to them " .. R.moves .. " times while they are down; the go key still works"
+        end
+        if S.now - R.stillSince < Core.RESCUE_SECONDS then return nil, "a moment: the game may still be moving them" end
+    end
+    local Why = Core.FollowBlock(S, "down")
+    if Why then
+        if R.key then R.key.waiting = Why end
+        return nil, Why
+    end
+    local Key = R.key ~= nil
+    R.key, R.stillSince = nil, nil
+    if not Key then R.moves = R.moves + 1 end
+    R.verify = { at = S.now + Core.VERIFY_SECONDS, key = Key }
+    return { kind = "teleport", target = Core.Target(Partner.pos), room = Partner.room, distance = Distance, key = Key,
+        tries = R.moves }
 end
 
 -- One step, at each poll on the guest's machine. S is what main.lua read this poll:
 --   now (seconds), inTower, client (this machine is a co-op client), biome, biomeState, tether (the state's
 --   name or nil), me and host ({ pos = {X,Y,Z}, room, mode, downed }, or nil), roomLoaded(room) and
---   roomIsBoss(room) (asked only when needed).
+--   roomIsBoss(room) and busy() (asked only when needed).
 -- Returns nil, or an action { kind = ..., reason = ... } and a note on what the follow waits for:
 --   teleport (with target, room, distance, tries), held, not_held (distance, tries), near (the guest is
 --   there already), give_up (why).
@@ -773,42 +865,71 @@ function Core.GunText(G)
 end
 
 -- A Tower elevator of the host's room, each poll (0.9.1, RE-P066). A guest's own press runs the whole ride on
--- the host's PC and leaves the elevator at state 2, LOADING. A ride while the host isn't riding is the guest's;
--- once it is over (RoutePlayer empty) and a moment more, the elevator is restarted. Returns the new record and
--- whether to restart now.
+-- the host's PC and leaves the elevator at state 2, LOADING; once it is over (RoutePlayer empty) and a moment
+-- more, the elevator is restarted. Whose ride (0.9.6): the ride's effect holds the character it carries on the
+-- host's PC (RE-P067). GuestHeld: the guest's was held while the host's was not, at any poll of the ride, which
+-- makes it the guest's whatever else is seen (a grapple of the host's no longer counts). HostHeld: the host's
+-- was held. A ride seen with neither is the guest's too, as it ended with the host still in that room (a room
+-- change clears the records). Returns the new record and whether to restart now.
 Core.LIFT_SETTLE_SECONDS = 1
 
-function Core.LiftStep(W, Riding, HostRiding, Now)
+function Core.LiftStep(W, Riding, GuestHeld, HostHeld, Now)
     if Riding then
-        if not W then return { since = Now, guest = not HostRiding }, false end
-        if HostRiding then W.guest = false end
+        W = W or { since = Now }
+        if GuestHeld then W.guest = true end
+        if HostHeld then W.host = true end
         W.over = nil
         return W, false
     end
     if not W then return nil, false end
     W.over = W.over or Now
     if Now - W.over < Core.LIFT_SETTLE_SECONDS then return W, false end
-    return nil, W.guest == true
+    return nil, W.guest == true or not W.host
 end
 
 -- The screen's own fade (0.9.3, RE-P067): a Pylioid portal's instant transition and a fall black the viewport
--- with FadeOutScreen, and only their own last step fades it in. A black that has lasted SCREEN_STUCK_SECONDS
--- while no ride or transition runs on this PC is one whose end was skipped.
+-- with FadeOutScreen, and only their own last step fades it in. A black (from Since) that has gone on for
+-- SCREEN_STUCK_SECONDS since nothing runs on this PC any more (Quiet, when that was first seen) is one whose end
+-- was skipped: the ride's or transition's own last steps always get that time (0.9.6).
 Core.SCREEN_STUCK_SECONDS = 8
 
-function Core.ScreenStuck(Since, Now, Busy)
-    return Since ~= nil and not Busy and Now - Since >= Core.SCREEN_STUCK_SECONDS
+function Core.ScreenStuck(Since, Quiet, Now)
+    return Since ~= nil and Quiet ~= nil and Now - math.max(Since, Quiet) >= Core.SCREEN_STUCK_SECONDS
 end
 
--- The stacks to give back, in rising pocket order, to a character with Pockets pockets. A kind already
--- given stacks onto its pocket. A new kind needs a pocket of its own, and one that finds none makes the game
--- drop the selected pocket's item as a pickup (RE-P060), so kinds past the pocket count stay out. A stack
--- is { index = pocket, key = the item class's name, count = items, ... }. Returns the plan and the left-out.
-function Core.PocketPlan(Stacks, Pockets)
+-- A ride, a transition or a cinematic that has gone on this long on the guest's PC is taken as a leftover whose
+-- end was skipped (a transition whose destination never shows waits for ever, RE-P067): the follow, the go
+-- key and the fade-in wait for it no more (0.9.6).
+Core.BUSY_STALE_SECONDS = 20
+
+function Core.BusyStale(Since, Now)
+    return Since ~= nil and Now - Since >= Core.BUSY_STALE_SECONDS
+end
+
+-- When the guest's PC opens the boss room's doors after Algos's death, and whether his copy there is ticked (a
+-- DeathTime still at -1 says it is not), for the log. Ticked or not, nothing opens them on a guest's PC: its room
+-- script is bound to the level's own Algos, which the engine removes there (RE-P071), so in the fourth two-player
+-- run all five ticked copies still had them shut at 9 s. They open BOSS_DOORS_SECONDS after the death, about when
+-- the host's do (0.9.7).
+Core.BOSS_DOORS_SECONDS = 5
+
+function Core.DoorWait(DeathTime)
+    local T = tonumber(DeathTime)
+    local Ticked = T ~= nil and T ~= -1
+    return Core.BOSS_DOORS_SECONDS, Ticked
+end
+
+-- The stacks to give back, in rising pocket order, to a character with Pockets pockets, of which Held (a
+-- list of item class names, one per pocket in use) are taken already (0.9.6). A kind already there or given
+-- stacks onto its pocket. A new kind needs a pocket of its own, and one that finds none makes the game drop
+-- the selected pocket's item as a pickup (RE-P060), so kinds past the free pockets stay out. A stack is
+-- { index = pocket, key = the item class's name, count = items, ... }. Returns the plan and the left-out.
+function Core.PocketPlan(Stacks, Pockets, Held)
     local Sorted = {}
     for i, St in ipairs(Stacks or {}) do Sorted[i] = St end
     table.sort(Sorted, function(A, B) return A.index < B.index end)
     local Plan, Left, Kinds, Used = {}, {}, {}, 0
+    for _, Key in ipairs(Held or {}) do Kinds[Key], Used = true, Used + 1 end
     for _, St in ipairs(Sorted) do
         if Kinds[St.key] then
             Plan[#Plan + 1] = St

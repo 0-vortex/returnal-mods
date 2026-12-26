@@ -9,5 +9,5 @@ keeps them:
   Gameplay, SPEEDRUNKIT). srk_use ui uses it, like a set in the rules folder.
 - ui-backup.lua: the ui a template copied on the page replaced, when it had been changed (srk_use ui-backup).
 - page.lua: the page's own choices, the rules set it chose last and the overlay settings changed on it.
-  They apply over settings.lua at start-up, unless settings.lua was changed by hand after them. Delete it
-  to go back to settings.lua alone.
+  They apply at start-up over settings.lua and mods-settings.lua's SpeedrunKit section, unless that section
+  was changed after them. Delete it to go back to those two alone.

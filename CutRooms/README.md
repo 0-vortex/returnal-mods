@@ -30,7 +30,7 @@ Left out:
 
 ## Use
 
-- Set up UE4SS 4.0.0 for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal), then copy the `CutRooms` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`. To uninstall, delete the folder.
+- Set up UE4SS 4.0.0 for Returnal as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal), then copy the `CutRooms` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`. To switch it off without removing it, add `CutRooms : 0` to `Mods/mods.txt`. To uninstall, delete the folder.
 - During a run:
   - **F8** opens the next map and **Shift+F8** the previous one.
   - **F9** takes you back to base from one of these maps.
@@ -51,3 +51,7 @@ On 22 Dec 2026, on one setup (the Steam version): all 13 maps open, F8 / Shift+F
 
 - What happens to your current cycle when you leave it for one of these maps. Back up your `SaveGames` folder first.
 - Whether the house maps change your story progress when you visit them this way.
+
+## Changes
+
+- **0.4.0** (26 Dec 2026): a line `CutRooms : 0` in `Mods/mods.txt` now switches it off.

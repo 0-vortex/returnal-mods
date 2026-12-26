@@ -73,6 +73,7 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
         Check("glitched: weapons by row", G.weapons and G.weapons.BP_Player_BionicShotgun_WithTraits_C
             and G.weapons.BP_Player_BionicShotgun_WithTraits_C.altfire == "Trackerswarm")
         Check("glitched: seeds.enabled = true is left out", G.seeds and G.seeds.enabled == nil)
+        Check("glitched: the boss tower's H", G.rooms and G.rooms.SW_Boss_Tower_05 == "H")
         Check("glitched: the 103 seeds stay in order", G.seeds and #G.seeds["Derelict Citadel"] == 103
             and G.seeds["Derelict Citadel"][1] == 13089526)
     end
@@ -187,6 +188,39 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     Check("without a part the Tower rows have one value", #RowOf(UI.Rows(C), "tower_only").values == 1
         and #RowOf(UI.Rows(C), "tower_start").values == 1)
     Check("the page keeps its rows", #UI.Rows(C) == #UI.Rows(Ctx({ tower = { only = true } })))
+    -- The Tower's fixed layouts (0.9.0): their own row, which keeps the seeds.
+    local Lists = Ctx({ tower = { layouts = { phase1 = { 4183399820 }, later = 2929453093 } } })
+    Check("the Tower layouts row", #RowOf(UI.Rows(Lists), "tower_layouts").values == 2
+        and RowOf(UI.Rows(Lists), "tower_layouts").index == 2 and #RowOf(UI.Rows(C), "tower_layouts").values == 1
+        and #RowOf(UI.Rows(Ctx({ tower = {} })), "tower_layouts").values == 1)
+    local ListsOff = UI.Choose(Lists, "tower_layouts", 1)
+    Check("Tower layouts off", ListsOff and ListsOff.rules.tower.layouts.enabled == false
+        and ListsOff.rules.tower.layouts.phase1[1] == 4183399820 and ListsOff.rules.tower.layouts.later == 2929453093)
+    local Written = Ctx({ tower = { layouts = { Enabled = false, phase2 = 1951375291 } } })
+    Check("Tower layouts off as written", RowOf(UI.Rows(Written), "tower_layouts").index == 1)
+    local ListsOn = UI.Choose(Written, "tower_layouts", 2)
+    Check("Tower layouts on again", ListsOn and ListsOn.rules.tower.layouts.Enabled == nil
+        and ListsOn.rules.tower.layouts.enabled == nil and ListsOn.rules.tower.layouts.phase2 == 1951375291)
+    Check("no Tower layouts to switch", UI.Choose(Ctx({ tower = {} }), "tower_layouts", 2) == nil)
+    -- Room versions (0.10.0): a row for the boss tower, the game's own or one version by letter.
+    local Room = RowOf(UI.Rows(C), "room:SW_Boss_Tower_05")
+    Check("the boss tower's row", Room ~= nil and #Room.values == 7 and Room.index == 1 and Room.values[7] == "H")
+    local H = UI.Choose(C, "room:SW_Boss_Tower_05", 7)
+    Check("the boss tower's H", H and H.rules.rooms and H.rules.rooms.SW_Boss_Tower_05 == "H")
+    Check("a letter shows as itself", RowOf(UI.Rows(Ctx(H.rules)), "room:SW_Boss_Tower_05").index == 7
+        and RowOf(UI.Rows(Ctx({ rooms = { SW_Boss_Tower_05 = { "e" } } })), "room:SW_Boss_Tower_05").index == 4)
+    local Unset = H and UI.Choose(Ctx(H.rules), "room:SW_Boss_Tower_05", 1)
+    Check("the boss tower back to the game's own", Unset and Unset.rules.rooms == nil)
+    local Custom = RowOf(UI.Rows(Ctx({ rooms = { SW_Boss_Tower_05 = { "E", "H" } } })), "room:SW_Boss_Tower_05")
+    Check("two versions are custom", Custom ~= nil and #Custom.values == 8 and Custom.index == 8, Custom and Custom.values[8])
+    -- The switch in one form: tower's own enabled = true is no key, so off and on again gives its copy back.
+    local Shipped = Ctx({ tower = { only = true, layouts = { enabled = true, phase1 = { 4183399820, 909153734 } } } })
+    Check("Tower layouts on is no key", Shipped.rules.tower.layouts.enabled == nil and Shipped.rules.tower.layouts.phase1 ~= nil)
+    local Off = UI.Choose(Shipped, "tower_layouts", 1)
+    local Again = Off and UI.Choose(Ctx(Off.rules), "tower_layouts", 2)
+    Check("Tower layouts off and on again give the same rules", Again ~= nil and UI.Body(Again.rules) == UI.Body(Shipped.rules),
+        Again and UI.Body(Again.rules))
+    Check("a switch that is not true is off", Ctx({ tower = { layouts = { enabled = "no", later = 5 } } }).rules.tower.layouts.enabled == false)
     Check("the set row", (UI.Choose(C, "set", IndexOf(UI.SetNames("ui"), "glitched")) or {}).set == "glitched")
     Check("practice 12", (UI.Choose(C, "practice", 14) or {}).level == 12)
     Check("practice off", (UI.Choose(Ctx({}, { practice = 3 }), "practice", 1) or {}).kind == "practice"
@@ -210,6 +244,29 @@ return function(Core, Log, Sets, Seeds, Overlay, UI)
     -- Where the page keeps things: state/, which updates keep.
     Check("ui in state/", UI.SetPath("ui") == "state/ui.lua" and UI.SetPath("ui-backup") == "state/ui-backup.lua")
     Check("the shipped sets in rules/", UI.SetPath("glitched") == "rules/glitched.lua")
+    -- mods-settings.lua's SpeedrunKit section (0.11.0): its text stands where settings.lua's did.
+    do
+    Check("the section's text", UI.SectionText(nil) == ""
+        and UI.SectionText({ rules = "glitched" }) ~= UI.SectionText({ rules = "tower" })
+        and UI.SectionText({ rules = "glitched", overlay = { key = "F7", size = 12 } })
+            == UI.SectionText({ overlay = { size = 12, key = "F7" }, rules = "glitched" }))
+    local Seen = UI.SectionText({ rules = "glitched" })
+    local Chosen = { rules = "tower", settings = Overlay.RulesFingerprint(Seen) }
+    local E4, Applies4 = UI.Effective({ rules = "glitched" }, Seen, Chosen)
+    Check("the page over the section it saw", Applies4 and E4.rules == "tower", E4.rules)
+    local E5, Applies5 = UI.Effective({ rules = "glitchless" }, UI.SectionText({ rules = "glitchless" }), Chosen)
+    Check("a section changed after the page wins", not Applies5 and E5.rules == "glitchless", E5.rules)
+    local SawGlitched = { rules = "tower", section = Overlay.RulesFingerprint(UI.SectionText({ rules = "glitched" })) }
+    local E6, Applies6 = UI.Effective({ rules = "glitched" }, UI.SectionText({ rules = "glitched" }), SawGlitched)
+    Check("the page over the section it saw (0.11.0 page)", Applies6 and E6.rules == "tower", E6.rules)
+    local E7, Applies7 = UI.Effective({ rules = "default" }, UI.SectionText({ rules = "default" }), SawGlitched)
+    Check("a section set back to default after the page wins", not Applies7 and E7.rules == "default", E7.rules)
+    local E8, Applies8 = UI.Effective({ rules = "default" }, UI.SectionText(nil), SawGlitched)
+    Check("a section removed after the page wins", not Applies8 and E8.rules == "default", E8.rules)
+    local E9, Applies9 = UI.Effective({ rules = "default" }, UI.SectionText(nil), { rules = "tower", settings = "an old fingerprint" })
+    Check("a page saved before 0.11.0 still applies over plain settings", Applies9 and E9.rules == "tower", E9.rules)
+    Check("the page's text keeps the section's fingerprint", UI.PageText({ rules = "tower", section = "abc" }):find('section = "abc"', 1, true) ~= nil)
+    end
     local SettingsText = "return { rules = \"glitchless\" }\n"
     local Mine = { rules = "glitchless" }
     local Page = Load(UI.PageText({ rules = "ui", overlay = { size = 14 }, settings = Overlay.RulesFingerprint(SettingsText) }))

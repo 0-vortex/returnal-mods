@@ -10,7 +10,7 @@
 -- TowerLayouts is srk_tower_layouts, the Tower's layout table; the checks of the set tower's layouts run with it.
 -- EpochText is the text of a file beside the scripts.
 
-return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText)
+return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, TowerLayouts, EpochText, Switch)
     local Passed, Failed = 0, 0
     local PISTOL = "BP_Player_Pistol_WithTraits_C"
     local RIFLE = "BP_Player_KineticRifle_WithTraits_C"
@@ -341,6 +341,9 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         local N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 30, 40 }, others = "default" }, L)
         Check("seeds: normalize a list", N ~= nil and N.set.AlienForest["00"] == 30 and N.set.AlienForest["10"] == 40
             and N.others == "default" and #W == 0, W and W[1])
+        N, W = Seeds.Normalize({ ["Overgrown Ruins"] = { 30, nil, 40 } }, L)
+        Check("seeds: a hole in a list", N ~= nil and N.set.AlienForest["00"] == 30 and N.set.AlienForest["10"] == 40 and #W == 1
+            and W[1]:find("entry 2 is empty", 1, true) ~= nil, W and W[1])
         -- Each ignored with a warning: a seed given twice, a seed in no folder, another biome's seed, a
         -- fraction, two out of range, a key that is no biome, and a bad others. 10 and 30 share a folder,
         -- so one of them is drawn (here the first).
@@ -435,6 +438,10 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
             and AnyWarning(TW, "phase1: 99 is not a layout of Tower phase 1; ignored") and AnyWarning(TW, "1.5 is not a whole number")
             and AnyWarning(TW, "-1 is not between 1") and AnyWarning(TW, "phase3: 5 is not a layout of Tower phase 3+ (it is one of Tower phase 1)")
             and AnyWarning(TW, "unknown key \"phase4\"") and AnyWarning(TW, "phase2 must be a seed or a list of seeds"), table.concat(TW, " | "))
+        -- A nil in a list (an undefined name) is warned of, and the seeds after it are kept (the review, 25 Dec 2026).
+        TN, TW = Seeds.TowerNormalize({ phase1 = { 10, nil, 20 } }, TL)
+        Check("tower: a hole in a list", TN ~= nil and table.concat(TN.lists.phase1["10"], ",") == "10,20" and #TW == 1
+            and AnyWarning(TW, "phase1: entry 2 is empty"), table.concat(TW, " | "))
         TN, TW = Seeds.TowerNormalize({ enabled = false, phase1 = 10 }, TL)
         Check("tower: layouts off", TN ~= nil and TN.on == false and #TW == 0 and table.concat(TN.lists.phase1["10"], ",") == "10")
         TN, TW = Seeds.TowerNormalize({ enabled = "no" }, TL)
@@ -532,6 +539,42 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         local Nothing = Overlay.Compose("minimal", {})
         Check("overlay: minimal, nothing known", Nothing == "SpeedrunKit - | - | -\n-\nlayout -\nrun - | - -", Nothing)
         Check("overlay: none", Overlay.Compose("none", Full) == "")
+        -- Room versions (0.10.0): the set's rooms, and the weights set to 0 before a pick.
+        local Tower5 = Seeds.FindRoom("SW_Boss_Tower_05")
+        Check("rooms: by level name and by name", Tower5 ~= nil and Seeds.FindRoom("Echoing Ruins' boss tower") == Tower5
+            and Seeds.FindRoom("sw boss tower 05") == Tower5 and Seeds.FindRoom("Nemesis") == nil and Seeds.FindRoom(nil) == nil)
+        Check("rooms: by selector class", Seeds.RoomOfSelector("SW_Boss_Tower_05_Selector_C") == Tower5
+            and Seeds.RoomOfSelector("SW_Boss_Tower_05") == nil)
+        local RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = "H" })
+        Check("rooms: one version", RN ~= nil and RN.on and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "H" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ ["Echoing Ruins' boss tower"] = { "h", "E", "E" } })
+        Check("rooms: a list in the room's order", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "E,H" and #RW == 0, RW[1])
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = true })
+        Check("rooms: true names no version", RN ~= nil and RN.rooms.SW_Boss_Tower_05 == nil and #RW == 1
+            and AnyWarning(RW, "name its versions by letter (A, C, E, F, G, H)"), RW[1])
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "fastest", nil, "E", "B" }, Nemesis = "A" })
+        Check("rooms: what they ignore", RN ~= nil and table.concat(RN.rooms.SW_Boss_Tower_05, ",") == "E" and #RW == 4
+            and AnyWarning(RW, "fastest is not one of its versions") and AnyWarning(RW, "B is not one of its versions")
+            and AnyWarning(RW, "entry 2 is empty") and AnyWarning(RW, "\"Nemesis\" is not a room"), table.concat(RW, " | "))
+        RN, RW = Seeds.RoomsNormalize({ SW_Boss_Tower_05 = { "Q" } })
+        Check("rooms: no version left is the game's own", RN ~= nil and RN.rooms.SW_Boss_Tower_05 == nil and AnyWarning(RW, "names none of its versions"))
+        RN = Seeds.RoomsNormalize({ enabled = false, SW_Boss_Tower_05 = "H" })
+        Check("rooms: off", RN ~= nil and RN.on == false and RN.rooms.SW_Boss_Tower_05 ~= nil)
+        Check("rooms: none, false and a wrong type", Seeds.RoomsNormalize(nil) == nil and Seeds.RoomsNormalize(5) == nil
+            and Seeds.RoomsNormalize({ SW_Boss_Tower_05 = false }).rooms.SW_Boss_Tower_05 == nil)
+        Check("rooms: pieces by class", Seeds.PieceName("BP_ProtoHookShot_C") == "ledge hook" and Seeds.PieceName("BP_HookShotFloater_C") == "floater"
+            and Seeds.PieceName("BP_SwampBlocker_Cube_C") == "BP_SwampBlocker_Cube" and Seeds.PieceName(nil) == "?")
+        local Dress = {}
+        for i, L in ipairs({ "A", "B", "C", "D", "E", "F", "G", "H", "I" }) do
+            Dress[i] = { name = "SW_Boss_Tower_05_Path_" .. L, weight = (L == "B" or L == "D" or L == "I") and 0 or 1 }
+        end
+        Check("rooms: the others are zeroed", table.concat(Seeds.RoomZeros(Tower5, Dress, { "F" }), ",") == "1,3,5,7,8")
+        Check("rooms: two kept", table.concat(Seeds.RoomZeros(Tower5, Dress, { "C", "F" }), ",") == "1,5,7,8")
+        local NoZero, NoWhy = Seeds.RoomZeros(Tower5, Dress, { "B" })
+        Check("rooms: never every version", NoZero == nil and type(NoWhy) == "string", NoWhy)
+        Dress[6].weight = 0.004 -- below one ticket
+        Check("rooms: a weight under one ticket is none", Seeds.RoomZeros(Tower5, Dress, { "F" }) == nil)
+
         local Plain = "-17833:4c0ebd"
         Check("overlay: s1", Overlay.Encode(Plain, "greek") == "ωβθιδδ·εναομξ", Overlay.Encode(Plain, "greek"))
         Check("overlay: s2", Overlay.Encode(Plain, "cyrillic") == "югпфжж·зщбышъ", Overlay.Encode(Plain, "cyrillic"))
@@ -1103,6 +1146,58 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("nemesis: srk_status with a whole platform", Nemesis.Now(3, 3) == "3 of 3 platform holders", Nemesis.Now(3, 3))
         Check("nemesis: srk_status with the game's bug",
             Nemesis.Now(0, 3) == "0 of 3 platform holders, so the platform will not split in phase 2", Nemesis.Now(0, 3))
+    end
+    if Switch then
+        local S = Switch
+        Check("switch: a 0 line is off", S.State("SpeedrunKit : 0\n", "SpeedrunKit") == false)
+        Check("switch: a 1 line is on", S.State("SpeedrunKit : 1\n", "SpeedrunKit") == true)
+        Check("switch: no line", S.State("TowerCoop : 0\n", "SpeedrunKit") == nil and S.State(nil, "SpeedrunKit") == nil)
+        local Notepad = "\239\187\191SpeedrunKit:0\r\nTowerCoop : 1\r\n"
+        Check("switch: spaces, CRLF and a BOM", S.State(Notepad, "SpeedrunKit") == false and S.State(Notepad, "TowerCoop") == true)
+        Check("switch: a line with ; is skipped", S.State("SpeedrunKit : 0 ; testing\n", "SpeedrunKit") == nil
+            and S.State("; SpeedrunKit : 0\n", "SpeedrunKit") == nil)
+        Check("switch: 4 characters or fewer is skipped", S.State("AB:0\n", "AB") == nil and S.State("AB : 0\n", "AB") == false)
+        Check("switch: names match exactly", S.State("speedrunkit : 0\n", "SpeedrunKit") == nil)
+        Check("switch: any 1 line wins", S.State("SpeedrunKit : 0\nSpeedrunKit : 1\n", "SpeedrunKit") == true
+            and S.State("SpeedrunKit : 1\nSpeedrunKit : 0\n", "SpeedrunKit") == true)
+        Check("switch: an empty value is off", S.State("SpeedrunKit :\n", "SpeedrunKit") == false)
+        local Folder, Name, Mods, Sep = S.FolderOf("@S:\\Returnal\\ue4ss\\Mods\\SpeedrunKit\\Scripts\\main.lua")
+        Check("switch: a Windows path", Folder == "S:\\Returnal\\ue4ss\\Mods\\SpeedrunKit" and Name == "SpeedrunKit"
+            and Mods == "S:\\Returnal\\ue4ss\\Mods" and Sep == "\\", Folder)
+        Folder, Name, Mods, Sep = S.FolderOf("/home/x/Mods/SpeedrunKit-main/scripts/mods_switch.lua")
+        Check("switch: a renamed folder", Name == "SpeedrunKit-main" and Mods == "/home/x/Mods" and Sep == "/", Name)
+        Check("switch: no path", S.FolderOf("=[C]") == nil and S.FolderOf(nil) == nil)
+        local T = S.Parse('SpeedrunKit = { rules = "glitched" }\nTowerCoop = { tether_off = false }\n')
+        Check("switch: settings as lines", T and T.SpeedrunKit.rules == "glitched" and T.TowerCoop.tether_off == false)
+        T = S.Parse('return { SpeedrunKit = { rules = "tower" } }')
+        Check("switch: settings as a returned table", T and T.SpeedrunKit.rules == "tower")
+        local B = S.Parse('\239\187\191SpeedrunKit = { rules = "glitched" }')
+        Check("switch: settings with a BOM", B ~= nil and B.SpeedrunKit.rules == "glitched")
+        local Bad, Err = S.Parse("SpeedrunKit = {")
+        Check("switch: a syntax error", Bad == nil and type(Err) == "string")
+        Bad, Err = S.Parse("local T = type(1)")
+        Check("switch: the file can't call anything", Bad == nil and type(Err) == "string")
+        local Shipped = { rules = "default", overlay = { key = "F6", size = 12 }, list = { 1, 2, 3 } }
+        local M = S.Merge(Shipped, { rules = "glitched", overlay = { key = "F7" }, list = { 4 } })
+        Check("switch: a key replaces the shipped value", M.rules == "glitched")
+        Check("switch: tables merge key by key", M.overlay.key == "F7" and M.overlay.size == 12)
+        Check("switch: a list replaces the shipped list", #M.list == 1 and M.list[1] == 4)
+        Check("switch: the shipped table is unchanged", Shipped.rules == "default" and Shipped.overlay.key == "F6" and #Shipped.list == 3)
+        local C = S.Merge(Shipped, nil)
+        Check("switch: no section copies the shipped settings", C ~= Shipped and C.overlay ~= Shipped.overlay and C.overlay.size == 12)
+        local L = S.Merge({ { "a", 1 }, { "b", 2 } }, { { "c", 3 } })
+        Check("switch: a list section replaces a list file", #L == 1 and L[1][1] == "c")
+        local Loop = {} Loop.self = Loop
+        local A, AW = S.Apply({ rules = "default" }, Loop, "SpeedrunKit")
+        Check("switch: a section that refers to itself gives the shipped settings and a warning", A.rules == "default" and #AW == 1, AW[1])
+        A, AW = S.Apply({ rules = "default" }, { "glitched" }, "SpeedrunKit")
+        Check("switch: a list section for named settings is ignored with a warning", A.rules == "default" and A[1] == nil and #AW == 1, AW[1])
+        A, AW = S.Apply({ rules = "default" }, 5, "SpeedrunKit")
+        Check("switch: a section that isn't a table gives a warning", A.rules == "default" and #AW == 1, AW[1])
+        A, AW = S.Apply({ { "a", 1 } }, { { "b", 2 } }, "CrossoverTweaks")
+        Check("switch: a list section for list settings replaces them", A[1][1] == "b" and #AW == 0)
+        A, AW = S.Apply({ rules = "default" }, { rules = "glitched" }, "SpeedrunKit")
+        Check("switch: a section merges with no warning", A.rules == "glitched" and #AW == 0)
     end
     return Passed, Failed
 end

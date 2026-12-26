@@ -1,5 +1,6 @@
--- MegaDebug 0.7.0 (25 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", as the game's own
+-- MegaDebug 0.8.0 (26 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", as the game's own
 -- screen, and its dead buttons and more as console commands.
+--   0.8.0: a line "MegaDebug : 0" in Mods/mods.txt switches the mod off (common/mods_switch.lua).
 --   0.7.0: md_spawn also takes an enemy's class path, /Game/.../BP_X.BP_X_C (or /Game/.../BP_X, or the
 --          list's Blueprint'...' form), for the enemies md_spawnlist doesn't have, among them the seventeen
 --          classes the game never spawns (RE-P059). The class is loaded and checked first: it is spawned
@@ -114,8 +115,10 @@
 -- md_duodemigod, md_enemygod, md_onehit and the new md_killall are Str4ng3us's findings, from
 -- their "a Str4ng3 MOD" (Nexus 111), described here in our own words; none of their code is used.
 
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
+
 local TAG = "[MegaDebug]"
-local VERSION = "0.7.0"
+local VERSION = "0.8.0"
 -- The debug screen: of the 16 widgets under UI/DebugUI only this one is a screen of the game's stack (RE-164).
 local SCREEN_PACKAGE = "/Game/UI/DebugUI/WBP_DebugUIBase"
 local SCREEN_CLASS = SCREEN_PACKAGE .. ".WBP_DebugUIBase_C"

@@ -635,7 +635,7 @@ function Menu.Start(A)
         return true
     end)
     if Actions.Saved().page == false then
-        Page.last = "off (settings.lua: page = false)"
+        Page.last = "off (page = false in settings.lua or mods-settings.lua)"
         Out(Page.last)
         return
     end
@@ -660,8 +660,8 @@ function Menu.StatusLines(Line)
         Page.pending and ", a change waits to be written" or "", Page.message and ("; last change: " .. Page.message) or ""))
     if #Page.steps > 0 then Line("Settings page, last build: " .. table.concat(Page.steps, "; ")) end
     if Menu.fromPage ~= nil then
-        Line("Settings page's choices (" .. UI.PAGE .. "): " .. (Menu.fromPage and "in effect over settings.lua"
-            or "not in effect: settings.lua was changed after them"))
+        Line("Settings page's choices (" .. UI.PAGE .. "): " .. (Menu.fromPage and "in effect over settings.lua and mods-settings.lua"
+            or "not in effect: mods-settings.lua's SpeedrunKit section was changed after them"))
     end
 end
 

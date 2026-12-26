@@ -1,4 +1,7 @@
--- SpeedrunKit settings. Edit, save, and restart the game.
+-- SpeedrunKit's shipped settings. Don't edit them here: yours go in Mods/mods-settings.lua, beside mods.txt,
+-- under SpeedrunKit, with the names used below, as in
+--     SpeedrunKit = { rules = "glitched" }
+-- Then restart the game.
 return {
     -- The rules set used from start-up: the name of a file in the rules folder, without ".lua".
     -- Shipped: "default" (the game's own rolls and layouts), "glitched" and "glitchless" (their
@@ -8,7 +11,7 @@ return {
     -- game is restarted.
     rules = "default",
 
-    -- The on-screen overlay: its key cycles none, minimal and extended. Uncomment to change a default.
+    -- The on-screen overlay: its key cycles none, minimal and extended. The defaults:
     -- overlay = {
     --     key = "F6",          -- a UE4SS key name
     --     start = "none",      -- the mode at start-up: none, minimal or extended
@@ -20,8 +23,9 @@ return {
     --                          -- "speedrun.com " shows "speedrun.com 1951375291"; "" shows the seed alone
     -- },
 
-    -- SpeedrunKit's page in the game's Settings menu (Settings, Gameplay, SPEEDRUNKIT) never writes this file:
-    -- its rules set and overlay settings go to state/page.lua and apply over these until you edit this file
-    -- again. false leaves the game's menu as the game makes it.
+    -- SpeedrunKit's page in the game's Settings menu (Settings, Gameplay, SPEEDRUNKIT) writes neither this file
+    -- nor mods-settings.lua: its rules set and overlay settings go to state/page.lua and apply over both until
+    -- you change the SpeedrunKit section of mods-settings.lua. page = false leaves the game's menu as the game
+    -- makes it.
     -- page = false,
 }
