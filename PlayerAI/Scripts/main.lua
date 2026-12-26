@@ -77,8 +77,8 @@ Bot:Hook("/Script/Returnal.SocialChallengeManager:StartChallenge", function()
         return
     end
     M.Out(nil, "switched the bot off: a daily challenge started")
-    -- Turning the feature off removes this hook, so that waits until the hook has returned.
-    M.Later(0, function() Bot:Set(false) end)
+    -- Turning the feature off removes this hook; the core makes the removal a tick after the hook has returned.
+    Bot:Set(false)
 end)
 
 local function Info(Ar)

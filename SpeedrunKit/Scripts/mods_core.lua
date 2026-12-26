@@ -11,7 +11,9 @@
 -- Plain Lua and UE4SS calls: no game knowledge beyond the player and the challenge check, and no settings
 -- (mods_switch.lua reads them). Every call into the game or into the mod runs in pcall, and nothing here raises
 -- an error. Each UE4SS function is read when it is needed, so one this UE4SS lacks is nil: what needs it is
--- counted as not registered, and said once in the log.
+-- counted as not registered, and said once in the log. The game's classes may not exist yet when UE4SS starts
+-- mods (TheiaFight's and CutRooms' notes), so a hook that doesn't register at load is tried again at the game's
+-- first tick, and after that at each pawn restart (ClientRestart) until it is in.
 
 local Core = {}
 
@@ -19,6 +21,8 @@ local Core = {}
 local STATICS_CDO = "/Script/Returnal.Default__TouristGameplayStatics"
 local CHALLENGE_MANAGER = "SocialChallengeManager"
 local CHALLENGE_START = "/Script/Returnal.SocialChallengeManager:StartChallenge"
+-- A pawn's restart, where what isn't registered yet is tried again, as TheiaFight, CutRooms and SpeedrunKit do.
+local CLIENT_RESTART = "/Script/Engine.PlayerController:ClientRestart"
 -- A status prints the live state in at most this many lines (DESIGN-mods-core.md, goal 3).
 local STATUS_LINES = 8
 
@@ -68,22 +72,28 @@ end
 -- Core.Mod(Tag, Version, Options) -> M, once per mod. Tag is the mod's name: its lines start "[<Tag>] ".
 -- Options:
 --   changesGame = true  the mod changes the game: the hook that remembers a daily challenge started this
---                       session (StartChallenge, M.Scored's latch) is registered now, so it counts from the start.
+--                       session (StartChallenge, M.Scored's latch) is wanted from load, so it counts from the
+--                       start.
 --   env = { ... }       for tests: the UE4SS functions the core would take from the globals (RegisterHook,
 --                       UnregisterHook, NotifyOnNewObject, RegisterKeyBind, RegisterConsoleCommandHandler,
 --                       ExecuteInGameThreadWithDelay, ExecuteWithDelay, ExecuteInGameThread, StaticFindObject,
---                       FindFirstOf, FindAllOf, print), and Key and UEHelpers, are read from it instead. One it
---                       doesn't have is nil. env.Valid(O), when given, says whether a test's object is live.
+--                       FindFirstOf, FindAllOf, print), and Key, ModifierKey and UEHelpers, are read from it
+--                       instead. One it doesn't have is nil. env.Valid(O), when given, says whether a test's
+--                       object is live.
 function Core.Mod(Tag, Version, Options)
     local Opts = type(Options) == "table" and Options or {}
     local Env = type(Opts.env) == "table" and Opts.env or nil
     local Prefix = "[" .. Str(Tag) .. "] "
     local Ver = Str(Version)
     local M = {}
-    -- What is registered now, the features, the places already said, the challenge latch (State.latch, below)
-    -- and whether it saw a start, and what is kept while valid.
-    local State = { hooks = 0, watchers = 0, keys = 0, commands = 0, timers = 0, features = {}, said = {},
-        latch = nil, started = false, helpers = nil, controller = nil, statics = nil, manager = nil }
+    -- What is registered now; the features; every hook of the mod (the latch, State.latch below, and the
+    -- features'), and the core's own restart retry (State.restart); the places already said, and a count that
+    -- names new ones; whether the latch saw a start; whether the game's first tick has come, and whether the
+    -- start line waits for it; how many of the core's hook callbacks run now, and the hooks whose removal waits
+    -- for them; and what is kept while valid.
+    local State = { hooks = 0, watchers = 0, keys = 0, commands = 0, timers = 0, features = {}, all = {},
+        latch = nil, restart = nil, said = {}, places = 0, started = false, ticked = false, starting = false,
+        calling = 0, held = {}, helpers = nil, controller = nil, statics = nil, manager = nil }
 
     -- A UE4SS function or table, read when it is needed.
     local function Api(Name)
@@ -104,6 +114,13 @@ function Core.Mod(Tag, Version, Options)
         if State.said[Place] then return end
         State.said[Place] = true
         M.Out(nil, Text .. " (said once)")
+    end
+
+    -- A place of its own, "<Kind> <n>", for what one hook or watcher says once, so that two of them on one
+    -- function or class each say their own.
+    local function NewPlace(Kind)
+        State.places = State.places + 1
+        return Kind .. " " .. State.places
     end
 
     -- M.Valid(O): whether O is a live game object. In tests, env.Valid decides, so a test's objects can be tables.
@@ -207,22 +224,73 @@ function Core.Mod(Tag, Version, Options)
         Say(Place, What .. ": " .. Str((...)))
     end
 
-    -- Registers hook H (a feature's, or the challenge latch) unless it is registered: RegisterHook with wrappers
-    -- around its Pre and Post, which call them, in pcall, only while this registration is H's live one and H's
-    -- feature is on. The ids RegisterHook gives are kept for UnregisterHook. A failure is said once.
+    -- Fn on the game thread after Ms milliseconds: ExecuteInGameThreadWithDelay, or else ExecuteWithDelay, whose
+    -- callback runs off the game thread and only hands Fn over (ExecuteInGameThread). false when neither works.
+    local function Schedule(Ms, Fn)
+        if pcall(Api("ExecuteInGameThreadWithDelay"), Ms, Fn) then return true end
+        return (pcall(Api("ExecuteWithDelay"), Ms, function()
+            local Ok, Err = pcall(Api("ExecuteInGameThread"), Fn)
+            if not Ok then Say("game thread", "ExecuteInGameThread failed: " .. Str(Err)) end
+        end))
+    end
+
+    -- A hook of the mod: Path, its Pre and Post, and its Feature (nil for the latch), with its own place.
+    local function NewHook(Path, Pre, Post, Feature)
+        local H = { path = Str(Path), pre = Pre, post = Post, feature = Feature, place = NewPlace("hook"),
+            gen = 0, registered = false, wanted = false }
+        State.all[#State.all + 1] = H
+        return H
+    end
+
+    -- Whether hook H of the mod is due, so it should be registered: a feature's while the feature is on, the
+    -- latch once it is wanted.
+    local function Due(H)
+        if H.feature then return H.feature.on end
+        return H.wanted
+    end
+
+    -- How many of the mod's hooks are due and not registered.
+    local function Missing()
+        local N = 0
+        for _, H in ipairs(State.all) do
+            if Due(H) and not H.registered then N = N + 1 end
+        end
+        return N
+    end
+
+    -- Whether hook H should be registered now: one of the mod's while it is due, the core's restart retry while
+    -- one of the mod's is missing.
+    local function Needed(H)
+        if H.retry then return Missing() > 0 end
+        return Due(H)
+    end
+
+    -- A hook's callback has returned: one fewer of them runs, and what the mod's function returned is passed on.
+    local function Leave(Place, What, ...)
+        State.calling = State.calling - 1
+        return Returned(Place, What, ...)
+    end
+
+    -- Registers hook H unless it is registered: RegisterHook with wrappers around its Pre and Post, which call
+    -- them, in pcall, only while this registration is H's live one and H is needed; while one runs, removals
+    -- wait (Disarm). The ids RegisterHook gives are kept for UnregisterHook. Before the game's first tick a
+    -- failure goes unsaid, since the game's classes may not exist yet and the first tick tries again; after it,
+    -- a failure is said once, and so is the success that follows it.
     local function Arm(H)
         if H.registered then return end
         H.gen = H.gen + 1
         local Gen = H.gen
         local What = "hook " .. H.path
-        local function Live() return H.registered and H.gen == Gen and (H.feature == nil or H.feature.on) end
-        local function Wrap(Fn, Place)
+        local function Live() return H.registered and H.gen == Gen and Needed(H) end
+        local function Wrap(Fn, Where)
             return function(...)
-                if Live() then return Returned(Place, What, pcall(Fn, ...)) end
+                if not Live() then return end
+                State.calling = State.calling + 1
+                return Leave(Where, What, pcall(Fn, ...))
             end
         end
-        local Pre = type(H.pre) == "function" and Wrap(H.pre, What .. " before") or function() end
-        local Post = type(H.post) == "function" and Wrap(H.post, What .. " after") or nil
+        local Pre = type(H.pre) == "function" and Wrap(H.pre, H.place .. " before") or function() end
+        local Post = type(H.post) == "function" and Wrap(H.post, H.place .. " after") or nil
         local Register = Api("RegisterHook")
         local Ok, PreId, PostId
         if Post then
@@ -231,24 +299,65 @@ function Core.Mod(Tag, Version, Options)
             Ok, PreId, PostId = pcall(Register, H.path, Pre)
         end
         if not Ok then
-            Say("register " .. What, What .. " could not be registered: " .. Str(PreId))
+            if State.ticked and not State.said[H.place .. " register"] then
+                H.late = true
+                Say(H.place .. " register", What .. " could not be registered: " .. Str(PreId))
+            end
             return
         end
         H.registered, H.preId, H.postId = true, PreId, PostId
-        State.hooks = State.hooks + 1
+        if not H.retry then State.hooks = State.hooks + 1 end
+        if H.late then
+            H.late = false
+            M.Out(nil, What .. " registered on a later try")
+        end
     end
 
-    -- Removes hook H with UnregisterHook(Path, PreId, PostId). Without UnregisterHook, or when it fails, H stays
-    -- registered and its wrappers do nothing while its feature is off.
+    local Release
+    -- Release, on the game thread a tick later. When it can't be put there, the held hooks stay registered and
+    -- do nothing while they aren't needed, which is said once.
+    local function ReleaseLater()
+        if Schedule(0, Release) then return end
+        for _, H in ipairs(State.held) do H.held = false end
+        State.held = {}
+        Say("release", "hooks stay registered, doing nothing while they aren't needed: their removal could not"
+            .. " be put on the game thread")
+    end
+
+    -- Holds back hook H's removal while one of the core's hook callbacks runs, since UE4SS may be going through
+    -- the callbacks of that very function: Release removes it a tick later.
+    local function Hold(H)
+        if H.held then return end
+        H.held = true
+        State.held[#State.held + 1] = H
+        if #State.held == 1 then ReleaseLater() end
+    end
+
+    -- Removes hook H with UnregisterHook(Path, PreId, PostId), or holds the removal back while one of the core's
+    -- hook callbacks runs. Without UnregisterHook, or when it fails, H stays registered and its wrappers do
+    -- nothing while it isn't needed.
     local function Disarm(H)
         if not H.registered then return end
+        if State.calling > 0 then return Hold(H) end
         local Ok, Err = pcall(Api("UnregisterHook"), H.path, H.preId, H.postId)
         if Ok then
             H.registered, H.preId, H.postId = false, nil, nil
-            State.hooks = State.hooks - 1
+            if not H.retry then State.hooks = State.hooks - 1 end
         else
-            Say("unhook " .. H.path, "hook " .. H.path .. " stays registered, doing nothing while "
-                .. (H.feature and H.feature.name or "its feature") .. " is off: " .. Str(Err))
+            Say(H.place .. " unhook", "hook " .. H.path .. " stays registered, doing nothing while "
+                .. (H.feature and (H.feature.name .. " is off") or "it isn't needed") .. ": " .. Str(Err))
+        end
+    end
+
+    -- The held removals, a tick after they were asked for: each hook that still isn't needed is removed. If one of
+    -- the core's hook callbacks runs even then, they wait another tick.
+    Release = function()
+        if State.calling > 0 then return ReleaseLater() end
+        local Held = State.held
+        State.held = {}
+        for _, H in ipairs(Held) do
+            H.held = false
+            if not Needed(H) then Disarm(H) end
         end
     end
 
@@ -258,10 +367,10 @@ function Core.Mod(Tag, Version, Options)
         if W.registered then return end
         local What = "watch " .. W.class
         local Ok, Err = pcall(Api("NotifyOnNewObject"), W.class, function(...)
-            if W.feature.on then Returned(What, What, pcall(W.fn, ...)) end
+            if W.feature.on then Returned(W.place, What, pcall(W.fn, ...)) end
         end)
         if not Ok then
-            Say("register " .. What, What .. " could not be registered: " .. Str(Err))
+            Say(W.place .. " register", What .. " could not be registered: " .. Str(Err))
             return
         end
         W.registered = true
@@ -269,32 +378,44 @@ function Core.Mod(Tag, Version, Options)
     end
 
     -- The latch: the hook that remembers a daily challenge started this session, which then counts as on until
-    -- the game is restarted. changesGame = true registers it at load; M.Scored registers it when it isn't in.
-    State.latch = { path = CHALLENGE_START, gen = 0, registered = false, pre = function()
+    -- the game is restarted. It is wanted from load when the mod changes the game, and from M.Scored's first call.
+    State.latch = NewHook(CHALLENGE_START, function()
         if State.started then return end
         State.started = true
         M.Out(nil, "a daily challenge starts: it counts as on until the game is restarted")
-    end }
+    end)
+
+    -- After the game's first tick: the restart retry is registered while one of the mod's hooks is missing, and
+    -- removed once none is.
+    local function Settle()
+        if not State.ticked then return end
+        if Missing() > 0 then Arm(State.restart) else Disarm(State.restart) end
+    end
+
+    -- Registers each of the mod's hooks that is due and isn't in, then settles the restart retry.
+    local function Retry()
+        for _, H in ipairs(State.all) do
+            if Due(H) then Arm(H) end
+        end
+        Settle()
+    end
+
+    -- The core's own hook on each pawn restart, while one of the mod's hooks is missing: it tries them again. It
+    -- is not counted among the mod's hooks.
+    State.restart = { path = CLIENT_RESTART, pre = Retry, place = "hook restart", retry = true, gen = 0,
+        registered = false }
 
     -- M.Scored(WorldContext) -> boolean: whether a daily challenge may be on (Core.ScoredFrom), with the
     -- statics asked for WorldContext, by default the player's controller. It needs the latch: when the latch
     -- isn't in, it is registered again, and while it can't be, a challenge counts as on. A mod that changes the
     -- game asks before it acts, and refuses on true.
     function M.Scored(WorldContext)
+        State.latch.wanted = true
         Arm(State.latch)
+        Settle()
         if not State.latch.registered then return true end
         if WorldContext == nil then WorldContext = M.Player() end
         return Core.ScoredFrom(InChallenge(WorldContext), ChallengeActive(), State.started)
-    end
-
-    -- Fn on the game thread after Ms milliseconds: ExecuteInGameThreadWithDelay, or else ExecuteWithDelay, whose
-    -- callback runs off the game thread and only hands Fn over (ExecuteInGameThread). false when neither works.
-    local function Schedule(Ms, Fn)
-        if pcall(Api("ExecuteInGameThreadWithDelay"), Ms, Fn) then return true end
-        return (pcall(Api("ExecuteWithDelay"), Ms, function()
-            local Ok, Err = pcall(Api("ExecuteInGameThread"), Fn)
-            if not Ok then Say("game thread", "ExecuteInGameThread failed: " .. Str(Err)) end
-        end))
     end
 
     -- Timer T marked running or not, with the count of running timers.
@@ -363,25 +484,31 @@ function Core.Mod(Tag, Version, Options)
     -- M.Feature(Name, On) -> F: a part of the mod, on when On is true. What it needs is declared on it and
     -- registered only while it is on, at once when it is on already:
     --   F:Hook(Path, Pre, Post) -> F  a hook (RegisterHook), registered when F turns on and removed when it turns
-    --                                 off; if it can't be removed, it does nothing while F is off
+    --                                 off; if it can't be removed, it does nothing while F is off. Turned off
+    --                                 inside one of the core's hook callbacks, its own included, it is removed a
+    --                                 tick after that callback has returned
     --   F:Watch(Class, Fn) -> F       an object watcher (NotifyOnNewObject), registered the first time F is on
     --                                 and doing nothing while F is off, since UE4SS can't remove one
     --   F:Each(Ms, Fn) -> F           a timer, as M.Each, started when F turns on and stopped when it turns off
     --   F:Set(On)                     turns F on or off while the game runs. On registers and starts whatever
-    --                                 of F's isn't yet, so a registration that failed is tried again
+    --                                 of F's isn't yet, so a registration that failed is tried again; while F
+    --                                 is on, a hook that isn't in is also tried again at each pawn restart
     -- F.on says whether F is on; change it only with F:Set.
     function M.Feature(Name, On)
         local F = { name = Str(Name), on = On == true }
         local Hooks, Watchers, Timers = {}, {}, {}
         State.features[#State.features + 1] = F
         function F.Hook(Self, Path, Pre, Post)
-            local H = { path = Str(Path), pre = Pre, post = Post, feature = F, gen = 0, registered = false }
+            local H = NewHook(Path, Pre, Post, F)
             Hooks[#Hooks + 1] = H
-            if F.on then Arm(H) end
+            if F.on then
+                Arm(H)
+                Settle()
+            end
             return F
         end
         function F.Watch(Self, Class, Fn)
-            local W = { class = Str(Class), fn = Fn, feature = F, registered = false }
+            local W = { class = Str(Class), fn = Fn, feature = F, place = NewPlace("watch"), registered = false }
             Watchers[#Watchers + 1] = W
             if F.on then Watch(W) end
             return F
@@ -403,6 +530,7 @@ function Core.Mod(Tag, Version, Options)
             for _, T in ipairs(Timers) do
                 if F.on then Start(T) else Stop(T) end
             end
+            Settle()
         end
         return F
     end
@@ -423,16 +551,31 @@ function Core.Mod(Tag, Version, Options)
         end
     end
 
-    -- M.Key(Key, Fn): a key, registered now: a name in UE4SS's Key table ("F6"), or a value from it. UE4SS calls
-    -- a key's function off the game thread, so a press hands Fn to it (ExecuteInGameThread), where Fn runs in
-    -- pcall; a failure is said in the log.
-    function M.Key(Which, Fn)
-        local Label = Str(Which)
-        local Code = Which
-        if type(Which) == "string" then
-            Code = nil
-            pcall(function() Code = Api("Key")[Which] end)
+    -- A name in UE4SS's table Table ("Key" or "ModifierKey"), looked up, or a value from it, as it is: nil when
+    -- the name isn't there.
+    local function KeyValue(Table, Value)
+        if type(Value) ~= "string" then return Value end
+        local Found = nil
+        pcall(function() Found = Api(Table)[Value] end)
+        return Found
+    end
+
+    -- M.Key(Key, Fn, Modifiers): a key, registered now: a name in UE4SS's Key table ("F6"), or a value from it.
+    -- Modifiers, when given, is a list of names in UE4SS's ModifierKey table ("SHIFT", "CONTROL", "ALT"), or of
+    -- values from it, held with the key; without it the key has none. UE4SS calls a key's function off the game
+    -- thread, so a press hands Fn to it (ExecuteInGameThread), where Fn runs in pcall; a failure is said in the log.
+    function M.Key(Which, Fn, Modifiers)
+        local Code = KeyValue("Key", Which)
+        local Names, Mods = {}, nil
+        for _, Name in ipairs(type(Modifiers) == "table" and Modifiers or { Modifiers or nil }) do
+            local Value = KeyValue("ModifierKey", Name)
+            if Value == nil then Code = nil end
+            Mods = Mods or {}
+            Mods[#Mods + 1] = Value
+            Names[#Names + 1] = Str(Name)
         end
+        Names[#Names + 1] = Str(Which)
+        local Label = table.concat(Names, "+")
         if Code == nil then
             Say("register key " .. Label, "key " .. Label .. " is not a key UE4SS knows, so it is not registered")
             return
@@ -441,12 +584,18 @@ function Core.Mod(Tag, Version, Options)
             local Fine, Problem = pcall(Fn)
             if not Fine then M.Out(nil, "key " .. Label .. " failed: " .. Str(Problem)) end
         end
-        local Ok, Err = pcall(Api("RegisterKeyBind"), Code, function()
+        local function Pressed()
             local Hand = Api("ExecuteInGameThread")
             if type(Hand) ~= "function" then return Press() end
             local Handed, Problem = pcall(Hand, Press)
             if not Handed then Say("key " .. Label .. " press", "key " .. Label .. ": ExecuteInGameThread failed: " .. Str(Problem)) end
-        end)
+        end
+        local Ok, Err
+        if Mods then
+            Ok, Err = pcall(Api("RegisterKeyBind"), Code, Mods, Pressed)
+        else
+            Ok, Err = pcall(Api("RegisterKeyBind"), Code, Pressed)
+        end
         if Ok then
             State.keys = State.keys + 1
         else
@@ -455,14 +604,15 @@ function Core.Mod(Tag, Version, Options)
     end
 
     -- M.Counts() -> { hooks, watchers, keys, commands, timers }: what is registered now; timers, what runs now.
+    -- The core's own restart retry, in only while one of the mod's hooks is missing, is not among the hooks.
     function M.Counts()
         return { hooks = State.hooks, watchers = State.watchers, keys = State.keys, commands = State.commands,
             timers = State.timers }
     end
 
-    -- M.Started(): the start line, at the end of main.lua: "[<Tag>] <Version> loaded: on: <the features that
-    -- are on, or none>; <n> hooks, <n> watchers, <n> keys, <n> commands, <n> timers".
-    function M.Started()
+    -- The start line: "[<Tag>] <Version> loaded: on: <the features that are on, or none>; <n> hooks,
+    -- <n> watchers, <n> keys, <n> commands, <n> timers".
+    local function StartLine()
         local On = {}
         for _, F in ipairs(State.features) do
             if F.on then On[#On + 1] = F.name end
@@ -470,6 +620,25 @@ function Core.Mod(Tag, Version, Options)
         local C = M.Counts()
         M.Out(nil, string.format("%s loaded: on: %s; %d hooks, %d watchers, %d keys, %d commands, %d timers", Ver,
             #On > 0 and table.concat(On, ", ") or "none", C.hooks, C.watchers, C.keys, C.commands, C.timers))
+    end
+
+    -- M.Started(): the start line, asked for at the end of main.lua. It is printed at the game's first tick,
+    -- after what didn't register at load has been tried again, so its counts are what is registered then.
+    function M.Started()
+        if State.ticked then return StartLine() end
+        State.starting = true
+    end
+
+    -- The game's first tick, after main.lua has declared everything: the mod's hooks that are due and didn't
+    -- register at load are tried again, then the start line, if it waits, is printed.
+    local function FirstTick()
+        if State.ticked then return end
+        State.ticked = true
+        Retry()
+        if State.starting then
+            State.starting = false
+            StartLine()
+        end
     end
 
     -- M.Status(Ar, Lines): a status command's lines, each through M.Out. A status prints the live state, never
@@ -482,8 +651,14 @@ function Core.Mod(Tag, Version, Options)
         end
     end
 
-    -- A mod that changes the game has the latch from load (M.Scored's latch, above).
-    if Opts.changesGame == true then Arm(State.latch) end
+    -- At load: a mod that changes the game wants the latch from the start (M.Scored's latch, above), and the
+    -- game's first tick is asked for (ExecuteInGameThread runs its function there). Without ExecuteInGameThread
+    -- there is no tick to wait for, so the first tick's work is done now.
+    if Opts.changesGame == true then
+        State.latch.wanted = true
+        Arm(State.latch)
+    end
+    if not pcall(Api("ExecuteInGameThread"), FirstTick) then FirstTick() end
 
     return M
 end
