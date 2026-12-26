@@ -1208,6 +1208,8 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         local Calls = {}
         local function Rec(Name) return function(...) Calls[#Calls + 1] = { Name, ... } return #Calls, #Calls + 1000 end end
         local function Count(Name) local N = 0 for _, Call in ipairs(Calls) do if Call[1] == Name then N = N + 1 end end return N end
+        -- The last call of that name and its place I in Calls; a Rec call at place I returned I and I + 1000.
+        local function Last(Name) for I = #Calls, 1, -1 do if Calls[I][1] == Name then return Calls[I], I end end return nil, nil end
         local Env = { RegisterHook = Rec("RegisterHook"), UnregisterHook = Rec("UnregisterHook"), NotifyOnNewObject = Rec("NotifyOnNewObject"),
             RegisterKeyBind = Rec("RegisterKeyBind"), RegisterConsoleCommandHandler = Rec("RegisterConsoleCommandHandler"),
             ExecuteInGameThreadWithDelay = Rec("Delay"), ExecuteWithDelay = Rec("Delay"), ExecuteInGameThread = function(F) F() end,
@@ -1217,32 +1219,61 @@ return function(Core, Print, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis, 
         Check("core: a feature that is off registers nothing", Count("RegisterHook") == 0 and Count("NotifyOnNewObject") == 0 and M.Counts().hooks == 0)
         F:Set(true)
         Check("core: turning it on registers its hook and watcher", Count("RegisterHook") == 1 and Count("NotifyOnNewObject") == 1 and M.Counts().hooks == 1)
+        local HookCall, HookAt = Last("RegisterHook")
         F:Set(false)
-        Check("core: turning it off removes the hook", Count("UnregisterHook") == 1 and M.Counts().hooks == 0 and M.Counts().watchers == 1)
+        local Unhook = Last("UnregisterHook")
+        Check("core: turning it off removes the hook", Count("UnregisterHook") == 1 and M.Counts().hooks == 0 and M.Counts().watchers == 1
+            and HookCall ~= nil and Unhook ~= nil and Unhook[2] == "/Script/A.B:C" and Unhook[3] == HookAt and Unhook[4] == HookAt + 1000)
         F:Set(true)
         Check("core: on, off and on again", Count("RegisterHook") == 2 and Count("NotifyOnNewObject") == 1 and M.Counts().hooks == 1)
         local Ran = 0
         local Env2 = { RegisterHook = Rec("RegisterHook2"), print = function() end }
         local M2 = C.Mod("Test2", "1.0", { env = Env2 })
         local F2 = M2.Feature("g", true):Hook("/Script/A.B:D", function() Ran = Ran + 1 end)
-        F2:Set(true) F2:Set(false)
-        local Pre = nil
-        for _, Call in ipairs(Calls) do if Call[1] == "RegisterHook2" then Pre = Call[3] end end
-        if Pre then pcall(Pre) end
-        Check("core: without UnregisterHook a hook stays and does nothing while off", Pre ~= nil and Ran == 0 and M2.Counts().hooks == 1)
+        F2:Set(true)
+        local Hook2 = Last("RegisterHook2")
+        local Pre = Hook2 and Hook2[3]
+        local OnOk = Pre ~= nil and pcall(Pre)
+        Check("core: while on, a hook's wrapper calls the mod's function", OnOk and Ran == 1 and Count("RegisterHook2") == 1)
+        F2:Set(false)
+        local OffOk = Pre ~= nil and pcall(Pre)
+        Check("core: without UnregisterHook a hook stays and does nothing while off", OffOk and Ran == 1 and M2.Counts().hooks == 1)
         M.Command("test_cmd", function() error("boom") end)
         local Handler = nil
         for _, Call in ipairs(Calls) do if Call[1] == "RegisterConsoleCommandHandler" then Handler = Call[3] end end
         local Ok, Returned = pcall(Handler, "test_cmd", {}, nil)
         Check("core: a failing command is caught", Ok and Returned == true and M.Counts().commands == 1)
+        local Late = false
         local M3 = C.Mod("Test3", "1.0", { env = { ExecuteInGameThreadWithDelay = function(_, Fn) Fn() end, print = function() end } })
-        local Ok2 = pcall(M3.Later, 0, function() error("late") end)
-        Check("core: a failing delayed function is caught", Ok2)
-        local T = M.Feature("t", false):Each(100, function() end)
+        local Ok2 = pcall(M3.Later, 0, function() Late = true error("late") end)
+        Check("core: a failing delayed function is caught", Ok2 and Late)
+        local Ticks = 0
+        local T = M.Feature("t", false):Each(100, function() Ticks = Ticks + 1 end)
         T:Set(true)
-        Check("core: a timer runs only while its feature is on", M.Counts().timers == 1)
+        local Delays = Count("Delay")
+        local Delay = Last("Delay")
+        local TickOk = Delay ~= nil and Delay[2] == 100 and pcall(Delay[3])
+        Check("core: a timer runs only while its feature is on", M.Counts().timers == 1 and TickOk and Ticks == 1 and Count("Delay") == Delays + 1)
         T:Set(false)
-        Check("core: and stops when it turns off", M.Counts().timers == 0)
+        local Pending = Last("Delay")
+        local PendingOk = Pending ~= nil and pcall(Pending[3])
+        Check("core: and stops when it turns off", M.Counts().timers == 0 and PendingOk and Ticks == 1 and Count("Delay") == Delays + 1)
+        local Quiet = function() end
+        Check("core: no statics, manager or player is a challenge",
+            C.Mod("T4", "1", { env = { print = Quiet, RegisterHook = function() return 1, 1001 end } }).Scored() == true)
+        -- Both answers no, from test objects that env.Valid accepts. T5 and T6 don't declare changesGame, so their
+        -- latch is only what M.Scored registers.
+        local World = {}
+        local function Answers(RegisterHook)
+            local Statics = { IsChallengeMode = function() return false end }
+            local Manager = { IsChallengeModeActive = function() return false end }
+            return { print = Quiet, Valid = function(O) return type(O) == "table" end, RegisterHook = RegisterHook,
+                StaticFindObject = function() return Statics end, FindFirstOf = function() return Manager end }
+        end
+        Check("core: both answers no, with the latch in, is no challenge",
+            C.Mod("T5", "1", { env = Answers(function() return 1, 1001 end) }).Scored(World) == false)
+        Check("core: both answers no without the latch is a challenge",
+            C.Mod("T6", "1", { env = Answers(function() error("no hook") end) }).Scored(World) == true)
     end
     return Passed, Failed
 end

@@ -68,21 +68,22 @@ end
 -- Core.Mod(Tag, Version, Options) -> M, once per mod. Tag is the mod's name: its lines start "[<Tag>] ".
 -- Options:
 --   changesGame = true  the mod changes the game: the hook that remembers a daily challenge started this
---                       session (StartChallenge) is registered now, for M.Scored.
+--                       session (StartChallenge, M.Scored's latch) is registered now, so it counts from the start.
 --   env = { ... }       for tests: the UE4SS functions the core would take from the globals (RegisterHook,
 --                       UnregisterHook, NotifyOnNewObject, RegisterKeyBind, RegisterConsoleCommandHandler,
 --                       ExecuteInGameThreadWithDelay, ExecuteWithDelay, ExecuteInGameThread, StaticFindObject,
 --                       FindFirstOf, FindAllOf, print), and Key and UEHelpers, are read from it instead. One it
---                       doesn't have is nil.
+--                       doesn't have is nil. env.Valid(O), when given, says whether a test's object is live.
 function Core.Mod(Tag, Version, Options)
     local Opts = type(Options) == "table" and Options or {}
     local Env = type(Opts.env) == "table" and Opts.env or nil
     local Prefix = "[" .. Str(Tag) .. "] "
     local Ver = Str(Version)
     local M = {}
-    -- What is registered now, the features, the places already said, and what is kept while valid.
+    -- What is registered now, the features, the places already said, the challenge latch (State.latch, below)
+    -- and whether it saw a start, and what is kept while valid.
     local State = { hooks = 0, watchers = 0, keys = 0, commands = 0, timers = 0, features = {}, said = {},
-        started = false, helpers = nil, controller = nil, statics = nil, manager = nil }
+        latch = nil, started = false, helpers = nil, controller = nil, statics = nil, manager = nil }
 
     -- A UE4SS function or table, read when it is needed.
     local function Api(Name)
@@ -105,8 +106,13 @@ function Core.Mod(Tag, Version, Options)
         M.Out(nil, Text .. " (said once)")
     end
 
-    -- M.Valid(O): whether O is a live game object.
+    -- M.Valid(O): whether O is a live game object. In tests, env.Valid decides, so a test's objects can be tables.
     function M.Valid(O)
+        local TestValid = Env and Env.Valid
+        if TestValid ~= nil then
+            local Ok, Live = pcall(TestValid, O)
+            return Ok and Live == true
+        end
         if type(O) ~= "userdata" then return false end
         local Ok, Live = pcall(function() return O:IsValid() end)
         return Ok and Live == true
@@ -195,14 +201,6 @@ function Core.Mod(Tag, Version, Options)
         return Result
     end
 
-    -- M.Scored(WorldContext) -> boolean: whether a daily challenge may be on (Core.ScoredFrom), with the
-    -- statics asked for WorldContext, by default the player's controller. A mod that changes the game asks
-    -- before it acts, and refuses on true.
-    function M.Scored(WorldContext)
-        if WorldContext == nil then WorldContext = M.Player() end
-        return Core.ScoredFrom(InChallenge(WorldContext), ChallengeActive(), State.started)
-    end
-
     -- What a mod's function returned, or nothing after it failed, which Place says once.
     local function Returned(Place, What, Ok, ...)
         if Ok then return ... end
@@ -268,6 +266,25 @@ function Core.Mod(Tag, Version, Options)
         end
         W.registered = true
         State.watchers = State.watchers + 1
+    end
+
+    -- The latch: the hook that remembers a daily challenge started this session, which then counts as on until
+    -- the game is restarted. changesGame = true registers it at load; M.Scored registers it when it isn't in.
+    State.latch = { path = CHALLENGE_START, gen = 0, registered = false, pre = function()
+        if State.started then return end
+        State.started = true
+        M.Out(nil, "a daily challenge starts: it counts as on until the game is restarted")
+    end }
+
+    -- M.Scored(WorldContext) -> boolean: whether a daily challenge may be on (Core.ScoredFrom), with the
+    -- statics asked for WorldContext, by default the player's controller. It needs the latch: when the latch
+    -- isn't in, it is registered again, and while it can't be, a challenge counts as on. A mod that changes the
+    -- game asks before it acts, and refuses on true.
+    function M.Scored(WorldContext)
+        Arm(State.latch)
+        if not State.latch.registered then return true end
+        if WorldContext == nil then WorldContext = M.Player() end
+        return Core.ScoredFrom(InChallenge(WorldContext), ChallengeActive(), State.started)
     end
 
     -- Fn on the game thread after Ms milliseconds: ExecuteInGameThreadWithDelay, or else ExecuteWithDelay, whose
@@ -465,14 +482,8 @@ function Core.Mod(Tag, Version, Options)
         end
     end
 
-    -- The latch: a daily challenge started this session counts as on until the game is restarted (M.Scored).
-    if Opts.changesGame == true then
-        Arm({ path = CHALLENGE_START, gen = 0, registered = false, pre = function()
-            if State.started then return end
-            State.started = true
-            M.Out(nil, "a daily challenge starts: it counts as on until the game is restarted")
-        end })
-    end
+    -- A mod that changes the game has the latch from load (M.Scored's latch, above).
+    if Opts.changesGame == true then Arm(State.latch) end
 
     return M
 end

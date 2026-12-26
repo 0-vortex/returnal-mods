@@ -3779,6 +3779,8 @@ local function SelfTest(Ar)
     local EpochText = Folder and FileText(Folder .. Sep .. "Scripts" .. Sep .. "~srk_tz.dat.bak") or nil
     local Passed, Failed = Run(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Layouts, Overlay, Lockdowns, Nemesis,
         TowerLayoutTable, EpochText, OkSwitch and Switch or nil, OkCore and ModsCore or nil)
+    -- A mods_core that can't be loaded is one failed check, as srk_ui_tests that can't run is below.
+    if not OkCore then Failed = Failed + 1 end
     -- srk_ui's: the rules set "ui" and the Settings page's rows (0.8.0).
     local OkUi, UiPassed, UiFailed = pcall(function()
         return Load("srk_ui_tests")(Core, function(Message) Out(Ar, Message) end, Sets, Seeds, Overlay, Menu.UI)
