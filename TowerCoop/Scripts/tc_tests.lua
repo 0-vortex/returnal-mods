@@ -125,6 +125,17 @@ return function(Core, Print)
         Check("a suit that isn't a whole number falls back to 2, with a warning", S.partner_suit == 2 and #W == 1)
     end
     Check("digest says scoring=display", Core.SettingsDigest(Core.Settings(nil)):find("scoring=display", 1, true) ~= nil)
+    do -- The hello's settings: share_log and the 0.10.0 ones too, and the whole hello fits a partner line.
+        local Digest = Core.SettingsDigest(Core.Settings(nil))
+        Check("digest: share_log and the 0.10.0 settings", Digest:find(" share_log=on pedestals=on weapon_log=on weapon_fix=off suit=2", 1, true)
+            ~= nil, Digest)
+        Check("digest: each as it is set", Core.SettingsDigest(Core.Settings({ share_log = false, pedestal_fix = false, boss_weapon_log = false,
+            boss_weapon_fix = true, partner_suit = 3 })):find(" share_log=off pedestals=off weapon_log=off weapon_fix=on suit=3", 1, true) ~= nil)
+        local Line = Core.HelloText(Core.VERSION, "guest", Digest)
+        local Sent = Core.DecodeLog(Core.EncodeLog(1, "hello", "21:00:00", Line))
+        Check("the hello with the default settings is under 300 characters, and reaches the partner whole", #Line < 300
+            and Sent ~= nil and Sent.text == Line, #Line)
+    end
     local O = Core.MismatchOverrides()
     Check("mismatch: the follow, rescue, riding, holds, gate tethers, door and client triggers go off",
         O.follow == false and O.down_rescue_m == 0 and O.ride_along == false and O.hold_rooms == false

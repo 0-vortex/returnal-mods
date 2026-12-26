@@ -404,12 +404,17 @@ end
 local function OnOff(B) return B and "on" or "off" end
 
 -- The settings that matter for reading a log, on one line. held= is the hold as it applies: only with ride_along.
+-- Since 0.10.0 also share_log (whether the partner's lines come) and the 0.10.0 settings: pedestals= is
+-- pedestal_fix, weapon_log= and weapon_fix= boss_weapon_log and boss_weapon_fix, suit= partner_suit. With the
+-- defaults the whole hello stays under 300 characters, the most a partner line carries (Core.LOG_TEXT_MAX).
 function Core.SettingsDigest(S)
     return string.format("follow=%s rescue=%g ride=%s ride_near=%g held=%s holds=%s tether_off=%s fade=%s gates=%s client_triggers=%s door=%s "
-        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s", OnOff(S.follow), S.down_rescue_m, OnOff(S.ride_along), S.ride_near,
+        .. "scoring=%s keep_loadout=%s keep_weapon=%s method=%s share_log=%s pedestals=%s weapon_log=%s weapon_fix=%s suit=%s",
+        OnOff(S.follow), S.down_rescue_m, OnOff(S.ride_along), S.ride_near,
         OnOff(S.ride_along and S.ride_held), OnOff(S.hold_rooms),
         OnOff(S.tether_off), OnOff(S.fade_fix), OnOff(S.gate_tether), tostring(S.client_triggers), OnOff(S.door),
-        tostring(S.coop_scoring), OnOff(S.keep_loadout), OnOff(S.keep_weapon), tostring(S.method))
+        tostring(S.coop_scoring), OnOff(S.keep_loadout), OnOff(S.keep_weapon), tostring(S.method),
+        OnOff(S.share_log), OnOff(S.pedestal_fix), OnOff(S.boss_weapon_log), OnOff(S.boss_weapon_fix), tostring(S.partner_suit))
 end
 
 local MODE_NAMES = { [0] = "none", [1] = "walking", [2] = "navwalking", [3] = "falling", [4] = "swimming", [5] = "flying", [6] = "custom" }
