@@ -54,4 +54,4 @@ On 22 Dec 2026, on one setup (the Steam version): all 13 maps open, F8 / Shift+F
 
 ## Changes
 
-- 26 Dec 2026: a line `CutRooms : 0` in `Mods/mods.txt` now switches it off.
+- **0.4.0** (26 Dec 2026): a line `CutRooms : 0` in `Mods/mods.txt` now switches it off.

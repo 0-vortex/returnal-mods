@@ -219,4 +219,4 @@ RegisterKeyBind(START_KEY, function()
     ExecuteInGameThread(function() Start(nil) end)
 end)
 
-print(TAG .. " 0.2.0 loaded: press F7 or type '" .. START_COMMAND .. "' in the console\n")
+print(TAG .. " 0.3.0 loaded: press F7 or type '" .. START_COMMAND .. "' in the console\n")

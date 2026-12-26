@@ -60,4 +60,4 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
-- 26 Dec 2026: a line `TheiaFight : 0` in `Mods/mods.txt` now switches it off.
+- **0.3.0** (26 Dec 2026): a line `TheiaFight : 0` in `Mods/mods.txt` now switches it off.
