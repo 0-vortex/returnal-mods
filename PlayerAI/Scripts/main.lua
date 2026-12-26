@@ -1,6 +1,6 @@
 -- PlayerAI 0.2.0 (26 Dec 2026): switches Returnal's built-in automated player on and off.
 --   0.2.0: on the shared core (mods_core.lua); refuses to switch the bot on while a daily challenge may be
---   on. Not run yet.
+--   on, and switches it off when one starts. Not run yet.
 --   0.1.1: a line "PlayerAI : 0" in Mods/mods.txt switches the mod off (mods_switch.lua). Not run yet.
 --   0.1.0: playerai, playerai_info (ran in game on 25 Dec 2026, RE-273).
 --
@@ -10,8 +10,9 @@
 -- tourist__player__ai__enabled. The player's tick reads that tweakable every frame.
 --
 -- This mod sets that one tweakable through the game's own Blueprint function and reads it back. It
--- changes nothing else: no keys, no files written, and one hook (the core's), which only remembers that a
--- daily challenge was started. At start it reads Mods/mods.txt once, to see whether it is switched off
+-- changes nothing else: no keys, no files written, and hooks on one game function only, the start of a
+-- daily challenge: the core's, which remembers it, and while the bot is on, one that switches the bot off.
+-- At start it reads Mods/mods.txt once, to see whether it is switched off
 -- there. What the bot then does is real play, and the game saves it like play. Use a backed-up save
 -- folder, keep Steam offline, and stay out of the daily challenge and co-op. The mod refuses to switch the
 -- bot on while a daily challenge may be on (M.Scored), which includes when the game can't be asked.
@@ -67,6 +68,19 @@ local function Write(Value)
     return true, OutText(OutState)
 end
 
+-- On while the bot is on by our command, so the hook on a challenge's start is in only then.
+local Bot = M.Feature("bot", false)
+Bot:Hook("/Script/Returnal.SocialChallengeManager:StartChallenge", function()
+    local Ok, Text = Write(false)
+    if not Ok then
+        M.Out(nil, "a daily challenge started and the bot could not be switched off: " .. Text)
+        return
+    end
+    M.Out(nil, "switched the bot off: a daily challenge started")
+    -- Turning the feature off removes this hook, so that waits until the hook has returned.
+    M.Later(0, function() Bot:Set(false) end)
+end)
+
 local function Info(Ar)
     local Value, Text = Read()
     if Value == nil then
@@ -96,6 +110,7 @@ local function Switch(Ar, Wanted)
         M.Out(Ar, "SetTweakableValueBool failed: " .. Text)
         return
     end
+    Bot:Set(Wanted)
     M.Out(Ar, "asked for " .. tostring(Wanted) .. " (out state " .. Text .. ")")
     Info(Ar)
 end
