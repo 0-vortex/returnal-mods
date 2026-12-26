@@ -2586,7 +2586,7 @@ function Lifts.Flags(W) return W.bHidden, W.bIsFiring, W.bLocalIsFiring end
 -- copy that begins play before the boss copy hides itself for good: boss_weapon_fix shows it once, while he is
 -- shown, and starts his tilt component, which the game starts on the host only. Both are local. Nothing here fires
 -- a weapon: one fired from this PC would be an attack the host never started, and it would hurt the guest.
--- Its cost (the final review of 0.10.0): no game call at all before his fight or after it. His fight on this PC runs
+-- What it costs (0.10.0): no game call at all before his fight or after it. His fight on this PC runs
 -- from his copy shown here to his death (BossTick's record, every 2 s). In it, at each poll, each copy is checked
 -- valid (its fields are never read on a freed object) and its three flags are read in one protected call. Its owner,
 -- attach parent and seed, with the check of its name, come every 2 s or when a flag changed; its label and whether

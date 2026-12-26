@@ -587,7 +587,7 @@ Check("a reload before the first pawn restart sets no suit, says nothing of one,
 local Condition, DoorNode = MakeDoor()
 -- On the host's PC the restart reported can be the guest's controller: not taken (0.9.6), and the poll finds
 -- the local one through the viewport's world. Alone, the first restart reported is also one that is not this PC's,
--- and the viewport's world errs at its first look (the final review's M1): the start goes on all the same.
+-- and the viewport's world errs at its first look (0.10.0): the start goes on all the same.
 local FirstRestart = Scenario == "host" and GuestPC or PC
 if Scenario == "solo" then
     FirstRestart = Obj("BP_TouristPlayerController_C", nil, { IsLocalController = function() return false end })
@@ -605,7 +605,7 @@ Fake.Run(0.1)
 Check("started at the first pawn restart, polling on the game thread (0.9.7)",
     Logged("started: polling every 250 ms, on the game thread (ExecuteInGameThreadWithDelay)") ~= nil, Logged("started: polling"))
 if Scenario == "solo" then
-    Check("an error in the start's look for the controller does not stop the poll from starting, and is logged (M1)",
+    Check("an error in the start's look for the controller does not stop the poll from starting, and is logged (0.10.0)",
         Logged("started: polling") ~= nil and Logged("TASK ERROR") == nil
         and Logged("start: the look for this PC's controller failed (") ~= nil, Logged("TASK ERROR") or Logged("start: "))
 end
@@ -1294,7 +1294,7 @@ if Scenario == "guest" then
     Fake.Run(2.5)
     Check("the partner gone: the co-op parts are on again", AllAt(9999999) and EM.Interactable.__local == false)
     local GoneSaid = table.concat(Fake.Command("redux_coop") or {}, "\n")
-    Check("and the status says the partner is gone, not their version with the parts on (M9)",
+    Check("and the status says the partner is gone, not their version with the parts on (0.10.0)",
         GoneSaid:match("versions: [^\n]*") == "versions: this PC " .. Version .. ", partner gone (they ran " .. Later .. "); co-op parts on",
         tostring(GoneSaid:match("versions: [^\n]*")))
     W.other = Other
@@ -1307,7 +1307,7 @@ if Scenario == "guest" then
         Logged("the partner runs TowerCoop " .. Version .. " too: the co-op parts are on again") ~= nil)
     Check("the tether off and the prompts off again", AllAt(9999999) and EM.Interactable.__local == false)
     -- A host before 0.10.0 checks no version and keeps the game's tether off: this PC keeps its follow, its rescue and
-    -- F3, or the guest would have no pull at all (0.10.0, the final review's I2).
+    -- F3, or the guest would have no pull at all (0.10.0).
     FromHost(8, "hello", CoreSim.HelloText("0.9.9", "host", "follow=on"))
     Fake.Run(2.5)
     Check("a host before 0.10.0: the co-op parts off, but the follow, the rescue and F3 stay, and the log says why",
@@ -1352,7 +1352,7 @@ if Scenario == "guest" then
     Check("share_log off: this PC's hello still goes to the partner", SentSince("hello") ~= nil)
     Check("and no log line does", SentSince("mark") == nil and SentSince("snap") == nil and SentSince("event") == nil)
     -- Nothing from this new partner's TowerCoop: the warning comes with share_log off too, a safety part as the hello
-    -- is (0.10.0, the final review's I3).
+    -- is (0.10.0).
     local Warned = Count("the partner shows no TowerCoop") -- this partner was seen at the 2.5 s above's first poll
     Fake.Run(40)
     Check("share_log off: the warning waits its 45 s", Count("the partner shows no TowerCoop") == Warned)
@@ -1444,12 +1444,12 @@ elseif Scenario == "host" then
     Fake.Run(0.5)
     Check("once it has one, its trigger stops re-rolling", Empty.Box_Trigger.__overlaps == false)
     -- A pedestal switched off is read no more while pedestal_log is off, and a trigger that can't be switched off is
-    -- said once per pedestal (0.10.0, the final review's M4).
+    -- said once per pedestal (0.10.0).
     local Quiet = Pedestal(true, true)
     Fake.Run(0.5)
     rawset(Quiet, "__reads", {})
     Fake.Run(2)
-    Check("an off pedestal's ItemSpawned is not read again while pedestal_log is off (M4)", Reads(Quiet).ItemSpawned == nil
+    Check("an off pedestal's ItemSpawned is not read again while pedestal_log is off (0.10.0)", Reads(Quiet).ItemSpawned == nil
         and Quiet.Box_Trigger.__overlaps == false, Reads(Quiet).ItemSpawned)
     local function Stubborn()
         local P = Pedestal(true)
@@ -1458,7 +1458,7 @@ elseif Scenario == "host" then
     end
     local Stuck1, Stuck2 = Stubborn(), Stubborn()
     Fake.Run(1)
-    Check("a trigger that can't be switched off is said once per pedestal (M4)",
+    Check("a trigger that can't be switched off is said once per pedestal (0.10.0)",
         Count(Stuck1:GetFullName() .. "'s trigger could not be switched off") == 1
         and Count(Stuck2:GetFullName() .. "'s trigger could not be switched off") == 1, Count("'s trigger could not be switched off"))
     rawset(Stuck1, "__alive", false)
@@ -1734,7 +1734,7 @@ elseif Scenario == "host" then
     Check("the partner's loadout is kept", Status:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Status)
     Check("their gun, consumables and obolites are kept", Status:find("8 modifiers, gun BP_Gun_Hollowseeker level 12, 3 traits with an alt-fire, "
         .. "5 consumables in 3 pockets, obolites 350", 1, true) ~= nil, Status)
-    -- The leave signals (0.10.0, the final review's M2): a controller that can't be read is no leave, so a removal while
+    -- The leave signals (0.10.0): a controller that can't be read is no leave, so a removal while
     -- the partner plays counts, whether the getter can't be called or the Controller property can't be read.
     local function Removed(Who, Name) Fire("/Script/Returnal.Inventory:HandleMetaModifierRemoved", Param(Who.Inventory), Param(nil), Param(FName(Name))) end
     local function ModsKept()
@@ -1743,21 +1743,21 @@ elseif Scenario == "host" then
     rawset(Other, "GetController", function() error("GetController can't be called here") end)
     Removed(Other, "Artefact_A")
     rawset(Other, "GetController", nil)
-    Check("a controller its getter can't give is no leave: a removal while the partner plays counts (M2)", ModsKept() == "7", ModsKept())
+    Check("a controller its getter can't give is no leave: a removal while the partner plays counts (0.10.0)", ModsKept() == "7", ModsKept())
     Added(Other, "Artefact_A")
     rawset(Other, "Controller", nil)
     rawset(Other, "__throw", { Controller = true })
     Removed(Other, "Artefact_A")
     rawset(Other, "__throw", nil)
     rawset(Other, "Controller", GuestPC)
-    Check("nor is a Controller that can't be read (M2)", ModsKept() == "7", ModsKept())
+    Check("nor is a Controller that can't be read (0.10.0)", ModsKept() == "7", ModsKept())
     Added(Other, "Artefact_A")
     -- A character that reads as leaving at a 2 s check while the partner is here: logged once, as its removals would
-    -- then go uncounted (M2).
+    -- then go uncounted (0.10.0).
     rawset(Other, "IsActorBeingDestroyed", function() return true end)
     Fake.Run(4.5)
     rawset(Other, "IsActorBeingDestroyed", nil)
-    Check("a partner's character that reads as leaving while they are here is logged once (M2)", ModsKept() == "8"
+    Check("a partner's character that reads as leaving while they are here is logged once (0.10.0)", ModsKept() == "8"
         and Count("reads as leaving at a 2 s check while they are here") == 1, Count("reads as leaving"))
     -- A respawn or a level load (0.6.1): a new character, the same player and connection; nothing is given.
     local Again = Pawn("OtherRespawned", { X = 2000, Y = 0, Z = 0 }, 3)
@@ -1767,7 +1767,7 @@ elseif Scenario == "host" then
     Again.Inventory.__money = 350
     Again.PlayerState, Again.Controller = Other.PlayerState, GuestPC
     -- The old character goes as it is replaced, and the game may remove its modifiers as at a leave: not counted, and
-    -- the count the next leave logs is that leave's own (0.10.0, the final review's M3).
+    -- the count the next leave logs is that leave's own (0.10.0).
     rawset(Other, "IsActorBeingDestroyed", function() return true end)
     Removed(Other, "Artefact_B")
     Removed(Other, "Parasite_1")
@@ -2082,7 +2082,7 @@ elseif Scenario == "host" then
     FromGuest(4, "hello", CoreSim.HelloText("0.0.1", "guest", "follow=on"))
     Fake.Run(2.5)
     -- An older guest checks no version either, but the host's PC keeps every override: the game's own tether comes back
-    -- (0.10.0, the final review's I2).
+    -- (0.10.0).
     local HostSaid = table.concat(Fake.Command("redux_coop") or {}, "\n")
     Check("an older guest: the host keeps every override, its rescue off too", AllAt(9999999) == false
         and HostSaid:find("rescue of a partner who is down: off", 1, true) ~= nil
@@ -2254,7 +2254,7 @@ elseif Scenario == "gates" then
     rawset(Gate2b, "__alive", false)
     Fake.Run(2.5)
     Check("and its tether trigger goes with it", T2b ~= nil and rawget(T2b, "__alive") == false)
-    -- The leaderboard stop's end hook refused since the start (0.10.0, the final review's I4): nothing would empty a
+    -- The leaderboard stop's end hook refused since the start (0.10.0): nothing would empty a
     -- co-op climb's play mode at its end, so under "display" too it goes at once, and a notice says so once.
     local Unhooked = BeginClimb()
     Fake.Run(2.5)
