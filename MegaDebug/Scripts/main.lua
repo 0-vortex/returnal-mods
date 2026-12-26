@@ -1,5 +1,13 @@
--- MegaDebug 0.6.1 (25 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", as the game's own
+-- MegaDebug 0.7.0 (25 Dec 2026): shows Returnal's own in-game developer menu, "Mega Debug", as the game's own
 -- screen, and its dead buttons and more as console commands.
+--   0.7.0: md_spawn also takes an enemy's class path, /Game/.../BP_X.BP_X_C (or /Game/.../BP_X, or the
+--          list's Blueprint'...' form), for the enemies md_spawnlist doesn't have, among them the seventeen
+--          classes the game never spawns (RE-P059). The class is loaded and checked first: it is spawned
+--          only when its class chain reaches the game's enemy base, EnemyBase, and no boss class (the eight,
+--          or BP_BossBase); a class whose chain can't be read is not spawned. The developer menu's enemy
+--          blacklist, which md_spawnlist keeps for BP_CD_Turret, only filters the menu's own dropdown
+--          (RE-P059), so a class path passes it. The spawn is the cheat manager's SpawnActor, as for a name.
+--          On the stand-in only (md-tests); none of the seventeen has been spawned in game yet.
 --   0.6.1: md_killall and md_onehit never end or drain a boss. A boss's own death handler unlocks its
 --          trophy and adds to the profile's Stats whoever killed it (RE-P039), and 0.6.0 left alone only
 --          the enemies the game's IsBoss called bosses, and ended an enemy when that call failed. The
@@ -85,7 +93,8 @@
 --   md_ability [NAME [LEVEL] | all | reset]  your abilities' levels, kept after a death or a new biome
 --   md_give NAME [COUNT] [anyway]  a pickup or artifact straight into your inventory (up to 10)
 --   md_spawn NAME [COUNT] [xN] [anyway]  spawn an enemy, weapon, pickup or artifact in front of you (up to 10);
---                    "anyway" for a pickup that writes to your profile when collected
+--                    "anyway" for a pickup that writes to your profile when collected; NAME can also be an
+--                    enemy's class path, /Game/.../BP_X.BP_X_C, for one md_spawnlist doesn't have
 --   md_spawnlist [enemies|weapons|pickups|artifacts] [WORDS]  what md_spawn and md_give know, with filters
 --   md_relay NAME [SECONDS] [xN]  the game's materializer for that enemy 6 m ahead: a countdown, then the enemy
 --   xN, after md_spawn or md_relay for an enemy: its health and damage times N (0.1 to 100)
@@ -106,7 +115,7 @@
 -- their "a Str4ng3 MOD" (Nexus 111), described here in our own words; none of their code is used.
 
 local TAG = "[MegaDebug]"
-local VERSION = "0.6.1"
+local VERSION = "0.7.0"
 -- The debug screen: of the 16 widgets under UI/DebugUI only this one is a screen of the game's stack (RE-164).
 local SCREEN_PACKAGE = "/Game/UI/DebugUI/WBP_DebugUIBase"
 local SCREEN_CLASS = SCREEN_PACKAGE .. ".WBP_DebugUIBase_C"
@@ -1679,6 +1688,75 @@ local function Describe(E)
         Reason and (" - never spawned: " .. Reason) or (E.profile and (" - writes your profile: " .. E.profile) or ""))
 end
 
+-- An enemy by its class path (0.7.0), for the classes md_spawnlist doesn't have: the seventeen the game
+-- never spawns, among them (RE-P059). It takes /Game/A/BP_X.BP_X_C (the class), /Game/A/BP_X.BP_X (the
+-- Blueprint), /Game/A/BP_X (its package) and the list's own Blueprint'/Game/A/BP_X.BP_X' form. The
+-- package and the Blueprint's name; nil and why for a /Game/ path that doesn't fit; nil for other text.
+local function PathParts(Text)
+    local T = tostring(Text):match("^%s*(.-)%s*$")
+    T = T:match("^%a+'(.*)'$") or T
+    if T:sub(1, 6) ~= "/Game/" then return nil end
+    local Package, Object = T:match("^(/Game/[%w_/]+)%.([%w_]+)$")
+    if not Package then Package = T:match("^(/Game/[%w_/]+)$") end
+    if not Package or Package:find("//", 1, true) or Package:sub(-1) == "/" then
+        return nil, "\"" .. T .. "\" is not a class path: /Game/<folders>/BP_X.BP_X_C"
+    end
+    local Name = Package:match("([^/]+)$")
+    if Object and Object ~= Name and Object ~= Name .. "_C" then
+        return nil, string.format("%s.%s: a Blueprint's class is named after its package, %s.%s_C", Package, Object, Package, Name)
+    end
+    return Package, Name
+end
+
+-- Why a class is not spawned by its path, or nil. Only an enemy is: its class chain, read as the boss
+-- check reads it, reaches the game's enemy base, EnemyBase, the class the developer menu fills its own
+-- spawn list from (RE-P059). And no boss: none of the eight boss classes nor BP_BossBase, whose death
+-- handler unlocks a trophy whoever ends the boss (RE-P039). A chain that can't be read to its end is no.
+local function NotSpawnable(Class)
+    local Chain, Ended = {}, false
+    pcall(function()
+        local K = Class
+        for _ = 1, 64 do
+            if not Valid(K) then
+                Ended = true
+                return
+            end
+            Chain[#Chain + 1] = TextOf(K:GetFName())
+            K = K:GetSuperStruct()
+        end
+    end)
+    if not Ended or #Chain == 0 then return "its class chain could not be read, so it can't be checked" end
+    local Enemy = false
+    for _, N in ipairs(Chain) do
+        if BOSS_CLASSES[N] then
+            return "a boss (" .. BOSS_CLASSES[N] .. "): a boss's own death handler unlocks its trophy whoever ends it (RE-P039)"
+        end
+        if N == "EnemyBase" then Enemy = true end
+    end
+    if not Enemy then return "not an enemy: its class chain (" .. table.concat(Chain, " < ") .. ") has no EnemyBase" end
+    return nil
+end
+
+-- md_spawn's entry for a class path: the class loaded and checked, named as md_spawnlist names it when
+-- the list has it (BP_CD_Turret, refused there by name for the menu's blacklist), and the Blueprint'...'
+-- form the cheat manager's SpawnActor takes. Nil and why not.
+local function PathEntry(Package, Name)
+    local Class, Why = ClassOf(Package)
+    if not Class then
+        return nil, string.format("%s.%s_C could not be loaded%s", Package, Name, Why and ("; " .. Why) or "")
+    end
+    local No = NotSpawnable(Class)
+    if No then return nil, Name .. " is not spawned: " .. No end
+    local Display = Name
+    for _, E in ipairs(List()) do
+        if E.class == Name then
+            Display = E.name
+            break
+        end
+    end
+    return { kind = "enemy", name = Display, class = Name, bypath = true, blueprint = "Blueprint'" .. Package .. "." .. Name .. "'" }
+end
+
 local function Spawn(Ar, Rest)
     local Words = Split(Rest)
     local Count, Anyway, Mult = 1, false, nil
@@ -1697,32 +1775,48 @@ local function Spawn(Ar, Rest)
     end
     local Name = table.concat(Words, " ")
     if Name == "" then
-        Out(Ar, "md_spawn NAME [COUNT] [xN] [anyway]; md_spawnlist shows the names")
+        Out(Ar, "md_spawn NAME [COUNT] [xN] [anyway], or an enemy's class path for NAME; md_spawnlist shows the names")
         return
     end
     if Count < 1 or Count > 10 then
         Out(Ar, "md_spawn spawns 1 to 10 at once")
         return
     end
-    local Found = Matches(Name)
-    if #Found == 0 then
-        Out(Ar, "nothing called \"" .. Name .. "\"; md_spawnlist shows the names")
+    local E
+    local Package, PathName = PathParts(Name)
+    if Package then
+        local Why
+        E, Why = PathEntry(Package, PathName)
+        if not E then
+            Out(Ar, Why)
+            return
+        end
+        Out(nil, string.format("md_spawn by class path: %s (%s.%s_C), not from md_spawnlist; whether it works is what this "
+            .. "spawn shows (RE-P059), and it may act oddly outside its own biome", E.name, Package, E.class))
+    elseif PathName then
+        Out(Ar, PathName)
         return
-    end
-    if #Found > 1 then
-        Out(Ar, string.format("\"%s\" means %d entries; give one's name or class:", Name, #Found))
-        for i = 1, math.min(#Found, 12) do Out(Ar, "  " .. Describe(Found[i])) end
-        if #Found > 12 then Out(Ar, string.format("  and %d more", #Found - 12)) end
-        return
-    end
-    local E = Found[1]
-    if Never(E) then
-        Out(Ar, E.name .. " is never spawned: " .. Never(E))
-        return
-    end
-    if E.profile and not Anyway then
-        Out(Ar, E.name .. " writes to your profile when you collect it (" .. E.profile .. "); add \"anyway\" to spawn it")
-        return
+    else
+        local Found = Matches(Name)
+        if #Found == 0 then
+            Out(Ar, "nothing called \"" .. Name .. "\"; md_spawnlist shows the names, or give an enemy's class path")
+            return
+        end
+        if #Found > 1 then
+            Out(Ar, string.format("\"%s\" means %d entries; give one's name or class:", Name, #Found))
+            for i = 1, math.min(#Found, 12) do Out(Ar, "  " .. Describe(Found[i])) end
+            if #Found > 12 then Out(Ar, string.format("  and %d more", #Found - 12)) end
+            return
+        end
+        E = Found[1]
+        if Never(E) then
+            Out(Ar, E.name .. " is never spawned: " .. Never(E))
+            return
+        end
+        if E.profile and not Anyway then
+            Out(Ar, E.name .. " writes to your profile when you collect it (" .. E.profile .. "); add \"anyway\" to spawn it")
+            return
+        end
     end
     if Mult and (E.kind ~= "enemy" or Mult < 0.1 or Mult > XN_MAX) then
         Out(Ar, E.kind ~= "enemy" and "xN is for enemies only" or string.format("xN takes 0.1 to %d", XN_MAX))

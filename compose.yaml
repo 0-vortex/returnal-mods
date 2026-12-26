@@ -5,7 +5,10 @@
 #   docker compose run --rm locals       the most locals each file's functions have at once (Lua's limit: 200)
 #   docker compose run --rm srk-tests    SpeedrunKit's tests (srk_tests and srk_ui_tests)
 #   docker compose run --rm srk-page-sim SpeedrunKit's main.lua and Settings page on a stand-in for UE4SS
+#   docker compose run --rm tc-tests     TowerCoop's tests (tc_tests on tc_core)
+#   docker compose run --rm tc-sim       TowerCoop's main.lua on the stand-in, as the guest's, the host's and a solo PC
 #   docker compose run --rm md-tests     MegaDebug's main.lua on the same stand-in: md_killall, md_onehit, the boss check
+#   docker compose run --rm dmj-tests    DMJKey's decisions, then its main.lua on the stand-in: steps, ticks, refusals, tag
 #   docker compose run --rm lua -e 'print(_VERSION)'    any Lua 5.4 command, run in the repo
 # The repo is mounted read-only and the containers have no network: they read the scripts and print.
 name: returnal-mods-lua
@@ -45,6 +48,19 @@ services:
     <<: *lua
     entrypoint: ["lua5.4", "/repo/tools/lua/srk-page-sim.lua"]
 
+  tc-tests:
+    <<: *lua
+    working_dir: /repo/TowerCoop
+    entrypoint: ["lua5.4", "/repo/tools/lua/tc-tests.lua"]
+
+  tc-sim:
+    <<: *lua
+    entrypoint: ["lua5.4", "/repo/tools/lua/tc-sim.lua"]
+
   md-tests:
     <<: *lua
     entrypoint: ["lua5.4", "/repo/tools/lua/md-tests.lua"]
+
+  dmj-tests:
+    <<: *lua
+    entrypoint: ["lua5.4", "/repo/tools/lua/dmj-tests.lua"]

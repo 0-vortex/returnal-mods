@@ -9,6 +9,9 @@ Small UE4SS mods for Returnal on PC. Each folder is one mod. The research behind
 | [LayoutCheck](LayoutCheck/) | Shows the current biome and the layout and seed the game loaded, to check and reproduce a run | `biome_cache`, `biome_info`, `biome_enter` in the console |
 | [MegaDebug](MegaDebug/) | Returnal's own in-game developer menu, Mega Debug, opened as the game's own screen: teleport to a room, money, keys and more; god mode, demigod, kill all, slow motion, spawning, the game's own enemy relays, items, abilities and switches for enemies as commands | F2, or `megadebug` in the console; `md_god`, `md_killall`, `md_slow`, `md_spawn`, `md_relay`, `md_give`, `md_ability`, `md_biome` and more |
 | [SpeedrunKit](SpeedrunKit/) | Speedrun tools: rules sets for which weapon traits and alt-fires can roll, fixed layouts (one seed, or one drawn at random from a list) and forced lockdowns only, with sets for the glitched and glitchless categories, a Tower of Sisyphus practice set (offline only), practice starts, and an on-screen overlay (F6) | `srk_status`, `srk_use`, `srk_lockdowns`, `srk_proficiency` and more in the console; the testing commands are MegaDebug's |
+| [TowerCoop](TowerCoop/) | On Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113). Partly tested, and it ships switched off: rename its `enabled.txt.off` to `enabled.txt` on both PCs. Two players in the Tower of Sisyphus, with co-op climbs kept off its leaderboard, and co-op opened from anywhere with a key, which is also the way back in after a drop. In the Tower: the door opens in a session, the guest rides each elevator along with the host, the tether is off in the Tower, the guest is moved to the host after each elevator ride that couldn't be shared, a new section, a lost room or a fall, the black screen of a broken tether is lifted, the guest gets into Algos' arena before the fight, and both players' kills show on both screens. Each PC's log carries both sides of the run, for testing from one PC | F3 (guest: go to the host), F7 (open co-op), F8 (a mark in both logs); `redux_coop` in the console |
+| [AtropianBlade](AtropianBlade/) | An experiment: one melee press makes up to three fast slashes, in three versions to compare in the game (fan, hop and circle). Nothing else of the game's melee changes | F4 on or off, F3 the next version; `blade` in the console |
+| [DMJKey](DMJKey/) | Untested, and its key is off at every launch: type `dmj on` in the console. One key for the DMJ, dash, melee and jump at the community macro's timing, with a tag on screen while it is on | the mouse's back thumb button once on; `dmj`, `dmj on`, `dmj off`, `dmj reload` in the console |
 | [CrossoverTweaks](CrossoverTweaks/) | Untested, and it ships switched off: rename its `enabled.txt.off` to `enabled.txt` to try it. Sets twelve engine console variables for loading, streaming and garbage collection, to test against the hitches under CrossOver, and logs the game's and its own value of each | `crossover_tweaks`, `crossover_tweaks off` and `crossover_tweaks on` in the console |
 
 [BiomeSwitchMod](BiomeSwitchMod/) is the research build that TheiaFight and LayoutCheck grew out of. It is kept for the record and switched off.
@@ -72,6 +75,14 @@ docker compose run --rm srk-page-sim
 ```
 
 ```bash
+docker compose run --rm tc-tests
+```
+
+```bash
+docker compose run --rm tc-sim
+```
+
+```bash
 docker compose run --rm md-tests
 ```
 
@@ -80,6 +91,8 @@ docker compose run --rm md-tests
 - `locals` prints, for every file, the most local variables one of its functions has in scope at once. Lua 5.4 refuses to load a function with more than 200, and SpeedrunKit's `main.lua` is close: check it after adding a top-level `local` there.
 - `srk-tests` runs SpeedrunKit's tests (`srk_selftest` runs the same ones in game).
 - `srk-page-sim` runs SpeedrunKit's own `main.lua` and its Settings page on a stand-in for UE4SS ([`tools/lua/fake/`](tools/lua/fake/)): it opens a simulated Settings menu, changes the page's rows, closes and reopens the menu and runs the console commands, then checks the files the page wrote. It shows SpeedrunKit's own mistakes before a launch, not how the game takes the page.
+- `tc-tests` runs TowerCoop's tests of its decisions, its line to the guest, its panel and its settings.
+- `tc-sim` runs TowerCoop's own `main.lua` on the same stand-in, once as the guest's PC, once as the host's, once alone and once with its gate settings on, in a made-up co-op Tower: rooms that load late, an elevator ride, the boss room, a fall, a broken tether, kills, the host's line, the door, the gates and the lines both PCs send each other's logs. Like `srk-page-sim` it shows TowerCoop's own mistakes, not how the game answers.
 - `md-tests` runs MegaDebug's own `main.lua` on the same stand-in: `md_killall`, `md_onehit` and `megadebug_info`'s boss check, with ordinary enemies and enemies of boss classes, whatever the game's `IsBoss` answers and when a class can't be read, and the refusals in a boss fight and in the Tower. It shows MegaDebug's own mistakes, not what the game does with the calls.
 - `docker compose run --rm lua -e 'print(_VERSION)'` runs any Lua 5.4 command in the repo.
 
