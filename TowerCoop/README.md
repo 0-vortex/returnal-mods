@@ -1,6 +1,6 @@
 # TowerCoop
 
-Version 0.9.8, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113) (mod 113). **Partly tested: four two-player runs (25 and 26 Dec 2026) had the co-op key, the door and its gate tethers, the tether off, the follow at every room, section changes, the shared logs, the leaderboard stop, Algos shown and his doors opened on the guest's PC, and the Pylioid's portal kept harmless there working; 0.9.7's and 0.9.8's fixes have not run in game yet. It ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
+Version 0.9.9, on Nexus as [Redux Tower Co-Op](https://www.nexusmods.com/returnal/mods/113) (mod 113). **Partly tested: four two-player runs (25 and 26 Dec 2026) had the co-op key, the door and its gate tethers, the tether off, the follow at every room, section changes, the shared logs, the leaderboard stop, Algos shown and his doors opened on the guest's PC, and the Pylioid's portal kept harmless there working; 0.9.7's to 0.9.9's changes have not run in game yet. It ships switched off.** A helper for two players in the Tower of Sisyphus. The game makes the Tower for one player: its door refuses a session, and everything behind it works for the host alone (RE-P046 in [returnal-save-editor](https://github.com/0-vortex/returnal-save-editor)). TowerCoop smooths over the worst of it:
 
 - **(a) the tether off in the Tower**, so the game stops pulling the guest around and blacking out the screen;
 - **(b) go to the host:** the guest is moved to the host after each elevator ride, at a new section, when the guest's room is gone, and after a fall, as soon as the host's room is loaded on the guest's PC. F3 does it by hand;
@@ -37,9 +37,9 @@ On both PCs:
 1. Set up UE4SS as in the [repo README](https://github.com/0-vortex/returnal-mods#set-up-ue4ss-for-returnal).
 2. Copy the `TowerCoop` folder into `Returnal/Binaries/Win64/ue4ss/Mods/`.
 3. Rename its `enabled.txt.off` to `enabled.txt`; that file makes UE4SS start it.
-4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.9.8 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
+4. Start the game. `Win64/ue4ss/UE4SS.log` gets `[TowerCoop] 0.9.9 loaded`, and at the first spawn `[TowerCoop] started`. The same lines go to a new file in `TowerCoop/logs/`, one per game session.
 
-Then start co-op as usual, walk to the Tower's door together and ride it, and type `redux_coop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, that's a fault in TowerCoop: send your log ("Reading the logs", below). To switch it off, rename the file back to `enabled.txt.off`. To uninstall, delete the folder.
+Then start co-op as usual, walk to the Tower's door together and ride it, and type `redux_coop` in the console: the first line says whether this PC is the host or the guest. If the door stays shut, that's a fault in TowerCoop: send your log ("Reading the logs", below). To switch it off, put a line `TowerCoop : 0` in `Mods/mods.txt` (0.9.9): from the next start it registers nothing, and its log says `[TowerCoop] off in mods.txt: nothing registered`. Renaming `enabled.txt` back to `enabled.txt.off` works too. Settings can also go in `Mods/mods-settings.lua`, under `TowerCoop = { ... }`, over the folder's own `settings.lua`, so a new copy of the folder keeps them (the repo's `DESIGN-mods-settings.md`). To uninstall, delete the folder.
 
 ## Keys and commands
 
@@ -263,7 +263,7 @@ Whoever tests reads their own log, and the partner's may never come back. So eac
 
 Two PCs with the game, each with UE4SS and TowerCoop switched on, in one co-op session. Each step says what to look for; `redux_coop` on either PC shows what the mod sees. Usually only one tester's log comes back, so press F8 at each moment worth a note, and keep notes against the mark numbers.
 
-1. **Start.** Both logs: `[TowerCoop] 0.9.8 loaded`, `hook AActor::BeginPlay (RegisterBeginPlayPostHook): true`, and `started: polling every 250 ms, on the game thread (ExecuteInGameThreadWithDelay)`. `redux_coop` says `host` on one PC and `guest` on the other, and its second line `found at begin play: …; the hook: on every actor's begin play`. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.9.8 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
+1. **Start.** Both logs: `[TowerCoop] 0.9.9 loaded`, `hook AActor::BeginPlay (RegisterBeginPlayPostHook): true`, and `started: polling every 250 ms, on the game thread (ExecuteInGameThreadWithDelay)`. `redux_coop` says `host` on one PC and `guest` on the other, and its second line `found at begin play: …; the hook: on every actor's begin play`. Within a few seconds of the partner appearing, each log has `partner hello … TowerCoop 0.9.9 as …`. If it has `the partner shows no TowerCoop` instead, the partner's side is not in this log.
 2. **(a)** In the Tower both logs say `tether off: all four at 9999999 (the game's: trigger 13000/10000, warning 10000/7500)`. The guest stays behind while the host walks 150 m off: no pull, no black screen. Out of the Tower: `the game's own again`.
 3. **(b)** The host rides an elevator; the guest stays put. A second or two after the host arrives, the guest stands beside the host. The guest's log: `go to host the host changed rooms: … done …` and then `you are … m from the host`. If it says `did NOT hold`, the game put the guest back: try `method = "tether"` on the guest's PC, then `redux_coop reload`.
 4. **(d)** The host rides into the boss room: the guest should be beside the host before Algos starts, and both can hurt it.
@@ -309,6 +309,7 @@ Research and mod: the [returnal-save-editor](https://github.com/0-vortex/returna
 
 ## Changes
 
+- **0.9.9** (26 Dec 2026): the repo's way of switching mods off and setting them, as every other mod here has it (`common/mods_switch.lua`). A line `TowerCoop : 0` in `Mods/mods.txt` switches TowerCoop off from the next start, before it registers anything; `TowerCoop = { ... }` in `Mods/mods-settings.lua` sets its settings over `settings.lua`, also at `redux_coop reload`. Nothing else changes. Untested in game.
 - **0.9.8** (26 Dec 2026): from priority RE's reading of the fourth run (RE-P071 to RE-P073). Untested in game.
   - **The downed guest's put-back:** only the host computes a player's safe spot, and a player who goes down away from it is put back there, which is what sent the guest 717 m back to the room before. The host's PC now sets the guest's safe spot on its own copy when the guest lands beside the host. The guest's PC's own setting never reached the host.
   - **The portal** is each PC's own: 0.9.6's "could NOT be removed" was its own check failing, not the portal staying. A removal is now checked with the engine's `IsActorBeingDestroyed`, and the portal's role is logged.

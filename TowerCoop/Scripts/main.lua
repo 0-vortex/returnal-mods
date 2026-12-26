@@ -1,10 +1,12 @@
--- TowerCoop 0.9.6 (25 Dec 2026): a helper for two players in the Tower of Sisyphus. Partly tested: three
+-- TowerCoop 0.9.9 (26 Dec 2026): a helper for two players in the Tower of Sisyphus. Partly tested: four
 -- two-player runs so far (README.md). It ships switched off (enabled.txt.off). Both players install it.
+-- A line "TowerCoop : 0" in Mods/mods.txt switches it off, and Mods/mods-settings.lua can set its settings over
+-- settings.lua (0.9.9, common/mods_switch.lua, DESIGN-mods-settings.md at the repo root).
 -- README.md says how to switch it on, what each part does, and which findings each part rests on (RE-P046
 -- and others in returnal-save-editor, read in the game's code and files).
 --
--- No search of the game's objects runs on a timer (0.9.6): the actors the mod needs are noted when they
--- begin play, through hooks on four Blueprint functions (RE-P069; "What the mod finds", below).
+-- No search or lookup of the game's objects runs on a timer (0.9.6, 0.9.7): the actors the mod needs are noted
+-- when they begin play, through UE4SS's hook on every actor's begin play ("What the mod finds", below).
 --
 -- Each part is a setting in settings.lua:
 --   (a) the tether off in the Tower: DA_PlayerTetheringSettings' four distances set to 9,999,999 while the
@@ -50,6 +52,9 @@
 -- Console: redux_coop [status|go|coop|mark <note>|fadein|gates|lift|tether off|tether game|tether auto|panel on|panel off|reload].
 -- No DLL, no pak, no save data; the only files it writes are its own logs, in its logs folder. Every game
 -- call is in pcall.
+
+-- Off in Mods/mods.txt: nothing below runs, so nothing is registered (common/mods_switch.lua).
+do local Ok, Switch = pcall(require, "mods_switch") if not Ok then print("mods_switch.lua could not be loaded, so mods.txt can't switch this mod off: " .. tostring(Switch) .. "\n") elseif Switch.Off() then return end end
 
 local UEHelpers = require("UEHelpers")
 local Core = require("tc_core")
@@ -286,6 +291,19 @@ local function LoadSettings(Ar)
         else
             local Ok, Result = pcall(Chunk)
             if Ok then Raw = Result else Problem = "error in " .. Path .. ": " .. tostring(Result) end
+        end
+    end
+    -- TowerCoop's section of Mods/mods-settings.lua, if there is one, over settings.lua (0.9.9). Asked from here
+    -- directly: the module finds the mod by the caller's path. Without settings.lua it goes over the defaults.
+    if Raw == nil or type(Raw) == "table" then
+        local OkSwitch, Switch = pcall(require, "mods_switch")
+        if not OkSwitch then
+            Out(Ar, "mods-settings.lua could not be read, so it changes nothing: " .. tostring(Switch))
+        else
+            local Merged, Warnings, Section = Switch.Settings(Raw or {})
+            for _, W in ipairs(Warnings) do Out(Ar, W) end
+            if Section ~= nil then Out(Ar, "mods-settings.lua: TowerCoop's section is used over settings.lua") end
+            if Raw ~= nil or Section ~= nil then Raw = Merged end
         end
     end
     Set, SetWarnings = Core.Settings(Raw)
