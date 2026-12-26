@@ -66,12 +66,15 @@ local function Count(Pattern)
 end
 
 -- Every fake object answers GetAddress, as UE4SS's do. One made with CountReads keeps its fields apart, so that each
--- read of a field, and each method looked up on it, is counted in its __reads: what the mod reads of it (0.10.0).
+-- read of a field, and each method looked up on it, is counted in its __reads: what the mod reads of it (0.10.0). One
+-- with __throw[key] set errs at that key, as a property the game can't read; its raw field has to be cleared first.
 local Meta = getmetatable(Fake.PC)
 local OldIndex = Meta.__index
 Meta.__index = function(Object, Key)
     local Reads = rawget(Object, "__reads")
     if Reads then Reads[Key] = (Reads[Key] or 0) + 1 end
+    local Throw = rawget(Object, "__throw")
+    if Throw and Throw[Key] then error("the game can't read " .. tostring(Key) .. " here", 2) end
     if Key == "GetAddress" then
         return function(Self) return rawget(Self, "__address") or (tostring(rawget(Self, "__name")) .. "@" .. string.format("%p", Self)) end
     end
@@ -1699,6 +1702,31 @@ elseif Scenario == "host" then
     Check("the partner's loadout is kept", Status:find("Partner: max health 4.5, proficiency 15, 8 modifiers", 1, true) ~= nil, Status)
     Check("their gun, consumables and obolites are kept", Status:find("8 modifiers, gun BP_Gun_Hollowseeker level 12, 3 traits with an alt-fire, "
         .. "5 consumables in 3 pockets, obolites 350", 1, true) ~= nil, Status)
+    -- The leave signals (0.10.0, the final review's M2): a controller that can't be read is no leave, so a removal while
+    -- the partner plays counts, whether the getter can't be called or the Controller property can't be read.
+    local function Removed(Who, Name) Fire("/Script/Returnal.Inventory:HandleMetaModifierRemoved", Param(Who.Inventory), Param(nil), Param(FName(Name))) end
+    local function ModsKept()
+        return (table.concat(Fake.Command("redux_coop") or {}, "\n")):match("Partner: max health [^,]*, proficiency [^,]*, (%d+) modifiers")
+    end
+    rawset(Other, "GetController", function() error("GetController can't be called here") end)
+    Removed(Other, "Artefact_A")
+    rawset(Other, "GetController", nil)
+    Check("a controller its getter can't give is no leave: a removal while the partner plays counts (M2)", ModsKept() == "7", ModsKept())
+    Added(Other, "Artefact_A")
+    rawset(Other, "Controller", nil)
+    rawset(Other, "__throw", { Controller = true })
+    Removed(Other, "Artefact_A")
+    rawset(Other, "__throw", nil)
+    rawset(Other, "Controller", GuestPC)
+    Check("nor is a Controller that can't be read (M2)", ModsKept() == "7", ModsKept())
+    Added(Other, "Artefact_A")
+    -- A character that reads as leaving at a 2 s check while the partner is here: logged once, as its removals would
+    -- then go uncounted (M2).
+    rawset(Other, "IsActorBeingDestroyed", function() return true end)
+    Fake.Run(4.5)
+    rawset(Other, "IsActorBeingDestroyed", nil)
+    Check("a partner's character that reads as leaving while they are here is logged once (M2)", ModsKept() == "8"
+        and Count("reads as leaving at a 2 s check while they are here") == 1, Count("reads as leaving"))
     -- A respawn or a level load (0.6.1): a new character, the same player and connection; nothing is given.
     local Again = Pawn("OtherRespawned", { X = 2000, Y = 0, Z = 0 }, 3)
     Loadout(Again, 15, 15, 4.5)
@@ -1706,6 +1734,11 @@ elseif Scenario == "host" then
     Pockets(Again, 3, { { Resin, 3 }, { Syringe, 1 }, { Cube, 1 } })
     Again.Inventory.__money = 350
     Again.PlayerState, Again.Controller = Other.PlayerState, GuestPC
+    -- The old character goes as it is replaced, and the game may remove its modifiers as at a leave: not counted, and
+    -- the count the next leave logs is that leave's own (0.10.0, the final review's M3).
+    rawset(Other, "IsActorBeingDestroyed", function() return true end)
+    Removed(Other, "Artefact_B")
+    Removed(Other, "Parasite_1")
     rawset(Other, "__alive", false)
     W.other = Again
     -- The game gives the new character its loadout: before the mod took it in, and in the moments after;

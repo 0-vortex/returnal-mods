@@ -2007,11 +2007,14 @@ local function MoneyTick(Now, Other)
 end
 
 -- The partner's character is going (0.10.0). The game removes its modifiers one by one while it still answers as
--- itself (the fourth run: 9 kept, 0 given back), so those removals are not the player's.
+-- itself (the fourth run: 9 kept, 0 given back), so those removals are not the player's. Its controller is read as
+-- the property KeepTick reads: only one read that comes back empty counts as gone, since a read that fails would set
+-- every real removal aside.
 function Keep.Leaving(S, Owner)
-    return Attempt(function() return Owner:IsActorBeingDestroyed() end) == true
-        or not Valid(Attempt(function() return Owner:GetController() end))
-        or not StillIs(S.controllerObj, S.controllerName)
+    if Attempt(function() return Owner:IsActorBeingDestroyed() end) == true then return true end
+    local Read, Controller = pcall(function() return Owner.Controller end)
+    if Read and not Valid(Controller) then return true end
+    return not StillIs(S.controllerObj, S.controllerName)
 end
 
 -- A modifier added to or removed from a character's inventory: counted for the partner on the host.
@@ -2170,10 +2173,15 @@ local function KeepTick(Now, Pawn, Other)
             GiveBack(Other, S, Name, Now)
             return
         end
-        if S.newWorld then S.mods, S.modsAtTick, S.leaveRemovals = {}, nil, nil end
+        -- What the old character's going removed, and the last check's copy, were that character's: the next leave
+        -- logs its own count (0.10.0).
+        local Gone = S.leaveRemovals
+        S.modsAtTick, S.leaveRemovals = nil, nil
+        if S.newWorld then S.mods = {} end
         Keep.last = Name .. " has a new character " .. (S.newWorld
             and "in a new world (a new cycle or a reload): the game's loadout stands, the count starts again"
             or "on the same connection (a respawn or a level load): nothing given back")
+            .. (Gone and ("; " .. Gone .. " removals from the old character, as it went, not counted") or "")
         Event("loadout: " .. Keep.last)
         Rebase(S, Other, ControllerObj, Pawn)
         S.settle = Now + KEEP_SETTLE_SECONDS
@@ -2188,7 +2196,11 @@ local function KeepTick(Now, Pawn, Other)
         return
     end
     S.settle = nil
-    if not Keep.Leaving(S, Other) then
+    if Keep.Leaving(S, Other) then
+        -- The partner is here, yet their character reads as going: its removals are set aside while it does (0.10.0).
+        Once("keep-leaving", "loadout: " .. Name .. "'s character reads as leaving at a 2 s check while they are here (being "
+            .. "destroyed, no controller, or not the controller kept): its modifiers' removals are not counted while it does")
+    else
         local Mods = {}
         for Mod, Count in pairs(S.mods) do Mods[Mod] = Count end
         S.modsAtTick = Mods
