@@ -1235,23 +1235,25 @@ if Scenario == "guest" then
     Fake.Command("redux_coop tether auto")
     Check("redux_coop tether auto: off again in the Tower", AllAt(9999999))
 
-    -- A partner on another version: the co-op parts are off until both run the same one (0.10.0).
+    -- A partner on another version that checks versions too (one after 0.10.0): the co-op parts are off until both run
+    -- the same one (0.10.0).
     local EM = Elevator(9, { X = 95600, Y = 0, Z = 0 })
     Fake.Run(2.5)
     Check("before it, the prompt is off on this PC", EM.Interactable.__local == false)
-    FromHost(6, "hello", CoreSim.HelloText("0.0.1", "host", "follow=on"))
+    local Later = "99.0.0"
+    FromHost(6, "hello", CoreSim.HelloText(Later, "host", "follow=on"))
     Fake.Run(2.5)
-    Check("a partner on another version switches the co-op parts off (0.10.0)", Logged("the partner runs TowerCoop 0.0.1, this PC "
-        .. Version .. ": the co-op parts are off until both run the same version") ~= nil)
+    Check("a partner on another version switches the co-op parts off (0.10.0)", Logged("the partner runs TowerCoop " .. Later
+        .. ", this PC " .. Version .. ": the co-op parts are off until both run the same version") ~= nil)
     Check("and says so on screen", W.notices[#W.notices]:find("TowerCoop versions differ (yours " .. Version
-        .. ", partner's 0.0.1): co-op parts off", 1, true) ~= nil, W.notices[#W.notices])
+        .. ", partner's " .. Later .. "): co-op parts off", 1, true) ~= nil, W.notices[#W.notices])
     Check("and the game's own tether is back in the Tower", Game())
     local Go = (Fake.Command("redux_coop go") or {})[1]
-    Check("F3 then says why", Go ~= nil and Go:find("go: the versions differ (yours " .. Version .. ", partner's 0.0.1)", 1, true) ~= nil, Go)
+    Check("F3 then says why", Go ~= nil and Go:find("go: the versions differ (yours " .. Version .. ", partner's " .. Later .. ")", 1, true) ~= nil, Go)
     Check("the elevator prompts are the game's again", EM.Interactable.__local == true)
     local Said = table.concat(Fake.Command("redux_coop") or {}, "\n")
-    Check("the status names both versions",
-        Said:find("versions: this PC " .. Version .. ", partner 0.0.1; co-op parts off", 1, true) ~= nil, Said:match("versions: [^\n]*"))
+    Check("the status names both versions", Said:match("versions: [^\n]*") == "versions: this PC " .. Version .. ", partner "
+        .. Later .. "; co-op parts off", Said:match("versions: [^\n]*"))
     Fake.Command("redux_coop reload")
     Fake.Run(2.5)
     Check("a reload keeps them off", Game() and EM.Interactable.__local == true)
@@ -1269,12 +1271,35 @@ if Scenario == "guest" then
     Check("a hello with this version switches them on again",
         Logged("the partner runs TowerCoop " .. Version .. " too: the co-op parts are on again") ~= nil)
     Check("the tether off and the prompts off again", AllAt(9999999) and EM.Interactable.__local == false)
-    FromHost(8, "hello", "not a hello")
+    -- A host before 0.10.0 checks no version and keeps the game's tether off: this PC keeps its follow, its rescue and
+    -- F3, or the guest would have no pull at all (0.10.0, the final review's I2).
+    FromHost(8, "hello", CoreSim.HelloText("0.9.9", "host", "follow=on"))
+    Fake.Run(2.5)
+    Check("a host before 0.10.0: the co-op parts off, but the follow, the rescue and F3 stay, and the log says why",
+        Logged("the partner runs TowerCoop 0.9.9, this PC " .. Version .. ": the co-op parts are off until both run the same "
+            .. "version; the follow, the rescue and F3 stay on: a host before 0.10.0 checks no version") ~= nil, Logged("the partner runs TowerCoop 0.9.9"))
+    Check("and the notice", W.notices[#W.notices]:find("partner's 0.9.9): co-op parts off, your follow kept", 1, true) ~= nil,
+        W.notices[#W.notices])
+    Check("the other parts are off as before", Game() and EM.Interactable.__local == true)
+    local Kept = table.concat(Fake.Command("redux_coop") or {}, "\n")
+    Check("the status: the follow and the rescue as the settings say", Kept:find("go to host: on", 1, true) ~= nil
+        and Kept:find("rescue of a partner who is down: more than 50 m apart", 1, true) ~= nil
+        and Kept:find("versions: this PC " .. Version .. ", partner 0.9.9; co-op parts off, but the follow, the rescue and F3 kept", 1, true) ~= nil,
+        tostring(Kept:match("go to host: [^;]*")) .. " | " .. tostring(Kept:match("rescue of a partner who is down: [^;]*")) .. " | "
+            .. tostring(Kept:match("versions: [^\n]*")))
+    Me.__pos = { X = 500, Y = 0, Z = 0 }
+    local KeyGo = (Fake.Command("redux_coop go") or {})[1]
+    Fake.Run(0.5)
+    Check("and F3 still moves the guest to the host", KeyGo ~= nil and KeyGo:find("go: you go to the host", 1, true) ~= nil
+        and Distance(Me.__pos, Other.__pos) < 200, KeyGo)
+    FromHost(9, "hello", "not a hello")
     Fake.Run(2.5)
     Check("a hello that can't be read counts as another version", Game()
         and Logged("the partner runs TowerCoop ?, this PC " .. Version) ~= nil)
+    Check("and, as it may come from a host before 0.10.0, keeps the follow, the rescue and F3", Logged("the partner runs TowerCoop ?, this PC "
+        .. Version .. ": the co-op parts are off until both run the same version; the follow, the rescue and F3 stay on") ~= nil)
     -- share_log off keeps the log lines back, never the hello or its answer: the versions are checked either way.
-    FromHost(9, "hello", CoreSim.HelloText(Version, "host", "follow=on scoring=none"))
+    FromHost(10, "hello", CoreSim.HelloText(Version, "host", "follow=on scoring=none"))
     Fake.Run(2.5)
     EditSettings("share_log = true", "share_log = false")
     Fake.Command("redux_coop reload")
@@ -1292,7 +1317,7 @@ if Scenario == "guest" then
     Check("share_log off: this PC's hello still goes to the partner", SentSince("hello") ~= nil)
     Check("and no log line does", SentSince("mark") == nil and SentSince("snap") == nil and SentSince("event") == nil)
     Fake.Run(6)
-    FromHost(1, "hello", CoreSim.HelloText("0.0.1", "host", "follow=on"))
+    FromHost(1, "hello", CoreSim.HelloText(Later, "host", "follow=on"))
     Fake.Run(2.5)
     Check("share_log off: a mismatched hello still switches the co-op parts off", Game() and EM.Interactable.__local == true)
     Check("and is answered", SentSince("helloback") ~= nil)
@@ -1962,6 +1987,13 @@ elseif Scenario == "host" then
     -- A guest on another version: the host restarts no elevator by itself (0.10.0).
     FromGuest(4, "hello", CoreSim.HelloText("0.0.1", "guest", "follow=on"))
     Fake.Run(2.5)
+    -- An older guest checks no version either, but the host's PC keeps every override: the game's own tether comes back
+    -- (0.10.0, the final review's I2).
+    local HostSaid = table.concat(Fake.Command("redux_coop") or {}, "\n")
+    Check("an older guest: the host keeps every override, its rescue off too", AllAt(9999999) == false
+        and HostSaid:find("rescue of a partner who is down: off", 1, true) ~= nil
+        and HostSaid:match("versions: [^\n]*") == "versions: this PC " .. Version .. ", partner 0.0.1; co-op parts off",
+        tostring(HostSaid:match("versions: [^\n]*")))
     E3h.RoutePlayer, Back.ControlFlags = Obj("BP_TimelessTowerElevatorPlayer_C"), 8
     Fake.Run(0.5)
     E3h.RoutePlayer, E3h.State, Back.ControlFlags = nil, 2, 0

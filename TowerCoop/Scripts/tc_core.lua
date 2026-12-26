@@ -356,11 +356,49 @@ function Core.ParseHello(Text)
     return { version = Version, role = Role, digest = Digest }
 end
 
+-- The first version whose TowerCoop checks the partner's (0.10.0). One before it checks nothing, so it keeps its own
+-- side on whatever the versions are.
+Core.VERSION_CHECKED_SINCE = "0.10.0"
+
+-- A version's numbers ("0.10.0" -> { 0, 10, 0 }), or nil when it is no dotted list of whole numbers.
+local function VersionNumbers(V)
+    if type(V) ~= "string" or V == "" then return nil end
+    local Numbers = {}
+    for Part in (V .. "."):gmatch("([^%.]*)%.") do
+        if not Part:match("^%d+$") then return nil end
+        Numbers[#Numbers + 1] = tonumber(Part)
+    end
+    return Numbers
+end
+
+-- Whether version A comes before version B, by their numbers: 0.9.9 is before 0.10.0. A missing number counts as 0.
+-- nil when either can't be read.
+function Core.VersionBefore(A, B)
+    local NA, NB = VersionNumbers(A), VersionNumbers(B)
+    if not (NA and NB) then return nil end
+    for i = 1, math.max(#NA, #NB) do
+        local X, Y = NA[i] or 0, NB[i] or 0
+        if X ~= Y then return X < Y end
+    end
+    return false
+end
+
+-- Whether this PC keeps its follow, its rescue and F3 while the versions differ (0.10.0): on the guest's PC, with a
+-- host before Core.VERSION_CHECKED_SINCE or one whose version can't be read. Such a host can't switch its own side
+-- off, so it keeps the game's tether off: without them the guest would have no pull at all. The host's PC keeps
+-- every override with an older guest, and the game's own tether comes back.
+function Core.MismatchKeepsPull(Role, Their)
+    return Role == "guest" and Core.VersionBefore(Their, Core.VERSION_CHECKED_SINCE) ~= false
+end
+
 -- The settings forced while the partner runs another version (0.10.0): the co-op parts off, and the game's own
--- tether and door rule back. The leaderboard stop and the loadout are not among them.
-function Core.MismatchOverrides()
-    return { follow = false, down_rescue_m = 0, ride_along = false, hold_rooms = false, gate_tether = false,
+-- tether and door rule back. The leaderboard stop and the loadout are not among them. With KeepPull
+-- (Core.MismatchKeepsPull) the follow and the rescue stay as the settings say.
+function Core.MismatchOverrides(KeepPull)
+    local O = { follow = false, down_rescue_m = 0, ride_along = false, hold_rooms = false, gate_tether = false,
         door = false, client_triggers = "off", tether_off = false }
+    if KeepPull then O.follow, O.down_rescue_m = nil, nil end
+    return O
 end
 
 local function OnOff(B) return B and "on" or "off" end

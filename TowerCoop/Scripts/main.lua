@@ -309,7 +309,7 @@ local function LoadSettings(Ar)
     end
     Set, SetWarnings = Core.Settings(Raw)
     if G.mismatch then
-        for Key, Value in pairs(Core.MismatchOverrides()) do Set[Key] = Value end
+        for Key, Value in pairs(Core.MismatchOverrides(G.mismatchPull)) do Set[Key] = Value end
     end
     if Problem then Out(Ar, Problem .. "; the defaults are used") end
     for _, W in ipairs(SetWarnings) do Out(Ar, "settings.lua: " .. W) end
@@ -3145,15 +3145,23 @@ local function FlushShared(PC, Other)
 end
 
 -- The partner on another version, or with a hello that can't be read ("?"): the co-op parts go off
--- (LoadSettings), a move already waiting included (0.10.0).
+-- (LoadSettings), a move already waiting included (0.10.0). A guest whose host is before 0.10.0, or can't be read,
+-- keeps its follow, its rescue and F3 (Core.MismatchKeepsPull): that host checks nothing and keeps the game's tether
+-- off. Asked again at each poll while the versions differ, so a role read late still counts.
 function Hello.Mismatch(Their, PC)
-    if G.mismatch == Their then return end
-    G.mismatch = Their
+    local KeepPull = Core.MismatchKeepsPull(G.role, Their)
+    if G.mismatch == Their and G.mismatchPull == KeepPull then return end
+    G.mismatch, G.mismatchPull = Their, KeepPull
     LoadSettings(nil)
-    Follow.armed, Follow.verify, Down.rescue.key = nil, nil, nil
+    if not KeepPull then Follow.armed, Follow.verify, Down.rescue.key = nil, nil, nil end
     Event("the partner runs TowerCoop " .. Their .. ", this PC " .. Core.VERSION
-        .. ": the co-op parts are off until both run the same version")
-    Notify(PC, "TowerCoop versions differ (yours " .. Core.VERSION .. ", partner's " .. Their .. "): co-op parts off")
+        .. ": the co-op parts are off until both run the same version"
+        .. (KeepPull and ("; the follow, the rescue and F3 stay on: " .. (Their == "?"
+            and ("a host whose hello can't be read may be one before " .. Core.VERSION_CHECKED_SINCE .. ", which checks")
+            or ("a host before " .. Core.VERSION_CHECKED_SINCE .. " checks")) .. " no version and keeps the game's tether off") or "")
+        .. (Tether.override == "off" and "; `redux_coop tether off` still keeps the tether off for this session" or ""))
+    Notify(PC, "TowerCoop versions differ (yours " .. Core.VERSION .. ", partner's " .. Their .. "): co-op parts off"
+        .. (KeepPull and ", your follow kept" or ""))
 end
 
 -- The hello goes before anything else queued for the partner, and is queued again until it went out.
@@ -3187,7 +3195,7 @@ local function FlushInbox(Now, PC)
             if Hello.got.version ~= Core.VERSION then
                 Hello.Mismatch(Hello.got.version, PC)
             elseif G.mismatch then
-                G.mismatch = nil
+                G.mismatch, G.mismatchPull = nil, nil
                 LoadSettings(nil)
                 Event("the partner runs TowerCoop " .. Core.VERSION .. " too: the co-op parts are on again")
             end
@@ -3238,7 +3246,7 @@ local function SeenTick(Now, Other)
         if Seen.addr then
             Out(nil, "seen: the partner is gone")
             if G.mismatch then
-                G.mismatch = nil
+                G.mismatch, G.mismatchPull = nil, nil
                 LoadSettings(nil)
                 Event("the partner on another version is gone: the co-op parts are on again")
             end
@@ -3598,11 +3606,12 @@ if not OkRestart then Out(nil, "hook ClientRestart failed, so nothing will start
 -- The go key and the console -------------------------------------------------------------------------
 
 -- Arms the go-to-host by hand: the guest is moved as soon as the host's room is loaded here. In the Tower, with a
--- partner who is down, either PC goes to the partner instead (0.9.7).
+-- partner who is down, either PC goes to the partner instead (0.9.7). Refused while the versions differ, unless this
+-- guest keeps its pull (Hello.Mismatch).
 local function GoNow(Ar)
     local PC = G.pc
     local Other = G.other
-    if G.mismatch then
+    if G.mismatch and not G.mismatchPull then
         local Why = "the versions differ (yours " .. Core.VERSION .. ", partner's " .. G.mismatch .. "): the co-op parts are off"
         Out(Ar, "go: " .. Why)
         if Valid(PC) then Notify(PC, Why) end
@@ -3632,7 +3641,8 @@ local function Status(Ar)
         Found.Count("elevator"), Found.Count("door"), Found.Count("enter"), Found.Count("load"), Found.Count("boss"), Found.HookText()))
     Out(Ar, "activity, the last minute: " .. G.act.last)
     Out(Ar, string.format("versions: this PC %s, partner %s; co-op parts %s", Core.VERSION,
-        G.mismatch or (Hello.got and Hello.got.version) or "not heard yet", G.mismatch and "off" or "on"))
+        G.mismatch or (Hello.got and Hello.got.version) or "not heard yet", G.mismatch and (G.mismatchPull
+            and "off, but the follow, the rescue and F3 kept: the partner's TowerCoop checks no version" or "off") or "on"))
     Out(Ar, "tether: " .. Tether.last .. (Tether.override and (" (redux_coop tether " .. Tether.override .. ")") or "")
         .. "; your tether state: " .. tostring(G.tetherState))
     local Armed = Follow.armed

@@ -131,6 +131,28 @@ return function(Core, Print)
         and O.gate_tether == false and O.door == false and O.client_triggers == "off")
     Check("mismatch: the game's own tether comes back", O.tether_off == false)
     Check("mismatch: the leaderboard stop and the loadout are not touched", O.coop_scoring == nil and O.keep_loadout == nil)
+    do -- Versions by their numbers; a host that checks none can't switch its side off, so its guest keeps its pull.
+        Check("versions by their numbers: 0.9.9 is before 0.10.0", Core.VersionBefore("0.9.9", "0.10.0") == true
+            and Core.VersionBefore("0.0.1", "0.10.0") == true and Core.VersionBefore("0.9", "0.10.0") == true)
+        Check("versions: the same one is not before", Core.VersionBefore("0.10.0", "0.10.0") == false
+            and Core.VersionBefore("0.10", "0.10.0") == false)
+        Check("versions: a later one is not before", Core.VersionBefore("0.10.1", "0.10.0") == false
+            and Core.VersionBefore("0.11.0", "0.10.0") == false and Core.VersionBefore("1.0.0", "0.10.0") == false)
+        Check("versions: one that can't be read is neither", Core.VersionBefore("?", "0.10.0") == nil
+            and Core.VersionBefore(nil, "0.10.0") == nil and Core.VersionBefore("", "0.10.0") == nil
+            and Core.VersionBefore("0.10.0-dev", "0.10.0") == nil and Core.VersionBefore("0..1", "0.10.0") == nil)
+        Check("mismatch: 0.10.0 is the first version that checks", Core.VERSION_CHECKED_SINCE == "0.10.0")
+        Check("mismatch: a guest whose host is before 0.10.0, or can't be read, keeps its pull",
+            Core.MismatchKeepsPull("guest", "0.9.9") == true and Core.MismatchKeepsPull("guest", "?") == true)
+        Check("mismatch: not with a host that checks too", Core.MismatchKeepsPull("guest", "0.11.0") == false
+            and Core.MismatchKeepsPull("guest", "0.10.1") == false)
+        Check("mismatch: the host keeps the overrides with any guest", Core.MismatchKeepsPull("host", "0.9.9") == false
+            and Core.MismatchKeepsPull(nil, "0.9.9") == false)
+        local Pull = Core.MismatchOverrides(true)
+        Check("mismatch: with the pull kept, the follow and the rescue are the settings', the rest off", Pull.follow == nil
+            and Pull.down_rescue_m == nil and Pull.tether_off == false and Pull.door == false and Pull.ride_along == false
+            and Pull.hold_rooms == false and Pull.gate_tether == false and Pull.client_triggers == "off")
+    end
     local Snap = Core.SnapshotText({ biome = 13, state = 2, role = "guest",
         me = { room = 3, mode = 1, health = 2.5, maxHealth = 3, downed = 0, tether = "Normal" },
         partner = { room = 4, mode = 5, health = 3, maxHealth = 3, downed = 5 }, distance = 12345, follow = "waiting (room)", holds = 0, coop = true })
