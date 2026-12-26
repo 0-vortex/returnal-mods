@@ -117,6 +117,13 @@ return function(Core, Print)
     Check("the Tower stats show by default (0.10.0)", Core.Settings(nil).coop_scoring == "display")
     Check("the pedestals are kept from re-rolling, without their log, by default (0.10.0)",
         Core.Settings(nil).pedestal_fix == true and Core.Settings(nil).pedestal_log == false)
+    Check("the partner's suit defaults to the game's own (0.10.0)", Core.Settings(nil).partner_suit == 2)
+    do
+        local S, W = Core.Settings({ partner_suit = 7 })
+        Check("a suit out of range falls back to 2, with a warning", S.partner_suit == 2 and #W == 1)
+        S, W = Core.Settings({ partner_suit = 1.5 })
+        Check("a suit that isn't a whole number falls back to 2, with a warning", S.partner_suit == 2 and #W == 1)
+    end
     Check("digest says scoring=display", Core.SettingsDigest(Core.Settings(nil)):find("scoring=display", 1, true) ~= nil)
     local O = Core.MismatchOverrides()
     Check("mismatch: the follow, rescue, riding, holds, gate tethers, door and client triggers go off",

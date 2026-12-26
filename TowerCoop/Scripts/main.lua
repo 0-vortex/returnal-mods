@@ -315,6 +315,26 @@ local function LoadSettings(Ar)
     for _, W in ipairs(SetWarnings) do Out(Ar, "settings.lua: " .. W) end
 end
 
+-- How this PC shows the partner's suit (0.10.0, RE-P080): a console variable the game reads once, when the
+-- partner's character is set up here, so a change shows from their next one. Never StartSwitchSuit: that changes
+-- the caller's own suit and writes their profile.
+function G.ApplySuit(Ar)
+    local PC = G.pc
+    if not Valid(PC) then return false end
+    local Suit = string.format("%d", Set.partner_suit)
+    local Ok, Err = pcall(function()
+        Cdo(PATH.kismet):ExecuteConsoleCommand(PC, "Returnal.Player.RemotePlayerSuitType " .. Suit, PC)
+    end)
+    if not Ok then
+        Out(Ar, "suit: the partner's suit could not be set: " .. tostring(Err))
+        return false
+    end
+    local Words = { [0] = "the default suit", "the remote default suit", "the remote form of their own, the game's default",
+        "their own as they wear it" }
+    Out(Ar, "suit: the partner is shown in suit " .. Suit .. " (" .. Words[Set.partner_suit // 1] .. ") from their next set-up on this PC")
+    return true
+end
+
 -- Who and where ---------------------------------------------------------------------------------------
 
 local function IsLocal(PC)
@@ -3495,6 +3515,8 @@ local OkRestart, ErrRestart = pcall(RegisterHook, HOOK.restart, Found.Counted(fu
     G.started = true
     ExecuteInGameThread(function()
         pcall(RegisterGameHooks)
+        LocalController() -- on the host's PC this restart can be the guest's controller: the local one is looked up
+        G.ApplySuit()
         G.loop = G.loop + 1
         Loop(G.loop)
         Out(nil, "started: polling every " .. POLL_MS .. " ms, " .. (G.lateOk and "on the game thread (ExecuteInGameThreadWithDelay)"
@@ -3641,6 +3663,7 @@ RegisterConsoleCommandHandler(COMMAND, function(FullCommand, Parameters, Ar)
             SyncLog()
             Tether.checked, Gates.checked = -1e9, -1e9
             RemovePanel()
+            G.ApplySuit(Ar)
             Out(Ar, "settings.lua read again (a new go key needs a restart)")
         else
             Out(Ar, "usage: " .. COMMAND .. " [status|go|coop|mark <note>|fadein|gates|lift|tether off|tether game|tether auto|panel on|panel off|reload]")

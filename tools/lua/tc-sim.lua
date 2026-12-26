@@ -274,7 +274,9 @@ local PlayMode = Obj("TimelessTowerPlayMode", nil, {
 local TowerManager = Obj("TimelessTowerManager", nil, { GetPlayMode = function(Self) return rawget(Self, "PlayMode") end })
 -- The garbage collection: a play mode the manager no longer holds goes (RE-P054).
 W.playModes = {}
+W.console = {} -- the console commands run through KismetSystemLibrary
 Obj("KismetSystemLibrary", nil, {
+    ExecuteConsoleCommand = function(_, _, Command) W.console[#W.console + 1] = Command end,
     CollectGarbage = function()
         -- Only asked for: the engine collects at its next world tick (0.6.4).
         ExecuteWithDelay(50, function()
@@ -567,6 +569,17 @@ Check("the door that began play is noted through it", Logged("BEGIN PLAY ERROR")
 local SearchesAtStart = #Fake.searches
 Fake.Run(2.2)
 Check("role", Logged("this PC is " .. (Scenario == "gates" and "host" or Scenario)) ~= nil)
+if Scenario == "guest" or Scenario == "host" then
+    -- The partner's suit (0.10.0, RE-P080): a console variable on this PC.
+    Check("the partner's suit is set at start", W.console[#W.console] == "Returnal.Player.RemotePlayerSuitType 2"
+        and Logged("suit: the partner is shown in suit 2") ~= nil, W.console[#W.console])
+    EditSettings("partner_suit = 2", "partner_suit = 3")
+    Fake.Command("redux_coop reload")
+    Check("and again at reload", W.console[#W.console] == "Returnal.Player.RemotePlayerSuitType 3"
+        and Logged("suit: the partner is shown in suit 3") ~= nil, W.console[#W.console])
+    EditSettings("partner_suit = 3", "partner_suit = 2")
+    Fake.Command("redux_coop reload")
+end
 if Scenario == "guest" then
     -- The relay was not there for the guest's first lines: they were kept, not lost.
     Check("a failed send keeps the lines", Logged("the partner's log gets nothing from this PC for now: no ServerRelay (kept, tried again)") ~= nil

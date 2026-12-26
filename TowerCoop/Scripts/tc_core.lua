@@ -74,6 +74,7 @@ Core.DEFAULTS = {
     pedestal_log = false,
     boss_weapon_log = true,
     boss_weapon_fix = false,
+    partner_suit = 2,
     share_log = true,
     log_file = true,
     snapshot_s = 15,
@@ -117,6 +118,7 @@ local SPECS = {
     pedestal_log = { kind = "boolean" },
     boss_weapon_log = { kind = "boolean" },
     boss_weapon_fix = { kind = "boolean" },
+    partner_suit = { kind = "number", min = 0, max = 3, whole = true },
     share_log = { kind = "boolean" },
     log_file = { kind = "boolean" },
     snapshot_s = { kind = "number", min = 5, max = 300 },
@@ -159,7 +161,7 @@ function Core.Settings(Raw)
             if Kind == "boolean" then
                 Good = type(Value) == "boolean"
             elseif Kind == "number" then
-                Good = Finite(Value) and Value >= Spec.min and Value <= Spec.max
+                Good = Finite(Value) and Value >= Spec.min and Value <= Spec.max and (not Spec.whole or Value % 1 == 0)
             elseif Kind == "choice" then
                 if type(Value) == "string" then Value = Value:lower() end
                 Good = Has(Spec.choices, Value)
@@ -173,7 +175,7 @@ function Core.Settings(Raw)
             else
                 local Range = ""
                 if Kind == "number" then
-                    Range = string.format(" (a number from %g to %g)", Spec.min, Spec.max)
+                    Range = string.format(" (a %snumber from %g to %g)", Spec.whole and "whole " or "", Spec.min, Spec.max)
                 elseif Kind == "choice" then
                     Range = " (one of " .. table.concat(Spec.choices, ", ") .. ")"
                 elseif Kind == "boolean" then

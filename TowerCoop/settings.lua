@@ -109,6 +109,12 @@ return {
     boss_weapon_log = true,     -- each weapon copy in the log as it changes, and each gun's bursts at the fight's end
     boss_weapon_fix = false,    -- shows the hidden copies and starts his tilt; not yet tried in game
 
+    -- 0.10.0, both PCs, each for itself: the suit your partner is shown in on this PC.
+    --   0: the default suit; 1: the default suit's "remote" look; 2: the remote look of the suit they wear (the
+    --   game's own default); 3: the suit they wear, as they see it.
+    -- It shows from the next time their character is made (a join or a respawn). No save is written.
+    partner_suit = 2,
+
     -- 0.6.0, both PCs: testing from one side (README, "Reading the logs").
     share_log = true,       -- send this PC's events, marks and snapshots to the partner's log, and take theirs
     log_file = true,        -- also write TowerCoop's lines to its own file, logs/towercoop-<date>.log in this folder
