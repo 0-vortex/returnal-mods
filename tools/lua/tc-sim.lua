@@ -275,8 +275,15 @@ local TowerManager = Obj("TimelessTowerManager", nil, { GetPlayMode = function(S
 -- The garbage collection: a play mode the manager no longer holds goes (RE-P054).
 W.playModes = {}
 W.console = {} -- the console commands run through KismetSystemLibrary
+W.cvars = {} -- what they set; nothing while W.consoleIgnored is set
 Obj("KismetSystemLibrary", nil, {
-    ExecuteConsoleCommand = function(_, _, Command) W.console[#W.console + 1] = Command end,
+    ExecuteConsoleCommand = function(_, _, Command)
+        W.console[#W.console + 1] = Command
+        local Name, Value = Command:match("^(%S+) (%S+)$")
+        if Name and not W.consoleIgnored then W.cvars[Name] = tonumber(Value) end
+    end,
+    -- 0 for a variable it doesn't know, as the engine's getter gives.
+    GetConsoleVariableIntValue = function(_, Name) return W.cvars[Name] or 0 end,
     CollectGarbage = function()
         -- Only asked for: the engine collects at its next world tick (0.6.4).
         ExecuteWithDelay(50, function()
@@ -577,7 +584,18 @@ if Scenario == "guest" or Scenario == "host" then
     Fake.Command("redux_coop reload")
     Check("and again at reload", W.console[#W.console] == "Returnal.Player.RemotePlayerSuitType 3"
         and Logged("suit: the partner is shown in suit 3") ~= nil, W.console[#W.console])
-    EditSettings("partner_suit = 3", "partner_suit = 2")
+    W.consoleIgnored = true
+    EditSettings("partner_suit = 3", "partner_suit = 1")
+    Fake.Command("redux_coop reload")
+    Check("a set the console ignores is logged as not set",
+        Logged("suit: the partner's suit was NOT set: the variable reads 3") ~= nil
+        and Logged("suit: the partner is shown in suit 1") == nil, Logged("suit: the partner's suit"))
+    W.consoleIgnored = nil
+    EditSettings("partner_suit = 1", "partner_suit = 0")
+    Fake.Command("redux_coop reload")
+    Check("suit 0 is logged as one that can't be confirmed",
+        Logged("(0 can't be confirmed: the getter gives 0 for an unknown name)") ~= nil, Logged("suit: the partner is shown in suit 0"))
+    EditSettings("partner_suit = 0", "partner_suit = 2")
     Fake.Command("redux_coop reload")
 end
 if Scenario == "guest" then

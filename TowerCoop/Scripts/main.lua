@@ -321,17 +321,19 @@ end
 function G.ApplySuit(Ar)
     local PC = G.pc
     if not Valid(PC) then return false end
+    local Name = "Returnal.Player.RemotePlayerSuitType"
     local Suit = string.format("%d", Set.partner_suit)
-    local Ok, Err = pcall(function()
-        Cdo(PATH.kismet):ExecuteConsoleCommand(PC, "Returnal.Player.RemotePlayerSuitType " .. Suit, PC)
-    end)
-    if not Ok then
-        Out(Ar, "suit: the partner's suit could not be set: " .. tostring(Err))
+    Attempt(function() Cdo(PATH.kismet):ExecuteConsoleCommand(PC, Name .. " " .. Suit, PC) end)
+    -- The command answers nothing, refused or not: the variable is read back (RE-P080).
+    local Read = Attempt(function() return tonumber(Cdo(PATH.kismet):GetConsoleVariableIntValue(Name)) end)
+    if Read ~= Set.partner_suit then
+        Out(Ar, "suit: the partner's suit was NOT set: the variable reads " .. (Read and tostring(Read) or "nothing"))
         return false
     end
     local Words = { [0] = "the default suit", "the remote default suit", "the remote form of their own, the game's default",
         "their own as they wear it" }
-    Out(Ar, "suit: the partner is shown in suit " .. Suit .. " (" .. Words[Set.partner_suit // 1] .. ") from their next set-up on this PC")
+    Out(Ar, "suit: the partner is shown in suit " .. Suit .. " (" .. Words[Set.partner_suit // 1] .. ") from their next set-up on this PC"
+        .. (Read == 0 and " (0 can't be confirmed: the getter gives 0 for an unknown name)" or ""))
     return true
 end
 
